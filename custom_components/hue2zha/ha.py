@@ -64,11 +64,13 @@ def require_hue_bridges(hass: HomeAssistant) -> list[tuple[Any, Any]]:
     return bridges
 
 
-async def fetch_bridge(entry, bridge) -> tuple[list[dict], dict[str, str]]:
+async def fetch_bridge(entry, bridge, oplog=None) -> tuple[list[dict], dict[str, str]]:
     """fetch_resources with a timeout; any failure becomes BridgeUnreachableError naming the bridge."""
+    from .oplog import LoggingHueApi
+
     try:
         async with asyncio.timeout(FETCH_TIMEOUT):
-            return await fetch_resources(bridge.api)
+            return await fetch_resources(LoggingHueApi(bridge.api, oplog, bridge=entry.title))
     except Exception as err:
         raise BridgeUnreachableError(f"{entry.title}: {type(err).__name__}: {err}") from err
 

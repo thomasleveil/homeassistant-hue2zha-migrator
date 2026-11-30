@@ -8,11 +8,13 @@ used when the run is started with dry_run=False and confirm="MIGRATE".
 from __future__ import annotations
 
 import asyncio
+import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
 from .errors import Hue2ZhaError
+from .oplog import device_ref
 from .plan import TERMINAL, execution_order, requires_low_battery_ack, transition
 
 CONFIRM_REAL = "MIGRATE"
@@ -76,8 +78,9 @@ def _now() -> str:
 class Runner:
     def __init__(self, plan: dict, run: dict, backend_factory: Callable[[bool], Backend], *,
                  save: Callable[[], None], notify: Callable[[dict], None],
-                 join_timeout: float = 300, poll: float = 2.0) -> None:
+                 join_timeout: float = 300, poll: float = 2.0, oplog: Any = None) -> None:
         self.plan = plan
+        self._oplog = oplog
         self.run = run
         if run.get("status") == "running":
             run["status"] = "paused"  # after a restart, never continue without the user
@@ -102,6 +105,11 @@ class Runner:
         if detail is not None:
             entry["detail"] = detail
         self.run["log"] = (self.run["log"] + [entry])[-LOG_MAX:]
+        if self._oplog is not None:
+            failed = event in ("blocked_by_failure", "join_timeout") or (item and item["state"] == "failed")
+            self._oplog.log("run", level="error" if failed else "info", event=event, run_id=self.run.get("run_id"),
+                            dry_run=self.run.get("dry_run"), mode=self.run.get("mode"),
+                            device=device_ref(item), detail=detail)
 
     def _emit(self, item: dict | None = None) -> None:
         self.run["current"] = self._current_id()
@@ -129,7 +137,7 @@ class Runner:
             raise RunError("low_battery devices must be acknowledged first")
         if not dry_run and confirm != CONFIRM_REAL:
             raise RunError(f"real mode needs confirm={CONFIRM_REAL!r}")
-        self.run.update(mode=mode, dry_run=dry_run)
+        self.run.update(mode=mode, dry_run=dry_run, run_id=uuid.uuid4().hex[:12])
         self._log("start", detail={"mode": mode, "dry_run": dry_run})
         if mode == "auto":
             self._spawn()

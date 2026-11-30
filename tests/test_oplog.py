@@ -101,7 +101,7 @@ async def test_backend_calls_logged_with_run_device_and_mode(tmp_path: Path) -> 
     log = OpLog(tmp_path)
     log.start()
     run = {"run_id": "run42", "dry_run": True}
-    item = {"id": "e:1", "name": "Lamp", "room": "Salon", "mac": "00:17:88:01:00:00:00:99", "hue_device_id": "1",
+    item = {"id": "e:1", "name": "Lamp", "room": "Salon", "mac": "00:17:88:01:00:00:00:99", "hue_device_id": "1", "bridge_title": "Hue",
             "steps": []}
     backend = LoggedBackend(DryRunBackend(), log, run)
     try:

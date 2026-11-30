@@ -23,6 +23,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .backup import BackupDownloadView
 from .const import DOMAIN, PANEL_URL, STATIC_URL
+from .diagnostics import DiagnosticsView
 from .ha import fetch_resources, first_hue_bridge, zha_runtime, zigbee_devices
 from .manager import Hue2ZhaManager
 from .normalize import normalize, strip_secrets
@@ -50,12 +51,28 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     manager = Hue2ZhaManager(hass)
     await manager.async_load()
     hass.data[DOMAIN] = manager
-    hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, lambda _e: manager.runner and manager.runner.pause())
+    await _async_start_oplog(hass, manager)
+
+    async def _stop(_event) -> None:
+        await manager.async_shutdown()
+
+    hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _stop)
     async_register_websocket(hass)
     if hass.http is not None:
         hass.http.register_view(BackupDownloadView())
+        hass.http.register_view(DiagnosticsView())
         await _async_register_panel(hass)
     return True
+
+
+async def _async_start_oplog(hass: HomeAssistant, manager: Hue2ZhaManager) -> None:
+    from .oplog import async_versions
+
+    manager.oplog.start()
+    plan = manager.plan or {}
+    manager.oplog.log("session_start", versions=await async_versions(hass), log_dir=str(manager.oplog.directory),
+                      output={"plan_devices": len(plan.get("order") or []), "run_status": manager.run.get("status"),
+                              "run_id": manager.run.get("run_id")})
 
 
 async def _async_register_panel(hass: HomeAssistant) -> None:
@@ -90,7 +107,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def _async_dump(hass: HomeAssistant, return_dump: bool = False) -> dict[str, Any]:
     entry, bridge = first_hue_bridge(hass)
     # aiohue.v2.HueBridgeV2, already authenticated by the Hue integration. GET only.
-    resources, extra_errors = await fetch_resources(bridge.api)
+    from .oplog import LoggingHueApi
+
+    resources, extra_errors = await fetch_resources(LoggingHueApi(bridge.api, hass.data[DOMAIN].oplog, bridge=entry.title))
 
     resources = strip_secrets(resources)
     norm = normalize(resources)

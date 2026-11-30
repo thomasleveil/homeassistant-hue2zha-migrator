@@ -12,10 +12,11 @@ from homeassistant.helpers.storage import Store
 from . import plan as plan_mod
 from .backend import HABackend
 from .backup import async_create_backup, backup_contains, backup_dir, list_backups, load_backup
-from .const import EVENT_PROGRESS, STORAGE_KEY, STORAGE_VERSION
+from .const import DOMAIN, EVENT_PROGRESS, STORAGE_KEY, STORAGE_VERSION
 from .errors import NoZhaError
 from .ha import coordinator_area, environment, fetch_bridge, hue_bridges, require_hue_bridges, zigbee_devices
 from .normalize import normalize, strip_secrets
+from .oplog import LOG_DIR, LoggedBackend, OpLog
 from .runner import DryRunBackend, RunError, Runner, new_run
 
 _LOGGER = logging.getLogger(__name__)
@@ -29,6 +30,7 @@ class Hue2ZhaManager:
         self.run: dict = new_run()
         self.runner: Runner | None = None
         self._subscribers: set[Callable[[dict], None]] = set()
+        self.oplog = OpLog(hass.config.path(DOMAIN, LOG_DIR))
 
     async def async_load(self) -> None:
         data = await self._store.async_load() or {}
@@ -38,7 +40,8 @@ class Hue2ZhaManager:
 
     def _make_runner(self) -> None:
         self.runner = Runner(self.plan or {"order": [], "items": {}, "acks": {}}, self.run,
-                             self._backend, save=self._save, notify=self._notify) if self.plan else None
+                             self._backend, save=self._save, notify=self._notify,
+                             oplog=self.oplog) if self.plan else None
         if self.runner:
             self.run = self.runner.run
 
@@ -66,8 +69,11 @@ class Hue2ZhaManager:
     def _backend(self, dry_run: bool):
         backup = self._backup()
         if dry_run:
-            return DryRunBackend(backup_check=lambda item: backup_contains(backup, item))
-        return HABackend(self.hass, bridges={e.entry_id: b.api for e, b in hue_bridges(self.hass)}, backup=backup)
+            backend = DryRunBackend(backup_check=lambda item: backup_contains(backup, item))
+        else:
+            backend = HABackend(self.hass, bridges={e.entry_id: b.api for e, b in hue_bridges(self.hass)},
+                                backup=backup, oplog=self.oplog, run_id=self.run.get("run_id"))
+        return LoggedBackend(backend, self.oplog, self.run)
 
     # --- read -------------------------------------------------------------------------------------
     async def async_state(self) -> dict[str, Any]:
@@ -99,7 +105,7 @@ class Hue2ZhaManager:
         bridges = []
         ha_hue = zigbee_devices(self.hass, "hue", detailed=True)
         for entry, bridge in require_hue_bridges(self.hass):
-            resources, _ = await fetch_bridge(entry, bridge)
+            resources, _ = await fetch_bridge(entry, bridge, self.oplog)
             bridges.append({"entry_id": entry.entry_id, "title": entry.title,
                             "norm": normalize(strip_secrets(resources)), "ha": ha_hue})
         new = plan_mod.build_plan(bridges, coordinator_area=coordinator_area(self.hass),
@@ -174,3 +180,5 @@ class Hue2ZhaManager:
     async def async_shutdown(self) -> None:
         if self.runner:
             self.runner.pause()
+        self.oplog.log("session_stop")
+        await self.hass.async_add_executor_job(self.oplog.stop)

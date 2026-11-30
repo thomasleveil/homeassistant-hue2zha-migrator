@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import time
+import traceback
 from typing import Any
 
 import voluptuous as vol
@@ -27,19 +29,46 @@ def _command(schema: dict, handler):
     @websocket_api.websocket_command(schema)
     @websocket_api.async_response
     async def _ws(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+        oplog = _mgr(hass).oplog
+        data = {k: v for k, v in msg.items() if k not in ("id", "type")}
+        quiet = msg["type"] in QUIET
+        start = time.monotonic()
+
+        def record(**fields: Any) -> None:
+            if not quiet or not fields.get("ok", True):
+                oplog.log("ws", command=msg["type"], input=data or None,
+                          duration_ms=round((time.monotonic() - start) * 1000, 1), **fields)
+
         try:
             result = await handler(hass, msg)
         except (Hue2ZhaError, PlanError) as err:
             _LOGGER.warning("%s refused (%s): %s", msg["type"], err.code, err)
+            record(ok=False, level="warning", error_code=err.code, error=str(err))
             connection.send_error(msg["id"], err.code, str(err))
             return
         except Exception as err:
             _LOGGER.exception("Unexpected error in %s", msg["type"])
+            record(ok=False, level="error", error_code="unexpected", error=f"{type(err).__name__}: {err}",
+                   traceback=traceback.format_exc())
             connection.send_error(msg["id"], "unexpected", f"{type(err).__name__}: {err}")
             return
+        record(ok=True, output=_summary(result))
         connection.send_result(msg["id"], result)
 
     return _ws
+
+
+def _summary(result: Any) -> Any:
+    """What a command produced, without repeating the whole state on every line."""
+    if isinstance(result, dict) and "plan" in result:
+        plan = result.get("plan") or {}
+        return {"devices": len(plan.get("order") or []), "to_migrate": len(result.get("execution_order") or []),
+                "run_status": (result.get("run") or {}).get("status"), "backup_id": plan.get("backup_id")}
+    return result
+
+
+async def _client_log(hass, msg):
+    _mgr(hass).oplog.log("client", level=msg["level"], message=msg["message"], context=msg.get("context"))
 
 
 async def _state(hass, msg):
@@ -73,10 +102,13 @@ def _run(op: str):
     return handler
 
 
+QUIET = {f"{DOMAIN}/state", f"{DOMAIN}/client/log"}  # polled often / logged by their handler: only failures
 ITEM = {vol.Required("item_id"): str}
 ROOM = {vol.Required("room"): vol.Any(str, None)}  # None: devices outside any Hue room
 COMMANDS = [
     ({vol.Required("type"): f"{DOMAIN}/state"}, _state),
+    ({vol.Required("type"): f"{DOMAIN}/client/log", vol.Required("level"): vol.In(["info", "warning", "error"]),
+      vol.Required("message"): vol.All(str, vol.Length(max=4000)), vol.Optional("context"): dict}, _client_log),
     ({vol.Required("type"): f"{DOMAIN}/backup/create"}, _backup),
     ({vol.Required("type"): f"{DOMAIN}/plan/generate"}, _generate),
     ({vol.Required("type"): f"{DOMAIN}/plan/move", **ITEM, vol.Required("delta"): int}, _edit("move")),

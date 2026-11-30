@@ -15,6 +15,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from .backup import backup_contains
+from .oplog import LoggingHueApi, OpLog
 
 PERMIT_DURATION = 254
 
@@ -22,10 +23,20 @@ PERMIT_DURATION = 254
 class HABackend:
     dry_run = False
 
-    def __init__(self, hass: HomeAssistant, *, bridges: dict[str, Any], backup: dict | None) -> None:
+    def __init__(self, hass: HomeAssistant, *, bridges: dict[str, Any], backup: dict | None,
+                 oplog: OpLog | None = None, run_id: str | None = None) -> None:
         self.hass = hass
-        self.bridges = bridges  # hue entry_id -> aiohue HueBridgeV2
+        # hue entry_id -> aiohue HueBridgeV2, every request logged (method, resource, outcome; never the key)
+        self.bridges = {k: LoggingHueApi(v, oplog, bridge=k, run_id=run_id) for k, v in bridges.items()}
         self.backup = backup
+        self.oplog = oplog
+        self.run_id = run_id
+
+    def _ha_call(self, op: str, call: str, **fields):
+        if self.oplog is None:
+            from contextlib import nullcontext
+            return nullcontext({})
+        return self.oplog.timed(op, call=call, run_id=self.run_id, dry_run=False, **fields)
 
     async def backup_contains(self, item: dict) -> bool:
         return backup_contains(self.backup, item)
@@ -41,7 +52,8 @@ class HABackend:
         await self._api(item).request("delete", f"clip/v2/resource/device/{item['hue_device_id']}")
 
     async def permit_join(self, item: dict) -> None:
-        await self.hass.services.async_call("zha", "permit", {"duration": PERMIT_DURATION}, blocking=True)
+        with self._ha_call("zha_api", "zha.permit", input={"duration": PERMIT_DURATION}, device={"id": item["id"]}):
+            await self.hass.services.async_call("zha", "permit", {"duration": PERMIT_DURATION}, blocking=True)
 
     def _zha_device(self, mac: str) -> dr.DeviceEntry | None:
         dev_reg = dr.async_get(self.hass)
@@ -68,7 +80,8 @@ class HABackend:
         if area and device.area_id != area.id:
             changes["area_id"] = area.id
         if changes:
-            dr.async_get(self.hass).async_update_device(device.id, **changes)
+            with self._ha_call("ha_api", "device_registry.update", input={"device_id": device.id, **changes}):
+                dr.async_get(self.hass).async_update_device(device.id, **changes)
         result |= {k: v for k, v in changes.items()}
 
         ent_reg = er.async_get(self.hass)
@@ -88,6 +101,7 @@ class HABackend:
             if ent_reg.async_get(dst) is not None:
                 result["conflicts"].append({"from": src, "to": dst})
                 continue
-            ent_reg.async_update_entity(src, new_entity_id=dst)
+            with self._ha_call("ha_api", "entity_registry.update", input={"entity_id": src, "new_entity_id": dst}):
+                ent_reg.async_update_entity(src, new_entity_id=dst)
             result["renamed"].append({"from": src, "to": dst})
         return result

@@ -33,7 +33,7 @@ async def async_create_backup(hass: HomeAssistant) -> dict[str, Any]:
     """GET every bridge, read the registries, write one JSON file. Nothing is modified."""
     bridges = []
     for entry, bridge in require_hue_bridges(hass):
-        resources, errors = await fetch_bridge(entry, bridge)
+        resources, errors = await fetch_bridge(entry, bridge, getattr(hass.data.get(DOMAIN), "oplog", None))
         bridges.append({"entry_id": entry.entry_id, "title": entry.title, "unique_id": entry.unique_id,
                         "fetch_errors": errors, "resources": strip_secrets(resources)})
     now = datetime.now(UTC)

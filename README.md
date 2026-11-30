@@ -28,6 +28,13 @@ HA, sans hypothèse sur les appareils. Conception détaillée : [docs/design.md]
    Le mode réel demande de décocher la simulation et de taper `MIGRATE`. Il n'a jamais été
    essayé sur du vrai matériel (voir TODO.md).
 
+**Migrer une seule pièce.** Le tableau du plan est regroupé par pièce (dans l'ordre du plan).
+Chaque en-tête de pièce a un compteur (`3/5 à migrer`), une case « tout inclure / tout exclure »
+(à trois états : cochée, décochée, ou mixte quand la pièce est partiellement sélectionnée) et un
+bouton « Migrer seulement cette pièce » qui exclut tous les autres appareils. Ces raccourcis ne
+touchent jamais aux appareils déjà commencés ni aux exclus d'office (Green Power, déjà dans ZHA) ;
+la sélection est enregistrée dans le plan (`.storage/hue2zha`) et survit à un redémarrage.
+
 ### Icônes Hue (facultatif)
 
 Si [hass-hue-icons](https://github.com/arallsopp/hass-hue-icons) est installé (HACS, ressource
@@ -39,6 +46,27 @@ hass-hue-icons est sous licence **CC BY-NC-SA 4.0** : ce dépôt n'en embarque n
 il ne référence que des noms d'icônes (`custom_components/hue2zha/icons.py`, correspondance par
 model_id puis product_archetype puis type d'appareil). `scripts/check_hue_icon_names.py`
 revérifie ces noms contre la version publiée (téléchargée en mémoire, jamais enregistrée).
+
+## Signaler un problème / donner les logs à un agent IA
+
+Chaque opération est journalisée dans `/config/hue2zha/logs/hue2zha.jsonl` (JSON Lines, un objet
+par ligne ; rotation à 2 Mo, 5 fichiers `.1`…`.5` gardés). Chaque ligne a un horodatage ISO (UTC),
+la session HA, un numéro d'ordre et selon l'opération : `run_id`, appareil, étape, entrée/sortie,
+durée (`duration_ms`), `ok`, l'erreur et sa traceback, le mode (`dry_run`). Sont journalisés : les
+commandes du panneau (`op: "ws"`), les événements d'exécution (`run`), chaque étape de migration
+(`backend`), chaque appel au bridge Hue (`bridge_api` : méthode, ressource, résultat), à ZHA
+(`zha_api`) et aux registres HA (`ha_api`), les erreurs vues dans le navigateur (`client`, ex. délai
+dépassé), et au démarrage les versions (HA, hue2zha, intégrations Hue/ZHA, Python, aiohue, zha,
+zigpy, bellows…). Les clés Hue, jetons et mots de passe sont masqués avant écriture.
+
+Dans le panneau, **« Exporter un rapport de diagnostic »** télécharge un zip : journaux, plan,
+état, versions et un `README.txt`. Par défaut les adresses MAC/IEEE, identifiants (Hue, HA) et
+adresses IP sont remplacés par des jetons stables (`mac-1`, `uuid-2`, `id-3`, `ip-1` — la même valeur
+a le même jeton dans tous les fichiers) ; les noms d'appareils et de pièces sont gardés.
+
+- **Issue GitHub** : ouvrir une issue avec le modèle « Bug report » et y joindre le zip.
+- **Agent IA** : lui donner le zip en demandant de lire `logs/*.jsonl` en partant de la fin, de
+  repérer les lignes `"ok": false` / `"level": "error"` et de les relier à `plan.json` et `state.json`.
 
 ## L'action `hue2zha.dump` (lecture seule)
 

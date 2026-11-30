@@ -24,6 +24,8 @@ const I18N = {
     only_room_title: "Exclude every other device (started devices and automatic exclusions are left as they are)",
     room_locked: "Nothing to change in this room (devices started or excluded automatically)",
     only_room_done: (r, n) => `Only “${r}”: ${n} device(s) to migrate`,
+    diag: "Problem? Diagnostic report", diag_export: "Export a diagnostic report", diag_pseudo: "Pseudonymize MAC/IEEE addresses, identifiers and IP addresses",
+    diag_help: "Zip with the operation logs (config/hue2zha/logs), the plan, the state and the versions. Attach it to a GitHub issue or give it to an AI agent. Hue keys and tokens are never included.",
     busy: "Working…", close: "Close", backup_done: (id) => `Backup created: ${id}`,
     errors: { no_hue: "No Philips Hue bridge available", bridge_unreachable: "Hue bridge unreachable", no_zha: "ZHA is not available",
               run_error: "Cannot run", plan_error: "Invalid change", unexpected: "Unexpected server error (see the Home Assistant log)",
@@ -87,6 +89,8 @@ const I18N = {
     only_room_title: "Exclut tous les autres appareils (les appareils commencés et les exclusions automatiques ne bougent pas)",
     room_locked: "Rien à modifier dans cette pièce (appareils commencés ou exclus d'office)",
     only_room_done: (r, n) => `Seulement « ${r} » : ${n} appareil(s) à migrer`,
+    diag: "Un problème ? Rapport de diagnostic", diag_export: "Exporter un rapport de diagnostic", diag_pseudo: "Pseudonymiser les adresses MAC/IEEE, identifiants et adresses IP",
+    diag_help: "Zip avec le journal des opérations (config/hue2zha/logs), le plan, l'état et les versions. Joignez-le à une issue GitHub ou donnez-le à un agent IA. Les clés Hue et jetons n'y figurent jamais.",
     busy: "En cours…", close: "Fermer", backup_done: (id) => `Sauvegarde créée : ${id}`,
     errors: { no_hue: "Aucun bridge Philips Hue disponible", bridge_unreachable: "Bridge Hue injoignable", no_zha: "ZHA n'est pas disponible",
               run_error: "Lancement impossible", plan_error: "Modification refusée", unexpected: "Erreur inattendue du serveur (voir le journal de Home Assistant)",
@@ -150,6 +154,7 @@ class Hue2ZhaPanel extends HTMLElement {
     this._open = new Set();
     this._mode = "step";
     this._dry = true;
+    this._pseudo = true;
     this._seq = 0;
     this.timeouts = { default: 30000, long: 180000 };
     // Listeners on the shadow root are attached once. (Assigning root.onclick does nothing:
@@ -208,11 +213,41 @@ class Hue2ZhaPanel extends HTMLElement {
       return res;
     } catch (e) {
       console.error(`hue2zha/${type} failed`, e);
+      this._report(type, e);
       if (!quiet) this._toast("error", this._errorText(e));
       return undefined;
     } finally {
       if (busy) this._busy.delete(busy);
       this._render();
+    }
+  }
+
+  // Client-side failures (timeouts, refused commands) also go to the server operation log.
+  _report(type, e) {
+    if (type === "client/log" || !this._hass) return;
+    const context = { command: type, code: (e && e.code) || null, seconds: (e && e.seconds) || undefined };
+    try {
+      this._hass.connection.sendMessagePromise({ type: "hue2zha/client/log", level: "error", message: this._errorText(e), context })
+        .catch(() => {});
+    } catch (_err) { /* never fail on logging */ }
+  }
+
+  async _diagnostics() {
+    const key = "diagnostics";
+    if (this._busy.has(key)) return;
+    this._busy.add(key); this._render();
+    try {
+      const resp = await this._hass.fetchWithAuth(`/api/hue2zha/diagnostics?pseudonymize=${this._pseudo ? 1 : 0}`);
+      if (!resp.ok) throw { code: "unknown_error", message: `HTTP ${resp.status}` };
+      const url = URL.createObjectURL(await resp.blob());
+      const a = document.createElement("a");
+      a.href = url; a.download = `hue2zha_diagnostics_${new Date().toISOString().replace(/[:.]/g, "-")}.zip`; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+      this._report("diagnostics", e);
+      this._toast("error", this._errorText(e));
+    } finally {
+      this._busy.delete(key); this._render();
     }
   }
 
@@ -280,6 +315,7 @@ class Hue2ZhaPanel extends HTMLElement {
     const room = el.dataset.room === "" ? null : el.dataset.room;
     const actions = {
       only_room: () => this._onlyRoom(room, el.dataset.room),
+      diagnostics: () => this._diagnostics(),
       backup: () => this._backup(),
       download: () => this._download(id),
       close_toast: () => { this._toasts = this._toasts.filter((x) => String(x.id) !== id); this._render(); },
@@ -309,6 +345,7 @@ class Hue2ZhaPanel extends HTMLElement {
     else if (act === "ack") this._call("plan/ack", { low_battery: el.checked });
     else if (act === "mode") { this._mode = el.value; this._render(); }
     else if (act === "dry") { this._dry = el.checked; this._render(); }
+    else if (act === "pseudo") { this._pseudo = el.checked; }
   }
 
   _onDrop(ev) {
@@ -426,6 +463,13 @@ class Hue2ZhaPanel extends HTMLElement {
     </td></tr>`;
   }
 
+  _diagSection() {
+    const t = this.t;
+    return `<section class="diag"><h2>${t.diag}</h2><p class="hint">${t.diag_help}</p>
+      <label><input type="checkbox" data-act="pseudo" ${this._pseudo ? "checked" : ""}> ${t.diag_pseudo}</label><br>
+      ${this._btn("diagnostics", t.diag_export)}</section>`;
+  }
+
   _runSection() {
     const t = this.t, st = this._state, plan = st.plan, run = st.run;
     if (!plan) return "";
@@ -464,7 +508,7 @@ class Hue2ZhaPanel extends HTMLElement {
     if (!this._hass) return;
     const t = this.t;
     const body = this._state
-      ? this._emptySection() + this._backupSection() + this._planSection() + this._runSection()
+      ? this._emptySection() + this._backupSection() + this._planSection() + this._runSection() + this._diagSection()
       : `<p><span class="spinner"></span> ${t.busy}</p>`;
     const toasts = this._toasts.map((x) => `<div class="toast ${x.kind}" role="${x.kind === "error" ? "alert" : "status"}">
       <span>${x.html}</span><button class="x" data-act="close_toast" data-id="${x.id}" title="${t.close}">×</button></div>`).join("");
