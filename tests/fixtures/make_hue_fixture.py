@@ -94,10 +94,24 @@ res.append({"id": rid("motion_couloir/motion0"), "id_v1": "", "enabled": True,
 device("tap_chambre", "Tap chambre", "ZGPSWITCH", "Hue tap switch", [("button", i) for i in range(4)])
 buttons("tap_chambre", 4)
 
+# Structures observed on a real bridge through HA (2026-11-30), anonymised:
+# - a lamp in no Hue room whose Zigbee link is broken (HA shows it "unavailable")
+device("lamp_hs", "Ampoule HS", "LCT001", "Hue color lamp", [("light", 0)], "classic_bulb",
+       mac="00:17:88:01:aa:00:00:06")
+light("lamp_hs")
+res[-1]["on"] = {"on": False}
+next(r for r in res if r["id"] == rid("lamp_hs/zigbee"))["status"] = "connectivity_issue"
+# - a 1-button Smart button with an almost empty battery
+device("button_chambre", "Smart button chambre", "ROM001", "Hue Smart button", [("button", 0)],
+       mac="00:17:88:01:aa:00:00:07", battery=1)
+buttons("button_chambre", 1)
+next(r for r in res if r["id"] == rid("button_chambre/device_power"))["power_state"]["battery_state"] = "critical"
+
 # Rooms and zone
 group("room", "room_salon", "Salon", "living_room",
       [ref("lamp_salon", "device"), ref("plug_tv", "device"), ref("dimmer_salon", "device")])
-group("room", "room_chambre", "Chambre", "bedroom", [ref("lamp_chambre", "device"), ref("tap_chambre", "device")])
+group("room", "room_chambre", "Chambre", "bedroom",
+      [ref("lamp_chambre", "device"), ref("tap_chambre", "device"), ref("button_chambre", "device")])
 group("room", "room_couloir", "Couloir", "hallway", [ref("motion_couloir", "device")])
 group("zone", "zone_jour", "Partie jour", "downstairs", [ref("lamp_salon/light0", "light")])
 
@@ -118,6 +132,16 @@ res.append({"id": rid("scene_tropical"), "id_v1": "", "type": "scene", "group": 
                          "action": {"on": {"on": True}, "dimming": {"brightness": 40.0},
                                     "color": {"xy": {"x": 0.5, "y": 0.4}}}}]})
 
+# Smart scene (time-based, e.g. "Lumière naturelle"): exposed by HA as a scene with is_active
+res.append({"id": rid("smart_naturelle"), "type": "smart_scene", "metadata": {"name": "Lumière naturelle"},
+            "group": ref("room_salon", "room"), "state": "inactive",
+            "active_timeslot": {"timeslot_id": 0, "weekday": "monday"},
+            "week_timeslots": [{"timeslots": [{"start_time": {"kind": "time", "time": {"hour": 7, "minute": 0,
+                                                                                     "second": 0}},
+                                               "target": ref("scene_lecture", "scene")}],
+                                "recurrence": ["monday", "tuesday", "wednesday", "thursday", "friday",
+                                               "saturday", "sunday"]}]})
+
 # Behaviors: which switch drives which room (format as seen in the Hue API)
 res.append({"id": rid("script_switch"), "type": "behavior_script", "configuration_schema": {},
             "metadata": {"name": "Hue dimmer switch", "category": "accessory"}, "version": "0.0.1",
@@ -136,6 +160,17 @@ res.append({"id": rid("bi_tap"), "type": "behavior_instance", "script_id": rid("
             "enabled": True, "status": "running", "last_error": "", "metadata": {"name": "Tap chambre"},
             "configuration": {"device": ref("tap_chambre", "device"),
                               "where": [{"group": ref("room_chambre", "room")}]}, "dependees": []})
+
+# Hue automation (wake-up), exposed by HA only as an on/off switch; not tied to any accessory
+res.append({"id": rid("script_wakeup"), "type": "behavior_script", "configuration_schema": {},
+            "metadata": {"name": "Wake up", "category": "automation"}, "version": "0.0.1",
+            "description": "Wake up with light", "trigger_schema": {}, "state_schema": {},
+            "supported_features": [], "max_number_instances": None})
+res.append({"id": rid("bi_reveil"), "type": "behavior_instance", "script_id": rid("script_wakeup"),
+            "enabled": False, "status": "disabled", "last_error": "", "metadata": {"name": "Réveil"},
+            "configuration": {"when": {"time_point": {"type": "time", "time": {"hour": 7, "minute": 0}}},
+                              "where": [{"group": ref("room_chambre", "room")}], "fade_in_duration": {"seconds": 900}},
+            "dependees": []})
 
 out = Path(__file__).with_name("hue_v2_resources.json")
 out.write_text(json.dumps(res, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")

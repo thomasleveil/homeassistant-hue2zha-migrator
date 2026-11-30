@@ -88,10 +88,15 @@ async def test_device_roles_and_mac_join(hass: HomeAssistant, home: Path) -> Non
         "Plafond salon": "router", "Lampe chambre": "router", "Prise TV": "router",
         "Interrupteur salon": "end_device", "Capteur couloir": "end_device",
         "Tap chambre": "non_zigbee",
+        "Ampoule HS": "router", "Smart button chambre": "end_device",
     }
     assert devices["Tap chambre"]["mac"] is None
     assert devices["Interrupteur salon"]["battery"]["battery_level"] == 87
     assert devices["Plafond salon"]["room"] == "Salon"
+    # Lamp outside any Hue room with a broken Zigbee link (seen on the real bridge as "unavailable").
+    assert devices["Ampoule HS"]["room"] is None
+    assert devices["Ampoule HS"]["zigbee_status"] == "connectivity_issue"
+    assert devices["Smart button chambre"]["battery"]["battery_state"] == "critical"
 
     # Every Hue device with a MAC is found in the HA device registry of the Hue integration.
     for name, dev in devices.items():
@@ -126,15 +131,20 @@ async def test_scenes_and_switch_behaviors(hass: HomeAssistant, home: Path) -> N
     assert scenes["Lecture"]["actions"][0]["mirek"] == 300
     assert scenes["Lecture"]["dynamic"] is False
     assert scenes["Crépuscule tropical"]["dynamic"] is True
+    assert "Lumière naturelle" not in scenes  # smart_scene: time-based, not a light-state scene
 
     switches = {s["name"]: s for s in dump["switches"]}
     dimmer_targets = {t[2] for b in switches["Interrupteur salon"]["behaviors"] for t in b["targets"]}
     assert {"Salon", "Lecture"} <= dimmer_targets
     tap_targets = {t[2] for b in switches["Tap chambre"]["behaviors"] for t in b["targets"]}
     assert tap_targets == {"Chambre"}
+    # The wake-up automation also targets the Chambre room but belongs to no accessory.
+    attached = {b["name"] for sw in dump["switches"] for b in sw["behaviors"]}
+    assert "Réveil" not in attached
+    assert switches["Smart button chambre"]["behaviors"] == []
 
-    assert response["devices_with_mac"] == 6
-    assert response["mac_matched_in_ha_hue_registry"] == 6
+    assert response["devices_with_mac"] == 8
+    assert response["mac_matched_in_ha_hue_registry"] == 8
     assert sorted(response["already_in_zha"]) == ["Interrupteur salon", "Plafond salon"]
     assert response["non_zigbee"] == ["Tap chambre"]
     assert response["zha_devices"] == 3  # coordinator excluded
@@ -150,7 +160,7 @@ async def test_behaviors_fetched_when_missing_from_full_state(
 
     assert ("get", "clip/v2/resource/behavior_instance") in fake_bridge.calls
     raw = json.loads((home / "hue_dump_raw.json").read_text())
-    assert sum(r["type"] == "behavior_instance" for r in raw["data"]) == 2
+    assert sum(r["type"] == "behavior_instance" for r in raw["data"]) == 3
 
 
 async def test_dump_without_hue_entry_fails(hass: HomeAssistant, tmp_path: Path) -> None:

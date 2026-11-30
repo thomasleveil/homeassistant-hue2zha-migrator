@@ -627,6 +627,180 @@
   "type": "button"
  },
  {
+  "id": "50a0382e-2364-54fe-8725-580a8d1f7235",
+  "id_v1": "",
+  "mac_address": "00:17:88:01:aa:00:00:06",
+  "owner": {
+   "rid": "859d9e25-5f82-5715-a489-1df97ea1d493",
+   "rtype": "device"
+  },
+  "status": "connectivity_issue",
+  "type": "zigbee_connectivity"
+ },
+ {
+  "id": "859d9e25-5f82-5715-a489-1df97ea1d493",
+  "id_v1": "",
+  "metadata": {
+   "archetype": "classic_bulb",
+   "name": "Ampoule HS"
+  },
+  "product_data": {
+   "certified": true,
+   "manufacturer_name": "Signify Netherlands B.V.",
+   "model_id": "LCT001",
+   "product_archetype": "classic_bulb",
+   "product_name": "Hue color lamp",
+   "software_version": "1.122.2"
+  },
+  "services": [
+   {
+    "rid": "f41c76db-81b7-5256-b8e2-5c98828febf1",
+    "rtype": "light"
+   },
+   {
+    "rid": "50a0382e-2364-54fe-8725-580a8d1f7235",
+    "rtype": "zigbee_connectivity"
+   }
+  ],
+  "type": "device"
+ },
+ {
+  "id": "f41c76db-81b7-5256-b8e2-5c98828febf1",
+  "id_v1": "",
+  "owner": {
+   "rid": "859d9e25-5f82-5715-a489-1df97ea1d493",
+   "rtype": "device"
+  },
+  "type": "light",
+  "metadata": {
+   "archetype": "classic_bulb",
+   "name": "lamp_hs"
+  },
+  "mode": "normal",
+  "on": {
+   "on": false
+  },
+  "dimming": {
+   "brightness": 50.0,
+   "min_dim_level": 0.2
+  },
+  "color_temperature": {
+   "mirek": 366,
+   "mirek_valid": true,
+   "mirek_schema": {
+    "mirek_minimum": 153,
+    "mirek_maximum": 500
+   }
+  },
+  "alert": {
+   "action_values": [
+    "breathe"
+   ]
+  },
+  "dynamics": {
+   "speed": 0.0,
+   "speed_valid": false,
+   "status": "none",
+   "status_values": [
+    "none"
+   ]
+  },
+  "color": {
+   "xy": {
+    "x": 0.45,
+    "y": 0.41
+   },
+   "gamut_type": "B",
+   "gamut": {
+    "red": {
+     "x": 0.675,
+     "y": 0.322
+    },
+    "green": {
+     "x": 0.409,
+     "y": 0.518
+    },
+    "blue": {
+     "x": 0.167,
+     "y": 0.04
+    }
+   }
+  }
+ },
+ {
+  "id": "45bb3902-f5c4-51e9-8c13-30ac19a6f837",
+  "id_v1": "",
+  "mac_address": "00:17:88:01:aa:00:00:07",
+  "owner": {
+   "rid": "0f6939f0-3a99-514b-9016-7d8b5e3e98ac",
+   "rtype": "device"
+  },
+  "status": "connected",
+  "type": "zigbee_connectivity"
+ },
+ {
+  "id": "c9228b64-22b7-5de1-96f6-538494e6f2a3",
+  "id_v1": "",
+  "owner": {
+   "rid": "0f6939f0-3a99-514b-9016-7d8b5e3e98ac",
+   "rtype": "device"
+  },
+  "power_state": {
+   "battery_level": 1,
+   "battery_state": "critical"
+  },
+  "type": "device_power"
+ },
+ {
+  "id": "0f6939f0-3a99-514b-9016-7d8b5e3e98ac",
+  "id_v1": "",
+  "metadata": {
+   "archetype": "unknown_archetype",
+   "name": "Smart button chambre"
+  },
+  "product_data": {
+   "certified": true,
+   "manufacturer_name": "Signify Netherlands B.V.",
+   "model_id": "ROM001",
+   "product_archetype": "unknown_archetype",
+   "product_name": "Hue Smart button",
+   "software_version": "1.122.2"
+  },
+  "services": [
+   {
+    "rid": "a012daaf-24d2-5187-a7e2-3c0022dbf925",
+    "rtype": "button"
+   },
+   {
+    "rid": "45bb3902-f5c4-51e9-8c13-30ac19a6f837",
+    "rtype": "zigbee_connectivity"
+   },
+   {
+    "rid": "c9228b64-22b7-5de1-96f6-538494e6f2a3",
+    "rtype": "device_power"
+   }
+  ],
+  "type": "device"
+ },
+ {
+  "id": "a012daaf-24d2-5187-a7e2-3c0022dbf925",
+  "id_v1": "",
+  "metadata": {
+   "control_id": 1
+  },
+  "owner": {
+   "rid": "0f6939f0-3a99-514b-9016-7d8b5e3e98ac",
+   "rtype": "device"
+  },
+  "button": {
+   "button_report": {
+    "updated": "2026-11-01T08:00:00.000Z",
+    "event": "short_release"
+   }
+  },
+  "type": "button"
+ },
+ {
   "id": "06df587a-d55b-58e1-858e-78265e9b4dde",
   "id_v1": "",
   "owner": {
@@ -699,6 +873,10 @@
    },
    {
     "rid": "703b47ef-e98d-503e-9498-52ee6a28af2c",
+    "rtype": "device"
+   },
+   {
+    "rid": "0f6939f0-3a99-514b-9016-7d8b5e3e98ac",
     "rtype": "device"
    }
   ],
@@ -899,6 +1077,51 @@
   ]
  },
  {
+  "id": "b95cfebf-b9ae-58e0-8a14-1fb717f6e7db",
+  "type": "smart_scene",
+  "metadata": {
+   "name": "Lumière naturelle"
+  },
+  "group": {
+   "rid": "75bca456-6f09-515b-90af-4c4c422dd2dc",
+   "rtype": "room"
+  },
+  "state": "inactive",
+  "active_timeslot": {
+   "timeslot_id": 0,
+   "weekday": "monday"
+  },
+  "week_timeslots": [
+   {
+    "timeslots": [
+     {
+      "start_time": {
+       "kind": "time",
+       "time": {
+        "hour": 7,
+        "minute": 0,
+        "second": 0
+       }
+      },
+      "target": {
+       "rid": "b4469f74-7777-5929-b35c-73240fceaa6d",
+       "rtype": "scene"
+      }
+     }
+    ],
+    "recurrence": [
+     "monday",
+     "tuesday",
+     "wednesday",
+     "thursday",
+     "friday",
+     "saturday",
+     "sunday"
+    ]
+   }
+  ]
+ },
+ {
   "id": "f7ce92b6-0fe1-5a62-bebe-4b65d26045d1",
   "type": "behavior_script",
   "configuration_schema": {},
@@ -995,6 +1218,55 @@
      }
     }
    ]
+  },
+  "dependees": []
+ },
+ {
+  "id": "4086941b-8fa3-5b9f-9825-f795afefc5c7",
+  "type": "behavior_script",
+  "configuration_schema": {},
+  "metadata": {
+   "name": "Wake up",
+   "category": "automation"
+  },
+  "version": "0.0.1",
+  "description": "Wake up with light",
+  "trigger_schema": {},
+  "state_schema": {},
+  "supported_features": [],
+  "max_number_instances": null
+ },
+ {
+  "id": "db8bf319-9e27-5f4e-b842-c6f76f5c6dbc",
+  "type": "behavior_instance",
+  "script_id": "4086941b-8fa3-5b9f-9825-f795afefc5c7",
+  "enabled": false,
+  "status": "disabled",
+  "last_error": "",
+  "metadata": {
+   "name": "Réveil"
+  },
+  "configuration": {
+   "when": {
+    "time_point": {
+     "type": "time",
+     "time": {
+      "hour": 7,
+      "minute": 0
+     }
+    }
+   },
+   "where": [
+    {
+     "group": {
+      "rid": "b1e57085-ca9f-5640-a60f-999c9406b984",
+      "rtype": "room"
+     }
+    }
+   ],
+   "fade_in_duration": {
+    "seconds": 900
+   }
   },
   "dependees": []
  }
