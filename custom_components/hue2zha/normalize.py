@@ -93,6 +93,7 @@ def normalize(resources: list[dict]) -> dict[str, Any]:
             "name": (dev.get("metadata") or {}).get("name"),
             "model_id": pd.get("model_id"),
             "product_name": pd.get("product_name"),
+            "archetype": pd.get("product_archetype"),
             "manufacturer": pd.get("manufacturer_name"),
             "software_version": pd.get("software_version"),
             "mac": zc.get("mac_address"),
@@ -102,6 +103,7 @@ def normalize(resources: list[dict]) -> dict[str, Any]:
             "role": role,
             "battery": (power[dev["id"]][0].get("power_state") if has_battery else None),
             "services": services,
+            "lights": [s["rid"] for s in dev.get("services", []) if s["rtype"] == "light"],
             "motion_sensitivity": next((m.get("sensitivity", {}).get("sensitivity")
                                         for m in motion_res.get(dev["id"], [])), None),
         })
@@ -259,8 +261,22 @@ def _motion_behavior(by_type: dict, b: dict) -> dict:
         })
     return {"id": b["id"], "name": (b.get("metadata") or {}).get("name"), "enabled": b.get("enabled"),
             "source": _ref(by_type, cfg["source"]),
+            "source_devices": _source_devices(by_type, cfg["source"]),
             "where": _where(by_type, motion.get("where") or cfg.get("where")),
             "dark_threshold": daylight.get("dark_threshold"), "timeslots": timeslots}
+
+
+def _source_devices(by_type: dict, ref: dict) -> list[str]:
+    """Device ids behind a behavior source: a device, or a service_group of sensor services."""
+    if ref.get("rtype") == "device":
+        return [ref["rid"]]
+    res = by_type.get(ref.get("rtype"), {}).get(ref.get("rid"), {})
+    out = []
+    for child in res.get("children", []) + res.get("services", []):
+        owner = (by_type.get(child.get("rtype"), {}).get(child.get("rid"), {}).get("owner") or {})
+        if owner.get("rtype") == "device" and owner["rid"] not in out:
+            out.append(owner["rid"])
+    return out
 
 
 def _resolve(by_type: dict, obj: Any) -> Any:

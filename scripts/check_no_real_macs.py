@@ -6,7 +6,6 @@ Only counts are printed, never the addresses themselves. Without a local dump, n
 
 from __future__ import annotations
 
-import json
 import re
 import subprocess
 import sys
