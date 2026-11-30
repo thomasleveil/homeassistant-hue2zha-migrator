@@ -1,1 +1,332 @@
-customElements.define("hue2zha-panel", class extends HTMLElement {});
+// hue2zha panel: backup, migration plan (reorder / exclude / keep last), run with live progress.
+// Plain web component, no build step. Talks to the hue2zha/* WebSocket commands (admin only).
+
+const I18N = {
+  en: {
+    title: "Hue → ZHA migration",
+    intro: "Back up the Hue configuration, review the plan, adjust the order, then run it in simulation (dry-run) or for real.",
+    dry_banner: "Dry-run: nothing is written to the Hue bridge, ZHA or Home Assistant. Actions are only described in the log.",
+    real_banner: "REAL MODE: devices will be deleted from the Hue bridge and paired to ZHA.",
+    backup: "1. Backup", create_backup: "Create a backup", download: "Download", no_backup: "No backup yet. A backup is required before running.",
+    use_backup: "Used by the plan", select: "Use",
+    plan: "2. Migration plan", generate: "Generate the plan", regenerate: "Regenerate", no_plan: "No plan yet.",
+    rooms: "Room order", ack_low: "I have checked the low batteries (replace them before pairing)",
+    col_order: "#", col_name: "Device", col_room: "Room", col_kind: "Type", col_battery: "Battery", col_state: "State",
+    col_actions: "Order / options", excluded: "Exclude", keep_last: "Keep last", details: "What will be done",
+    up: "Move up", down: "Move down", drag: "Drag to reorder",
+    run: "3. Run", mode: "Mode", auto: "Automatic", step: "Step by step", dry_run: "Simulation (dry-run)",
+    start: "Start", next: "Next step", pause: "Pause", resume: "Resume", skip: "Skip this device", retry: "Retry",
+    confirm_real: "Type MIGRATE to run for real (devices will be removed from the Hue bridge):",
+    progress: "Progress", current: "Current device", log: "Log", status: "Status", none: "—",
+    action_needed: "Action needed on the device", join_timeout: "The device did not join ZHA in time. Check pairing, then Resume (or skip it).",
+    to_migrate: "to migrate", skipped_n: "excluded",
+    states: { pending: "pending", backup_done: "in backup", removing_from_hue: "removed from Hue", waiting_pairing: "waiting for pairing",
+              joined_zha: "joined ZHA", restored: "done", failed: "failed", skipped: "skipped" },
+    run_status: { idle: "idle", running: "running", paused: "paused", waiting_user: "waiting for you", done: "done", failed: "failed" },
+    categories: { light: "light", plug: "plug", motion_sensor: "motion sensor", dimmer: "dimmer", button: "button", switch: "switch",
+                  green_power: "Green Power switch", router_other: "mains device", sensor_other: "battery device" },
+    roles: { router: "router (mains)", end_device: "battery", green_power: "no battery (Green Power)" },
+    warnings: { low_battery: "low battery", connectivity_issue: "unreachable on the Hue network", no_ha_device: "not in Home Assistant (nothing to restore)" },
+    reasons: { already_in_zha: "already in ZHA", green_power_unsupported: "Green Power: not supported by ZHA", user: "excluded by you" },
+    steps: {
+      check_backup: () => "Check that the device is in the backup.",
+      remove_from_hue: (p) => `Delete it from the Hue bridge “${p.bridge}”.`,
+      pairing: (p) => ({
+        hue_delete_resets: "Open ZHA pairing. Deleting it from the bridge resets the light, which then looks for a new network. If it does not join: reset it with a Hue dimmer (On + Off held 10 s next to the bulb) or with the manufacturer's method.",
+        reset_button_back: "Open ZHA pairing, then hold the reset button on the back of the sensor for 10 s until the LED blinks.",
+        reset_button_battery: "Open ZHA pairing, then hold the reset button (battery compartment) for 10 s until the LED blinks.",
+        manufacturer_reset: "Open ZHA pairing, then factory-reset the device with the manufacturer's method.",
+        not_supported: "Not supported by ZHA: it stays on the Hue bridge.",
+      })[p.method] || p.method,
+      wait_join: (p) => `Wait until ${p.mac} appears in ZHA (pair it where it will be used, not next to the coordinator).`,
+      restore: (p) => `Restore the name “${p.name}”, the area “${p.area || "—"}” and the entity IDs ${p.entity_ids.join(", ") || "—"}.`,
+      recreate_buttons: (p) => `To recreate by hand: the button actions of the Hue behavior “${p.behavior}”: ` +
+        p.buttons.map((b) => `button ${b.control_id} → ${b.where.join(", ") || "—"} (${Object.entries(b.events).map(([k, v]) => `${k}: ${v}`).join("; ")})`).join(" · "),
+      recreate_motion: (p) => `To recreate by hand: the motion rules ${p.behaviors.join(", ")}.`,
+      recreate_scenes: (p) => `To recreate: the scenes using its lights: ${p.scenes.join(", ")}.`,
+      review_automations: (p) => `To check: automations/scripts using it: ${[...p.automations, ...p.scripts].join(", ")}.`,
+    },
+  },
+  fr: {
+    title: "Migration Hue → ZHA",
+    intro: "Sauvegardez la configuration Hue, relisez le plan, ajustez l'ordre, puis lancez-le en simulation (dry-run) ou pour de vrai.",
+    dry_banner: "Simulation : rien n'est écrit sur le bridge Hue, ZHA ou Home Assistant. Les actions sont seulement décrites dans le journal.",
+    real_banner: "MODE RÉEL : les appareils seront supprimés du bridge Hue et appairés à ZHA.",
+    backup: "1. Sauvegarde", create_backup: "Créer une sauvegarde", download: "Télécharger", no_backup: "Aucune sauvegarde. Elle est obligatoire avant de lancer.",
+    use_backup: "Utilisée par le plan", select: "Utiliser",
+    plan: "2. Plan de migration", generate: "Générer le plan", regenerate: "Régénérer", no_plan: "Pas encore de plan.",
+    rooms: "Ordre des pièces", ack_low: "J'ai vérifié les piles faibles (à remplacer avant l'appairage)",
+    col_order: "#", col_name: "Appareil", col_room: "Pièce", col_kind: "Type", col_battery: "Pile", col_state: "État",
+    col_actions: "Ordre / options", excluded: "Exclure", keep_last: "Garder à la fin", details: "Ce qui sera fait",
+    up: "Monter", down: "Descendre", drag: "Glisser pour réordonner",
+    run: "3. Exécution", mode: "Mode", auto: "Automatique", step: "Pas à pas", dry_run: "Simulation (dry-run)",
+    start: "Lancer", next: "Étape suivante", pause: "Pause", resume: "Reprendre", skip: "Ignorer cet appareil", retry: "Réessayer",
+    confirm_real: "Tapez MIGRATE pour lancer pour de vrai (les appareils seront retirés du bridge Hue) :",
+    progress: "Progression", current: "Appareil en cours", log: "Journal", status: "Statut", none: "—",
+    action_needed: "Action à faire sur l'appareil", join_timeout: "L'appareil n'a pas rejoint ZHA à temps. Vérifiez l'appairage puis Reprendre (ou ignorez-le).",
+    to_migrate: "à migrer", skipped_n: "exclus",
+    states: { pending: "à faire", backup_done: "sauvegardé", removing_from_hue: "retiré de Hue", waiting_pairing: "attente d'appairage",
+              joined_zha: "dans ZHA", restored: "terminé", failed: "échec", skipped: "ignoré" },
+    run_status: { idle: "inactif", running: "en cours", paused: "en pause", waiting_user: "attend votre action", done: "terminé", failed: "échec" },
+    categories: { light: "lampe", plug: "prise", motion_sensor: "capteur de mouvement", dimmer: "variateur", button: "bouton", switch: "interrupteur",
+                  green_power: "interrupteur Green Power", router_other: "appareil secteur", sensor_other: "appareil sur pile" },
+    roles: { router: "routeur (secteur)", end_device: "sur pile", green_power: "sans pile (Green Power)" },
+    warnings: { low_battery: "pile faible", connectivity_issue: "injoignable sur le réseau Hue", no_ha_device: "absent de Home Assistant (rien à reprendre)" },
+    reasons: { already_in_zha: "déjà dans ZHA", green_power_unsupported: "Green Power : non géré par ZHA", user: "exclu par vous" },
+    steps: {
+      check_backup: () => "Vérifier que l'appareil est dans la sauvegarde.",
+      remove_from_hue: (p) => `Le supprimer du bridge Hue « ${p.bridge} ».`,
+      pairing: (p) => ({
+        hue_delete_resets: "Ouvrir l'appairage ZHA. La suppression du bridge remet la lampe en usine et elle cherche un nouveau réseau. Si elle ne rejoint pas : reset avec un dimmer Hue (On + Off 10 s contre l'ampoule) ou méthode du fabricant.",
+        reset_button_back: "Ouvrir l'appairage ZHA, puis maintenir 10 s le bouton reset au dos du capteur jusqu'au clignotement de la LED.",
+        reset_button_battery: "Ouvrir l'appairage ZHA, puis maintenir 10 s le bouton reset (compartiment pile) jusqu'au clignotement de la LED.",
+        manufacturer_reset: "Ouvrir l'appairage ZHA, puis remettre l'appareil en usine selon la méthode du fabricant.",
+        not_supported: "Non géré par ZHA : reste sur le bridge Hue.",
+      })[p.method] || p.method,
+      wait_join: (p) => `Attendre que ${p.mac} apparaisse dans ZHA (appairer sur place, pas à côté du coordinateur).`,
+      restore: (p) => `Reprendre le nom « ${p.name} », la zone « ${p.area || "—"} » et les entity_id ${p.entity_ids.join(", ") || "—"}.`,
+      recreate_buttons: (p) => `À recréer à la main : les actions des boutons (behavior Hue « ${p.behavior} ») : ` +
+        p.buttons.map((b) => `bouton ${b.control_id} → ${b.where.join(", ") || "—"} (${Object.entries(b.events).map(([k, v]) => `${k} : ${v}`).join(" ; ")})`).join(" · "),
+      recreate_motion: (p) => `À recréer à la main : les règles de capteur ${p.behaviors.join(", ")}.`,
+      recreate_scenes: (p) => `À recréer : les scènes utilisant ses lampes : ${p.scenes.join(", ")}.`,
+      review_automations: (p) => `À vérifier : automatisations/scripts qui l'utilisent : ${[...p.automations, ...p.scripts].join(", ")}.`,
+    },
+  },
+};
+
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+class Hue2ZhaPanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._state = null;
+    this._error = null;
+    this._open = new Set();
+    this._mode = "step";
+    this._dry = true;
+  }
+
+  set hass(hass) {
+    const first = !this._hass;
+    this._hass = hass;
+    if (first) this._init();
+  }
+
+  set narrow(_v) {}
+  set panel(_v) {}
+
+  get t() {
+    return (this._hass?.language || "en").startsWith("fr") ? I18N.fr : I18N.en;
+  }
+
+  async _init() {
+    await this._refresh();
+    try {
+      this._unsub = await this._hass.connection.subscribeMessage(() => this._refresh(), { type: "hue2zha/subscribe" });
+    } catch (e) {
+      this._error = e.message || String(e);
+    }
+  }
+
+  disconnectedCallback() {
+    if (this._unsub) this._unsub();
+  }
+
+  async _ws(type, data = {}) {
+    this._error = null;
+    try {
+      const res = await this._hass.connection.sendMessagePromise({ type: `hue2zha/${type}`, ...data });
+      if (res && res.plan !== undefined) this._state = res;
+      return res;
+    } catch (e) {
+      this._error = e.message || String(e);
+    } finally {
+      this._render();
+    }
+  }
+
+  async _refresh() {
+    await this._ws("state");
+  }
+
+  async _download(id) {
+    const resp = await this._hass.fetchWithAuth(`/api/hue2zha/backups/${encodeURIComponent(id)}`);
+    if (!resp.ok) { this._error = `HTTP ${resp.status}`; this._render(); return; }
+    const url = URL.createObjectURL(await resp.blob());
+    const a = document.createElement("a");
+    a.href = url; a.download = `${id}.json`; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async _start() {
+    const data = { mode: this._mode, dry_run: this._dry };
+    if (!this._dry) {
+      const answer = prompt(this.t.confirm_real);
+      if (answer !== "MIGRATE") return;
+      data.confirm = answer;
+    }
+    await this._ws("run/start", data);
+  }
+
+  _onClick(ev) {
+    const el = ev.target.closest("[data-act]");
+    if (!el) return;
+    const { act, id } = el.dataset;
+    const actions = {
+      backup: () => this._ws("backup/create").then(() => this._refresh()),
+      download: () => this._download(id),
+      use_backup: () => this._ws("plan/backup", { backup_id: id }),
+      generate: () => this._ws("plan/generate"),
+      up: () => this._ws("plan/move", { item_id: id, delta: -1 }),
+      down: () => this._ws("plan/move", { item_id: id, delta: 1 }),
+      details: () => { this._open.has(id) ? this._open.delete(id) : this._open.add(id); this._render(); },
+      start: () => this._start(),
+      next: () => this._ws("run/next"),
+      pause: () => this._ws("run/pause"),
+      resume: () => this._ws("run/resume"),
+      skip: () => this._ws("run/skip", { item_id: id }),
+      retry: () => this._ws("run/retry", { item_id: id }),
+    };
+    actions[act]?.();
+  }
+
+  _onChange(ev) {
+    const el = ev.target;
+    const { act, id } = el.dataset;
+    if (act === "excluded" || act === "keep_last") this._ws("plan/flags", { item_id: id, [act]: el.checked });
+    else if (act === "ack") this._ws("plan/ack", { low_battery: el.checked });
+    else if (act === "mode") { this._mode = el.value; this._render(); }
+    else if (act === "dry") { this._dry = el.checked; this._render(); }
+  }
+
+  _onDrop(ev) {
+    ev.preventDefault();
+    const row = ev.target.closest("tr[data-id]");
+    const src = ev.dataTransfer.getData("text/plain");
+    if (!row || !src || row.dataset.id === src) return;
+    const order = [...this._state.plan.order];
+    order.splice(order.indexOf(src), 1);
+    order.splice(order.indexOf(row.dataset.id), 0, src);
+    this._ws("plan/reorder", { order });
+  }
+
+  _steps(item) {
+    const t = this.t;
+    return item.steps.map((s) => `<li>${esc((t.steps[s.code] || (() => s.code))(s.params))}</li>`).join("");
+  }
+
+  _backupSection() {
+    const t = this.t, st = this._state;
+    const rows = (st.backups || []).map((b) => `
+      <li><b>${esc(b.id)}</b> — ${esc(new Date(b.created_at).toLocaleString())}, ${esc(b.bridges.join(", "))},
+        ${b.resources} res., ${(b.size / 1024).toFixed(0)} KiB
+        <button data-act="download" data-id="${esc(b.id)}">${t.download}</button>
+        ${st.plan && st.plan.backup_id === b.id ? `<span class="tag ok">${t.use_backup}</span>`
+          : st.plan ? `<button data-act="use_backup" data-id="${esc(b.id)}">${t.select}</button>` : ""}
+      </li>`).join("");
+    return `<section><h2>${t.backup}</h2>
+      <button data-act="backup">${t.create_backup}</button>
+      ${rows ? `<ul>${rows}</ul>` : `<p class="warn">${t.no_backup}</p>`}</section>`;
+  }
+
+  _planSection() {
+    const t = this.t, st = this._state, plan = st.plan;
+    if (!plan) return `<section><h2>${t.plan}</h2><p>${t.no_plan}</p><button data-act="generate">${t.generate}</button></section>`;
+    const exec = new Set(st.execution_order);
+    const pos = Object.fromEntries(st.execution_order.map((id, i) => [id, i + 1]));
+    const rows = plan.order.map((id) => {
+      const it = plan.items[id];
+      const editable = it.state === "pending" || it.state === "skipped";
+      const warn = it.warnings.map((w) => `<span class="tag warn">${esc(t.warnings[w] || w)}</span>`).join(" ");
+      const reason = it.exclusion_reason ? `<span class="tag">${esc(t.reasons[it.exclusion_reason] || it.exclusion_reason)}</span>` : "";
+      const battery = it.battery != null ? `${it.battery} %` : t.none;
+      return `<tr data-id="${esc(id)}" draggable="${editable}" class="${exec.has(id) ? "" : "dim"} ${st.run.current === id ? "current" : ""}">
+        <td title="${t.drag}">${editable ? "☰ " : ""}${pos[id] || t.none}</td>
+        <td><b>${esc(it.name)}</b><br><small>${esc(it.model_id)} · ${esc(it.bridge_title)}</small> ${warn} ${reason}</td>
+        <td>${esc(it.room || t.none)}</td>
+        <td>${esc(t.categories[it.category] || it.category)}<br><small>${esc(t.roles[it.role] || it.role)}</small></td>
+        <td>${battery}</td>
+        <td><span class="state ${esc(it.state)}">${esc(t.states[it.state] || it.state)}</span>${it.error ? `<br><small class="err">${esc(it.error)}</small>` : ""}</td>
+        <td class="actions">
+          <button data-act="up" data-id="${esc(id)}" title="${t.up}" ${editable ? "" : "disabled"}>▲</button>
+          <button data-act="down" data-id="${esc(id)}" title="${t.down}" ${editable ? "" : "disabled"}>▼</button>
+          <label><input type="checkbox" data-act="excluded" data-id="${esc(id)}" ${it.excluded ? "checked" : ""} ${editable ? "" : "disabled"}>${t.excluded}</label>
+          <label><input type="checkbox" data-act="keep_last" data-id="${esc(id)}" ${it.keep_last ? "checked" : ""} ${editable ? "" : "disabled"}>${t.keep_last}</label>
+          <button data-act="details" data-id="${esc(id)}">${t.details}</button>
+          ${it.state === "failed" ? `<button data-act="retry" data-id="${esc(id)}">${t.retry}</button>` : ""}
+          ${["pending", "backup_done", "waiting_pairing"].includes(it.state) && st.run.status !== "running" && st.run.status !== "idle"
+            ? `<button data-act="skip" data-id="${esc(id)}">${t.skip}</button>` : ""}
+        </td></tr>
+        ${this._open.has(id) ? `<tr class="details"><td></td><td colspan="6"><ol>${this._steps(it)}</ol></td></tr>` : ""}`;
+    }).join("");
+    const excluded = plan.order.length - st.execution_order.length;
+    return `<section><h2>${t.plan}</h2>
+      <p>${st.execution_order.length} ${t.to_migrate}, ${excluded} ${t.skipped_n}. ${t.rooms} : ${plan.room_order.map((r) => esc(r ?? t.none)).join(" → ")}</p>
+      ${st.requires_low_battery_ack ? `<p class="warn"><label><input type="checkbox" data-act="ack" ${plan.acks.low_battery ? "checked" : ""}> ${t.ack_low}</label></p>` : ""}
+      <button data-act="generate">${t.regenerate}</button>
+      <table><thead><tr><th>${t.col_order}</th><th>${t.col_name}</th><th>${t.col_room}</th><th>${t.col_kind}</th>
+        <th>${t.col_battery}</th><th>${t.col_state}</th><th>${t.col_actions}</th></tr></thead><tbody>${rows}</tbody></table></section>`;
+  }
+
+  _runSection() {
+    const t = this.t, st = this._state, plan = st.plan, run = st.run;
+    if (!plan) return "";
+    const total = st.execution_order.length;
+    const done = st.execution_order.filter((id) => ["restored", "skipped"].includes(plan.items[id].state)).length;
+    const cur = run.current && plan.items[run.current];
+    const last = (run.log || []).slice(-1)[0];
+    let prompt = "";
+    if (run.status === "waiting_user" && cur) {
+      prompt = last && last.event === "join_timeout" ? `<p class="warn">${t.join_timeout}</p>`
+        : `<p class="warn"><b>${t.action_needed} — ${esc(cur.name)}</b><br>${esc(t.steps.pairing(cur.pairing))}</p>`;
+    }
+    const idle = ["idle", "done"].includes(run.status);
+    const log = (run.log || []).slice(-40).reverse().map((e) =>
+      `<li><small>${esc(new Date(e.at).toLocaleTimeString())}</small> ${esc(e.event)} ${esc(e.name || "")} ${esc(e.state ? t.states[e.state] || e.state : "")} ${esc(typeof e.detail === "string" ? e.detail : e.detail ? JSON.stringify(e.detail) : "")}</li>`).join("");
+    const dry = idle ? this._dry : run.dry_run;
+    return `<section><h2>${t.run}</h2>
+      <p class="${dry ? "info" : "danger"}">${dry ? t.dry_banner : t.real_banner}</p>
+      <label>${t.mode} <select data-act="mode" ${idle ? "" : "disabled"}>
+        <option value="step" ${this._mode === "step" ? "selected" : ""}>${t.step}</option>
+        <option value="auto" ${this._mode === "auto" ? "selected" : ""}>${t.auto}</option></select></label>
+      <label><input type="checkbox" data-act="dry" ${this._dry ? "checked" : ""} ${idle ? "" : "disabled"}> ${t.dry_run}</label>
+      <button data-act="start" ${idle ? "" : "disabled"}>${t.start}</button>
+      <button data-act="next" ${["paused", "waiting_user", "failed"].includes(run.status) ? "" : "disabled"}>${t.next}</button>
+      <button data-act="pause" ${run.status === "running" ? "" : "disabled"}>${t.pause}</button>
+      <button data-act="resume" ${["paused", "waiting_user", "failed"].includes(run.status) ? "" : "disabled"}>${t.resume}</button>
+      <p>${t.status} : <b>${esc(t.run_status[run.status] || run.status)}</b> · ${t.current} : ${esc(cur ? cur.name : t.none)}</p>
+      <progress max="${total || 1}" value="${done}"></progress> ${done}/${total}
+      ${prompt}
+      <h3>${t.log}</h3><ul class="log">${log}</ul></section>`;
+  }
+
+  _render() {
+    if (!this._hass) return;
+    const t = this.t;
+    const body = this._state ? this._backupSection() + this._planSection() + this._runSection() : "…";
+    this.shadowRoot.innerHTML = `<style>
+      :host { display: block; padding: 16px; font-family: var(--paper-font-body1_-_font-family, sans-serif); color: var(--primary-text-color); background: var(--primary-background-color); min-height: 100%; box-sizing: border-box; }
+      section { background: var(--card-background-color, #fff); border-radius: 12px; padding: 12px 16px; margin: 12px 0; box-shadow: var(--ha-card-box-shadow, 0 1px 3px rgba(0,0,0,.2)); }
+      table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: 6px; border-bottom: 1px solid var(--divider-color, #ddd); vertical-align: top; }
+      tr.dim { opacity: .55; } tr.current { outline: 2px solid var(--primary-color); } tr.details td { background: var(--secondary-background-color); }
+      .tag { font-size: 11px; padding: 1px 6px; border-radius: 8px; background: var(--secondary-background-color); } .tag.warn { background: #ffe0b2; color: #6d4c00; } .tag.ok { background: #c8e6c9; color: #1b5e20; }
+      .warn { color: var(--warning-color, #b26a00); } .err { color: var(--error-color, #b00020); }
+      .info { background: #e3f2fd; color: #0d47a1; padding: 6px 10px; border-radius: 8px; } .danger { background: #ffebee; color: #b00020; padding: 6px 10px; border-radius: 8px; font-weight: bold; }
+      .state.restored { color: #2e7d32; } .state.failed { color: #b00020; } .state.skipped { opacity: .7; }
+      .actions label { display: inline-block; margin-right: 6px; } button { margin: 2px; cursor: pointer; } progress { width: 60%; }
+      ul.log { max-height: 240px; overflow: auto; font-family: monospace; font-size: 12px; }
+    </style>
+    <h1>${t.title}</h1><p>${t.intro}</p>
+    ${this._error ? `<p class="err">${esc(this._error)}</p>` : ""}
+    ${body}`;
+    const root = this.shadowRoot;
+    root.onclick = (e) => this._onClick(e);
+    root.onchange = (e) => this._onChange(e);
+    root.ondragstart = (e) => { const r = e.target.closest("tr[data-id]"); if (r) e.dataTransfer.setData("text/plain", r.dataset.id); };
+    root.ondragover = (e) => e.preventDefault();
+    root.ondrop = (e) => this._onDrop(e);
+  }
+}
+
+customElements.define("hue2zha-panel", Hue2ZhaPanel);

@@ -1,0 +1,25 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Migration Hue → ZHA",
+        "description": "Ajoute le panneau « Hue → ZHA » (sauvegarde, plan de migration, exécution pas à pas ou automatique, simulation par défaut) et l'action hue2zha.dump."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Déjà configuré."
+    }
+  },
+  "services": {
+    "dump": {
+      "name": "Relevé Hue (lecture seule)",
+      "description": "Lit le bridge Hue via l'intégration Hue existante (GET uniquement) et les appareils ZHA, puis écrit les relevés JSON et un rapport dans /config/hue2zha/.",
+      "fields": {
+        "return_dump": {
+          "name": "Renvoyer le relevé",
+          "description": "Renvoie aussi le relevé normalisé et la liste des appareils ZHA dans la réponse de l'action."
+        }
+      }
+    }
+  }
+}

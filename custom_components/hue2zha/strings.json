@@ -1,4 +1,15 @@
 {
+  "config": {
+    "step": {
+      "user": {
+        "title": "Hue → ZHA migrator",
+        "description": "Adds the “Hue → ZHA” panel (backup, migration plan, step-by-step or automatic run, dry-run by default) and the hue2zha.dump action."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Already configured."
+    }
+  },
   "services": {
     "dump": {
       "name": "Dump Hue (read-only)",
