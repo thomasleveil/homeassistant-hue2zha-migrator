@@ -124,34 +124,91 @@ async def test_zha_devices_listed_by_ieee(hass: HomeAssistant, home: Path) -> No
     assert not any(d["is_coordinator"] for ieee, d in zha_devices.items() if ieee != IEEE_COORDINATOR)
 
 
-async def test_scenes_and_switch_behaviors(hass: HomeAssistant, home: Path) -> None:
-    response = await _dump(hass)
-    dump = json.loads((home / "hue_dump.json").read_text())
+SALON = [{"type": "room", "name": "Salon"}]
+CHAMBRE = [{"type": "room", "name": "Chambre"}]
+LECTURE = {"recall": {"type": "scene", "name": "Lecture", "group": "Salon"}}
+TROPICAL = {"recall": {"type": "scene", "name": "Crépuscule tropical", "group": "Chambre"}}
+VEILLEUSE = {"recall": {"type": "scene", "name": "Veilleuse", "group": "Chambre"}}
 
-    scenes = {s["name"]: s for s in dump["scenes"]}
+
+async def test_scenes(hass: HomeAssistant, home: Path) -> None:
+    await _dump(hass)
+    scenes = {s["name"]: s for s in json.loads((home / "hue_dump.json").read_text())["scenes"]}
+
     assert scenes["Lecture"]["group_name"] == "Salon"
     assert scenes["Lecture"]["actions"][0]["mirek"] == 300
+    # Same rule as HA: dynamic only when palette.color has more than one colour.
     assert scenes["Lecture"]["dynamic"] is False
     assert scenes["Crépuscule tropical"]["dynamic"] is True
     assert "Lumière naturelle" not in scenes  # smart_scene: time-based, not a light-state scene
 
-    switches = {s["name"]: s for s in dump["switches"]}
-    dimmer_targets = {t[2] for b in switches["Interrupteur salon"]["behaviors"] for t in b["targets"]}
-    assert {"Salon", "Lecture"} <= dimmer_targets
-    tap_targets = {t[2] for b in switches["Tap chambre"]["behaviors"] for t in b["targets"]}
-    assert tap_targets == {"Chambre"}
-    # The wake-up automation also targets the Chambre room but belongs to no accessory.
-    attached = {b["name"] for sw in dump["switches"] for b in sw["behaviors"]}
-    assert "Réveil" not in attached
-    assert switches["Smart button chambre"]["behaviors"] == []
 
+async def test_switch_buttons(hass: HomeAssistant, home: Path) -> None:
+    await _dump(hass)
+    switches = {s["name"]: s for s in json.loads((home / "hue_dump.json").read_text())["switches"]}
+
+    dimmer = switches["Interrupteur salon"]
+    assert dimmer["behavior"]["name"] == "Hue dimmer switch salon"
+    assert dimmer["behavior"]["where"] == SALON
+    b = {x["control_id"]: x for x in dimmer["buttons"]}
+    assert b[1]["where"] == SALON  # inherited from the behavior
+    assert b[1]["events"] == {
+        "on_long_press": {"type": "do_nothing"},
+        "on_short_release": {"type": "time_based", "with_off": False, "slots": [
+            {"start": "07:00", "actions": [LECTURE]}, {"start": "23:00", "actions": [LECTURE]}]},
+    }
+    assert b[2]["events"] == {"on_repeat": {"type": "dim_up"}}
+    assert b[3]["events"] == {"on_repeat": {"type": "dim_down"}}
+    assert b[4]["events"]["on_short_release"] == {"type": "all_off"}
+
+    t = {x["control_id"]: x for x in switches["Tap chambre"]["buttons"]}
+    assert t[1]["where"] == CHAMBRE and t[1]["events"] == {"on_short_release": {"type": "all_off"}}
+    assert t[2]["events"]["on_short_release"] == {"type": "recall", "with_off": True, "actions": [TROPICAL]}
+    assert t[3]["events"]["on_short_release"] == {
+        "type": "scene_cycle", "with_off": False, "slots": [[TROPICAL], [VEILLEUSE]]}
+    assert t[4]["events"]["on_short_release"] == {"type": "recall", "with_off": False, "actions": ["last_on"]}
+
+    assert switches["Smart button chambre"]["behavior"] is None
+    assert switches["Smart button chambre"]["buttons"] == []
+
+
+async def test_motion_behaviors_and_automations(hass: HomeAssistant, home: Path) -> None:
+    await _dump(hass)
+    dump = json.loads((home / "hue_dump.json").read_text())
+    devices = {d["name"]: d for d in dump["devices"]}
+    assert devices["Capteur couloir"]["motion_sensitivity"] == 2
+
+    (motion,) = dump["motion_behaviors"]
+    assert motion["source"] == {"type": "device", "name": "Capteur couloir"}
+    assert motion["where"] == [{"type": "room", "name": "Couloir"}]
+    assert motion["dark_threshold"] == 13000
+    assert motion["timeslots"][0] == {
+        "start": "08:00", "on_motion": {"type": "recall", "actions": [LECTURE]},
+        "off_after_minutes": 3, "on_no_motion": {"type": "recall", "actions": ["all_off"]}}
+    assert motion["timeslots"][1]["start"] == "23:00"
+
+    (wake,) = dump["automations"]
+    assert wake["name"] == "Réveil" and wake["script"] == "Basic wake up routine"
+    assert wake["enabled"] is False
+    assert wake["where"] == CHAMBRE
+    assert wake["time"] == "07:30"
+    assert wake["days"] == ["monday", "tuesday", "wednesday", "thursday", "friday"]
+    # Neither motion nor automation behaviors are attached to a switch.
+    assert {sw["behavior"]["name"] for sw in dump["switches"] if sw["behavior"]} == {
+        "Hue dimmer switch salon", "Tap chambre"}
+
+
+async def test_summary(hass: HomeAssistant, home: Path) -> None:
+    response = await _dump(hass)
     assert response["devices_with_mac"] == 8
     assert response["mac_matched_in_ha_hue_registry"] == 8
     assert sorted(response["already_in_zha"]) == ["Interrupteur salon", "Plafond salon"]
     assert response["green_power"] == ["Tap chambre"]
     assert response["non_zigbee"] == []
     assert response["zha_devices"] == 3  # coordinator excluded
-    assert "Plafond salon" in (home / "report.md").read_text()
+    assert response["switches_with_behavior"] == 2
+    report = (home / "report.md").read_text()
+    assert "Plafond salon" in report and "time_based" in report
 
 
 async def test_behaviors_fetched_when_missing_from_full_state(
@@ -163,7 +220,7 @@ async def test_behaviors_fetched_when_missing_from_full_state(
 
     assert ("get", "clip/v2/resource/behavior_instance") in fake_bridge.calls
     raw = json.loads((home / "hue_dump_raw.json").read_text())
-    assert sum(r["type"] == "behavior_instance" for r in raw["data"]) == 3
+    assert sum(r["type"] == "behavior_instance" for r in raw["data"]) == 4
 
 
 async def test_dump_without_hue_entry_fails(hass: HomeAssistant, tmp_path: Path) -> None:

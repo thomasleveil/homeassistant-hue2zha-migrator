@@ -28,7 +28,8 @@ RESOURCES = [
                              "color_temperature": {"mirek": 300}}}]},
     {"id": "bi1", "type": "behavior_instance", "metadata": {"name": "Switch Salon"}, "enabled": True,
      "script_id": "x", "configuration": {"device": {"rid": "d-sw", "rtype": "device"},
-                                         "where": [{"group": {"rid": "r1", "rtype": "room"}}]},
+                                         "where": [{"group": {"rid": "r1", "rtype": "room"}}],
+                                         "buttons": {"b1": {"on_short_release": {"action": "all_off"}}}},
      "application_key": "SECRET"},
 ]
 
@@ -43,7 +44,9 @@ def test_normalize_roles_rooms_scenes_switches():
         "light": "l1", "light_name": "Canapé", "on": True, "brightness": 80.0,
         "mirek": 300, "xy": None, "has_gradient_or_effect": False}
     sw = next(s for s in norm["switches"] if s["device"] == "d-sw")
-    assert sw["behaviors"][0]["targets"] == [("room", "r1", "Salon")]
+    assert sw["behavior"]["where"] == [{"type": "room", "name": "Salon"}]
+    assert sw["buttons"] == [{"button": "b1", "control_id": None, "where": [{"type": "room", "name": "Salon"}],
+                              "events": {"on_short_release": {"type": "all_off"}}}]
 
 
 def test_strip_secrets():

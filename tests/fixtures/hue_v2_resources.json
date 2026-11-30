@@ -517,6 +517,11 @@
    "rid": "b8556229-3eac-5638-906e-c328869edc8a",
    "rtype": "device"
   },
+  "sensitivity": {
+   "status": "set",
+   "sensitivity": 2,
+   "sensitivity_max": 2
+  },
   "type": "motion"
  },
  {
@@ -565,8 +570,8 @@
    "rid": "703b47ef-e98d-503e-9498-52ee6a28af2c",
    "rtype": "device"
   },
-  "status": "connected",
-  "source_id": "aa:00:00:01",
+  "status": "unidirectional_incoming",
+  "source_id": "00:00:00:00:00:aa:00:01",
   "type": "zgp_connectivity"
  },
  {
@@ -992,17 +997,33 @@
    "rtype": "room"
   },
   "metadata": {
-   "name": "Lecture"
+   "name": "Lecture",
+   "appdata": "fake_r01_d01"
   },
   "speed": 0.5,
   "auto_dynamic": false,
   "status": {
    "active": "inactive"
   },
+  "recall": {},
+  "last_actions_update": {
+   "source": "clip"
+  },
   "palette": {
    "color": [],
    "dimming": [],
-   "color_temperature": []
+   "effects": [],
+   "effects_v2": [],
+   "color_temperature": [
+    {
+     "color_temperature": {
+      "mirek": 300
+     },
+     "dimming": {
+      "brightness": 80.0
+     }
+    }
+   ]
   },
   "actions": [
    {
@@ -1047,10 +1068,11 @@
    "name": "Crépuscule tropical"
   },
   "speed": 0.6,
-  "auto_dynamic": true,
+  "auto_dynamic": false,
   "status": {
    "active": "inactive"
   },
+  "recall": {},
   "palette": {
    "color": [
     {
@@ -1063,10 +1085,23 @@
      "dimming": {
       "brightness": 70.0
      }
+    },
+    {
+     "color": {
+      "xy": {
+       "x": 0.6,
+       "y": 0.35
+      }
+     },
+     "dimming": {
+      "brightness": 60.0
+     }
     }
    ],
    "dimming": [],
-   "color_temperature": []
+   "color_temperature": [],
+   "effects": [],
+   "effects_v2": []
   },
   "actions": [
    {
@@ -1086,6 +1121,49 @@
        "x": 0.5,
        "y": 0.4
       }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "36b003c5-aafd-5ff8-89b0-4c76f230bcae",
+  "id_v1": "",
+  "type": "scene",
+  "group": {
+   "rid": "b1e57085-ca9f-5640-a60f-999c9406b984",
+   "rtype": "room"
+  },
+  "metadata": {
+   "name": "Veilleuse"
+  },
+  "speed": 0.5,
+  "auto_dynamic": false,
+  "status": {
+   "active": "inactive"
+  },
+  "recall": {},
+  "palette": {
+   "color": [],
+   "dimming": [],
+   "color_temperature": [],
+   "effects": []
+  },
+  "actions": [
+   {
+    "target": {
+     "rid": "07ab2afe-4a5f-5b19-b5cb-1cfe86a56d18",
+     "rtype": "light"
+    },
+    "action": {
+     "on": {
+      "on": true
+     },
+     "dimming": {
+      "brightness": 1.0
+     },
+     "color_temperature": {
+      "mirek": 447
      }
     }
    }
@@ -1137,15 +1215,45 @@
   ]
  },
  {
-  "id": "f7ce92b6-0fe1-5a62-bebe-4b65d26045d1",
+  "id": "7ee270ac-fee4-516e-827b-aa2ee725f89b",
   "type": "behavior_script",
   "configuration_schema": {},
   "metadata": {
-   "name": "Hue dimmer switch",
+   "name": "Hue Accessories",
    "category": "accessory"
   },
   "version": "0.0.1",
-  "description": "Dimmer switch behavior",
+  "description": "Hue Accessories",
+  "trigger_schema": {},
+  "state_schema": {},
+  "supported_features": [],
+  "max_number_instances": null
+ },
+ {
+  "id": "a96bac14-e6af-5f59-a34c-ddf4f957f8e0",
+  "type": "behavior_script",
+  "configuration_schema": {},
+  "metadata": {
+   "name": "Motion Sensor",
+   "category": "accessory"
+  },
+  "version": "0.0.1",
+  "description": "Motion Sensor",
+  "trigger_schema": {},
+  "state_schema": {},
+  "supported_features": [],
+  "max_number_instances": null
+ },
+ {
+  "id": "4086941b-8fa3-5b9f-9825-f795afefc5c7",
+  "type": "behavior_script",
+  "configuration_schema": {},
+  "metadata": {
+   "name": "Basic wake up routine",
+   "category": "automation"
+  },
+  "version": "0.0.1",
+  "description": "Basic wake up routine",
   "trigger_schema": {},
   "state_schema": {},
   "supported_features": [],
@@ -1154,42 +1262,19 @@
  {
   "id": "a16d9507-95d0-5560-98f8-2de86a7dbb1a",
   "type": "behavior_instance",
-  "script_id": "f7ce92b6-0fe1-5a62-bebe-4b65d26045d1",
+  "script_id": "7ee270ac-fee4-516e-827b-aa2ee725f89b",
   "enabled": true,
   "status": "running",
   "last_error": "",
   "metadata": {
-   "name": "Interrupteur salon"
+   "name": "Hue dimmer switch salon"
   },
   "configuration": {
    "device": {
     "rid": "c99b38e4-94a4-54bd-8c3c-f7f406387d97",
     "rtype": "device"
    },
-   "buttons": {
-    "c2dadfba-e970-5902-a95f-33d27f6b8fe9": {
-     "on_short_release": {
-      "recall_single": [
-       {
-        "action": {
-         "recall": {
-          "rid": "b4469f74-7777-5929-b35c-73240fceaa6d",
-          "rtype": "scene"
-         }
-        }
-       }
-      ]
-     },
-     "where": [
-      {
-       "group": {
-        "rid": "75bca456-6f09-515b-90af-4c4c422dd2dc",
-        "rtype": "room"
-       }
-      }
-     ]
-    }
-   },
+   "model_id": "RWL021",
    "where": [
     {
      "group": {
@@ -1197,23 +1282,80 @@
       "rtype": "room"
      }
     }
-   ]
-  },
-  "dependees": [
-   {
-    "target": {
-     "rid": "75bca456-6f09-515b-90af-4c4c422dd2dc",
-     "rtype": "room"
+   ],
+   "buttons": {
+    "c2dadfba-e970-5902-a95f-33d27f6b8fe9": {
+     "on_long_press": {
+      "action": "do_nothing"
+     },
+     "on_short_release": {
+      "time_based_extended": {
+       "slots": [
+        {
+         "actions": [
+          {
+           "action": {
+            "recall": {
+             "rid": "b4469f74-7777-5929-b35c-73240fceaa6d",
+             "rtype": "scene"
+            }
+           }
+          }
+         ],
+         "start_time": {
+          "hour": 7,
+          "minute": 0
+         }
+        },
+        {
+         "actions": [
+          {
+           "action": {
+            "recall": {
+             "rid": "b4469f74-7777-5929-b35c-73240fceaa6d",
+             "rtype": "scene"
+            }
+           }
+          }
+         ],
+         "start_time": {
+          "hour": 23,
+          "minute": 0
+         }
+        }
+       ],
+       "with_off": {
+        "enabled": false
+       }
+      }
+     }
     },
-    "level": "critical",
-    "type": "ResourceDependee"
+    "bd4b32f5-9f08-5ce7-8a07-b35d618d40a4": {
+     "on_repeat": {
+      "action": "dim_up"
+     }
+    },
+    "97635199-638a-585d-896e-4217e4ea7761": {
+     "on_repeat": {
+      "action": "dim_down"
+     }
+    },
+    "8193ab38-3087-515f-9a70-55ec6f580d20": {
+     "on_long_press": {
+      "action": "do_nothing"
+     },
+     "on_short_release": {
+      "action": "all_off"
+     }
+    }
    }
-  ]
+  },
+  "dependees": []
  },
  {
   "id": "a1ea82dc-f7d1-53dd-be17-b321e1e026ab",
   "type": "behavior_instance",
-  "script_id": "f7ce92b6-0fe1-5a62-bebe-4b65d26045d1",
+  "script_id": "7ee270ac-fee4-516e-827b-aa2ee725f89b",
   "enabled": true,
   "status": "running",
   "last_error": "",
@@ -1225,31 +1367,210 @@
     "rid": "703b47ef-e98d-503e-9498-52ee6a28af2c",
     "rtype": "device"
    },
-   "where": [
-    {
-     "group": {
-      "rid": "b1e57085-ca9f-5640-a60f-999c9406b984",
-      "rtype": "room"
-     }
+   "model_id": "ZGPSWITCH",
+   "buttons": {
+    "470aff51-c1cc-557f-ae4c-2cadec3f583a": {
+     "on_short_release": {
+      "action": "all_off"
+     },
+     "where": [
+      {
+       "group": {
+        "rid": "b1e57085-ca9f-5640-a60f-999c9406b984",
+        "rtype": "room"
+       }
+      }
+     ]
+    },
+    "ae0fc693-e747-5220-8409-15e31ad84fb4": {
+     "on_short_release": {
+      "recall_single_extended": {
+       "actions": [
+        {
+         "action": {
+          "recall": {
+           "rid": "1a98f41f-8d79-5bf5-afc2-7933be904114",
+           "rtype": "scene"
+          }
+         }
+        }
+       ],
+       "with_off": {
+        "enabled": true
+       }
+      }
+     },
+     "where": [
+      {
+       "group": {
+        "rid": "b1e57085-ca9f-5640-a60f-999c9406b984",
+        "rtype": "room"
+       }
+      }
+     ]
+    },
+    "5f0721a7-5ec8-5e12-b0a5-01924add0f7e": {
+     "on_short_release": {
+      "scene_cycle_extended": {
+       "slots": [
+        [
+         {
+          "action": {
+           "recall": {
+            "rid": "1a98f41f-8d79-5bf5-afc2-7933be904114",
+            "rtype": "scene"
+           }
+          }
+         }
+        ],
+        [
+         {
+          "action": {
+           "recall": {
+            "rid": "36b003c5-aafd-5ff8-89b0-4c76f230bcae",
+            "rtype": "scene"
+           }
+          }
+         }
+        ]
+       ],
+       "with_off": {
+        "enabled": false
+       }
+      }
+     },
+     "where": [
+      {
+       "group": {
+        "rid": "b1e57085-ca9f-5640-a60f-999c9406b984",
+        "rtype": "room"
+       }
+      }
+     ]
+    },
+    "f2547a75-f3f4-5633-8f55-5d52baac2d6c": {
+     "on_short_release": {
+      "recall_single_extended": {
+       "actions": [
+        {
+         "action": "last_on"
+        }
+       ],
+       "with_off": {
+        "enabled": false
+       }
+      }
+     },
+     "where": [
+      {
+       "group": {
+        "rid": "b1e57085-ca9f-5640-a60f-999c9406b984",
+        "rtype": "room"
+       }
+      }
+     ]
     }
-   ]
+   }
   },
   "dependees": []
  },
  {
-  "id": "4086941b-8fa3-5b9f-9825-f795afefc5c7",
-  "type": "behavior_script",
-  "configuration_schema": {},
+  "id": "b9aa4438-29a8-583d-a0f2-21839f5687bb",
+  "type": "behavior_instance",
+  "script_id": "a96bac14-e6af-5f59-a34c-ddf4f957f8e0",
+  "enabled": true,
+  "status": "running",
+  "last_error": "",
   "metadata": {
-   "name": "Wake up",
-   "category": "automation"
+   "name": "Capteur couloir"
   },
-  "version": "0.0.1",
-  "description": "Wake up with light",
-  "trigger_schema": {},
-  "state_schema": {},
-  "supported_features": [],
-  "max_number_instances": null
+  "configuration": {
+   "source": {
+    "rid": "b8556229-3eac-5638-906e-c328869edc8a",
+    "rtype": "device"
+   },
+   "settings": {
+    "daylight_sensitivity": {
+     "dark_threshold": 13000,
+     "offset": 7000
+    }
+   },
+   "where": [
+    {
+     "group": {
+      "rid": "055b945c-e318-5e9e-9ca7-c02dcdff0b60",
+      "rtype": "room"
+     }
+    }
+   ],
+   "when": {
+    "timeslots": [
+     {
+      "start_time": {
+       "time": {
+        "hour": 8,
+        "minute": 0
+       },
+       "type": "time"
+      },
+      "on_motion": {
+       "recall_single": [
+        {
+         "action": {
+          "recall": {
+           "rid": "b4469f74-7777-5929-b35c-73240fceaa6d",
+           "rtype": "scene"
+          }
+         }
+        }
+       ]
+      },
+      "on_no_motion": {
+       "after": {
+        "minutes": 3
+       },
+       "recall_single": [
+        {
+         "action": "all_off"
+        }
+       ]
+      }
+     },
+     {
+      "start_time": {
+       "time": {
+        "hour": 23,
+        "minute": 0
+       },
+       "type": "time"
+      },
+      "on_motion": {
+       "recall_single": [
+        {
+         "action": {
+          "recall": {
+           "rid": "36b003c5-aafd-5ff8-89b0-4c76f230bcae",
+           "rtype": "scene"
+          }
+         }
+        }
+       ]
+      },
+      "on_no_motion": {
+       "after": {
+        "minutes": 2
+       },
+       "recall_single": [
+        {
+         "action": "all_off"
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  "dependees": []
  },
  {
   "id": "db8bf319-9e27-5f4e-b842-c6f76f5c6dbc",
@@ -1262,13 +1583,28 @@
    "name": "Réveil"
   },
   "configuration": {
+   "end_brightness": 100.0,
+   "fade_in_duration": {
+    "seconds": 900
+   },
+   "style": "sunrise",
+   "turn_lights_off_after": {
+    "seconds": 7200
+   },
    "when": {
+    "recurrence_days": [
+     "monday",
+     "tuesday",
+     "wednesday",
+     "thursday",
+     "friday"
+    ],
     "time_point": {
-     "type": "time",
      "time": {
       "hour": 7,
-      "minute": 0
-     }
+      "minute": 30
+     },
+     "type": "time"
     }
    },
    "where": [
@@ -1278,10 +1614,7 @@
       "rtype": "room"
      }
     }
-   ],
-   "fade_in_duration": {
-    "seconds": 900
-   }
+   ]
   },
   "dependees": []
  }
