@@ -121,6 +121,14 @@
     "breathe"
    ]
   },
+  "dynamics": {
+   "speed": 0.0,
+   "speed_valid": false,
+   "status": "none",
+   "status_values": [
+    "none"
+   ]
+  },
   "color": {
    "xy": {
     "x": 0.45,
@@ -213,6 +221,14 @@
    "action_values": [
     "breathe"
    ]
+  },
+  "dynamics": {
+   "speed": 0.0,
+   "speed_valid": false,
+   "status": "none",
+   "status_values": [
+    "none"
+   ]
   }
  },
  {
@@ -284,6 +300,14 @@
   "alert": {
    "action_values": [
     "breathe"
+   ]
+  },
+  "dynamics": {
+   "speed": 0.0,
+   "speed_valid": false,
+   "status": "none",
+   "status_values": [
+    "none"
    ]
   }
  },
@@ -366,6 +390,7 @@
   },
   "button": {
    "button_report": {
+    "updated": "2026-11-01T08:00:00.000Z",
     "event": "short_release"
    }
   },
@@ -383,6 +408,7 @@
   },
   "button": {
    "button_report": {
+    "updated": "2026-11-01T08:00:00.000Z",
     "event": "short_release"
    }
   },
@@ -400,6 +426,7 @@
   },
   "button": {
    "button_report": {
+    "updated": "2026-11-01T08:00:00.000Z",
     "event": "short_release"
    }
   },
@@ -417,6 +444,7 @@
   },
   "button": {
    "button_report": {
+    "updated": "2026-11-01T08:00:00.000Z",
     "event": "short_release"
    }
   },
@@ -538,6 +566,7 @@
   },
   "button": {
    "button_report": {
+    "updated": "2026-11-01T08:00:00.000Z",
     "event": "short_release"
    }
   },
@@ -555,6 +584,7 @@
   },
   "button": {
    "button_report": {
+    "updated": "2026-11-01T08:00:00.000Z",
     "event": "short_release"
    }
   },
@@ -572,6 +602,7 @@
   },
   "button": {
    "button_report": {
+    "updated": "2026-11-01T08:00:00.000Z",
     "event": "short_release"
    }
   },
@@ -589,6 +620,7 @@
   },
   "button": {
    "button_report": {
+    "updated": "2026-11-01T08:00:00.000Z",
     "event": "short_release"
    }
   },

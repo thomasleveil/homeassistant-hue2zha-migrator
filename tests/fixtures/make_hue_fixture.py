@@ -45,7 +45,8 @@ def light(key, color=True):
             "on": {"on": False}, "dimming": {"brightness": 50.0, "min_dim_level": 0.2},
             "color_temperature": {"mirek": 366, "mirek_valid": True,
                                   "mirek_schema": {"mirek_minimum": 153, "mirek_maximum": 500}},
-            "alert": {"action_values": ["breathe"]}}
+            "alert": {"action_values": ["breathe"]},
+            "dynamics": {"speed": 0.0, "speed_valid": False, "status": "none", "status_values": ["none"]}}
     if color:
         item["color"] = {"xy": {"x": 0.45, "y": 0.41}, "gamut_type": "B",
                          "gamut": {"red": {"x": 0.675, "y": 0.322}, "green": {"x": 0.409, "y": 0.518},
@@ -56,7 +57,7 @@ def light(key, color=True):
 def buttons(key, n):
     for i in range(n):
         res.append({"id": rid(f"{key}/button{i}"), "id_v1": "", "metadata": {"control_id": i + 1},
-                    "owner": ref(key, "device"), "button": {"button_report": {"event": "short_release"}},
+                    "owner": ref(key, "device"), "button": {"button_report": {"updated": "2026-11-01T08:00:00.000Z", "event": "short_release"}},
                     "type": "button"})
 
 
