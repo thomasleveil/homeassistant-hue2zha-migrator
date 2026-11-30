@@ -18,7 +18,14 @@ from pathlib import Path
 import pytest
 
 from custom_components.hue2zha.normalize import normalize
-from custom_components.hue2zha.plan import build_plan, execution_order, requires_low_battery_ack
+from custom_components.hue2zha.plan import (
+    build_plan,
+    execution_order,
+    requires_low_battery_ack,
+    room_summary,
+    set_flags,
+    transition,
+)
 from custom_components.hue2zha.runner import new_run
 
 from .hue_factory import HueHome
@@ -29,17 +36,30 @@ CANDIDATES = [os.environ.get("CHROME"), "/Applications/Google Chrome.app/Content
 CHROME = next((c for c in CANDIDATES if c and Path(c).exists()), None)
 
 
-def _state() -> dict:
+def _plan() -> dict:
     h = HueHome()
-    h.light("Lamp A", "Room")
-    h.light("Lamp B", "Room")
-    h.dimmer("Dimmer", "Room")
-    plan = build_plan([{"entry_id": "e", "title": "Hue", "norm": normalize(h.resources), "ha": {}}])
+    h.light("Lamp A", "Salon")
+    h.light("Lamp B", "Salon")
+    h.dimmer("Dimmer", "Salon")
+    h.light("Lamp C", "Chambre")
+    h.tap("Tap", "Chambre")
+    return build_plan([{"entry_id": "e", "title": "Hue", "norm": normalize(h.resources), "ha": {}}])
+
+
+def _state(plan: dict) -> dict:
     return {"plan": plan, "run": new_run(), "backups": [], "execution_order": execution_order(plan),
-            "requires_low_battery_ack": requires_low_battery_ack(plan),
+            "requires_low_battery_ack": requires_low_battery_ack(plan), "rooms": room_summary(plan),
             "environment": {"hue": {"loaded": [{"entry_id": "e", "title": "Hue"}], "not_loaded": [], "api_v1": []},
                             "zha": {"loaded": True, "configured": True}, "problems": [],
                             "can_backup": True, "can_run": True}}
+
+
+def _states() -> dict:
+    """Panel states served to the harness: default, one room mixed, one room locked (device started)."""
+    mixed, locked = _plan(), _plan()
+    set_flags(mixed, next(i for i, it in mixed["items"].items() if it["name"] == "Lamp B"), excluded=True)
+    transition(next(it for it in locked["items"].values() if it["name"] == "Lamp C"), "backup_done")
+    return {"default": _state(_plan()), "mixed": _state(mixed), "locked": _state(locked)}
 
 
 @pytest.mark.skipif(CHROME is None, reason="no Chrome/Chromium available")
@@ -48,7 +68,7 @@ def test_panel_in_headless_chrome(tmp_path, socket_enabled) -> None:
     (site / "tests" / "frontend").mkdir(parents=True)
     shutil.copytree(ROOT / "custom_components" / "hue2zha" / "frontend", site / "frontend")
     shutil.copy(ROOT / "tests" / "frontend" / "harness.html", site / "tests" / "frontend" / "harness.html")
-    (site / "tests" / "frontend" / "state.json").write_text(json.dumps(_state()))
+    (site / "tests" / "frontend" / "state.json").write_text(json.dumps(_states()))
     server = ThreadingHTTPServer(("127.0.0.1", 0), partial(_Quiet, directory=str(site)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
@@ -63,7 +83,7 @@ def test_panel_in_headless_chrome(tmp_path, socket_enabled) -> None:
     assert match, out[-2000:]
     results = json.loads(match.group(1).replace("&quot;", '"'))
     failures = {k: v for k, v in results.items() if v != "ok"}
-    assert len(results) >= 9 and not failures, failures
+    assert len(results) >= 15 and not failures, failures
 
 
 class _Quiet(SimpleHTTPRequestHandler):

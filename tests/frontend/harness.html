@@ -3,13 +3,14 @@
 <script type="module">
 // Headless test harness of the hue2zha panel with a mocked `hass`. Results as JSON in #result.
 await import("/frontend/hue2zha-panel.js");
-const state = await (await fetch("/tests/frontend/state.json")).json();
+const states = await (await fetch("/tests/frontend/state.json")).json();
+const state = states.default;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = {};
 
-function mount({ responses = {}, env = state.environment, plan = state.plan, lang = "en" } = {}) {
+function mount({ responses = {}, base = state, env = base.environment, plan = base.plan, lang = "en" } = {}) {
   const sent = [];
-  const st = { ...state, environment: env, plan };
+  const st = { ...base, environment: env, plan };
   const el = document.createElement("hue2zha-panel");
   el.timeouts = { default: 300, long: 300 };
   document.body.appendChild(el);
@@ -97,6 +98,71 @@ await test("plan_buttons_and_checkboxes_send_commands", async () => {
 await test("french_translation", async () => {
   const p = mount({ lang: "fr" }); await sleep(50);
   assert(p.q('[data-act="backup"]').textContent.includes("Créer une sauvegarde"), "not translated");
+});
+
+// --- per-room selection (real DOM clicks on the rendered controls) ---
+const roomBox = (p, room) => p.q(`input[data-act="room"][data-room="${room}"]`);
+
+await test("rooms_grouped_with_headers_and_counters", async () => {
+  const p = mount(); await sleep(50);
+  const heads = p.qa("tr.room");
+  assert(heads.length === 2, `room headers: ${heads.length}`);
+  assert(heads[0].textContent.includes("Salon") && heads[0].textContent.includes("3/3"), heads[0].textContent);
+  assert(heads[1].textContent.includes("Chambre") && heads[1].textContent.includes("1/2"), heads[1].textContent);
+  assert(p.qa("tr[data-id]").length === 5, "device rows missing");
+  const next = heads[0].nextElementSibling;
+  assert(next && next.dataset.id && state.plan.items[next.dataset.id].room === "Salon", "header not above its devices");
+});
+
+await test("room_checkbox_all_excludes_room", async () => {
+  const p = mount(); await sleep(50);
+  const box = roomBox(p, "Salon");
+  assert(box.checked && !box.indeterminate, "Salon should be fully checked");
+  box.click(); await sleep(50);
+  const m = p.sent.find((x) => x.type === "hue2zha/plan/room");
+  assert(m && m.room === "Salon" && m.included === false, JSON.stringify(p.sent));
+});
+
+await test("room_checkbox_tristate_mixed_includes_all", async () => {
+  const p = mount({ base: states.mixed }); await sleep(50);
+  const box = roomBox(p, "Salon");
+  assert(box.indeterminate && !box.checked, "Salon should be indeterminate");
+  assert(p.q('tr.room[data-room="Salon"]').textContent.includes("2/3"), "counter not updated");
+  box.click(); await sleep(50);
+  const m = p.sent.find((x) => x.type === "hue2zha/plan/room");
+  assert(m && m.room === "Salon" && m.included === true, JSON.stringify(p.sent));
+});
+
+await test("only_room_button_sends_command_and_toasts", async () => {
+  const p = mount(); await sleep(50);
+  p.q('[data-act="only_room"][data-room="Chambre"]').click(); await sleep(50);
+  const m = p.sent.find((x) => x.type === "hue2zha/plan/only_room");
+  assert(m && m.room === "Chambre", JSON.stringify(p.sent));
+  const toast = p.q(".toast.success");
+  assert(toast && toast.textContent.includes("Chambre"), toast ? toast.textContent : "no toast");
+});
+
+await test("room_actions_busy_while_pending", async () => {
+  let resolve;
+  const p = mount({ responses: { "hue2zha/plan/only_room": () => new Promise((r) => { resolve = r; }) } }); await sleep(50);
+  p.q('[data-act="only_room"][data-room="Salon"]').click(); await sleep(20);
+  const btn = p.q('[data-act="only_room"][data-room="Salon"]');
+  assert(btn.disabled && btn.querySelector(".spinner"), "no busy state");
+  resolve(state); await sleep(50);
+  assert(!p.q('[data-act="only_room"][data-room="Salon"]').disabled, "still busy");
+});
+
+await test("room_locked_when_nothing_selectable", async () => {
+  const p = mount({ base: states.locked }); await sleep(50);
+  assert(roomBox(p, "Chambre").disabled, "checkbox should be disabled");
+  assert(p.q('[data-act="only_room"][data-room="Chambre"]').disabled, "only-room should be disabled");
+  assert(!roomBox(p, "Salon").disabled, "Salon should stay editable");
+});
+
+await test("rooms_french", async () => {
+  const p = mount({ lang: "fr" }); await sleep(50);
+  assert(p.q('[data-act="only_room"]').textContent.includes("Migrer seulement cette pièce"), p.q('[data-act="only_room"]').textContent);
+  assert(p.q("tr.room").textContent.includes("à migrer"), "counter not translated");
 });
 
 document.getElementById("result").textContent = JSON.stringify(results);
