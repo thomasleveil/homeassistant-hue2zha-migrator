@@ -1,0 +1,969 @@
+[
+ {
+  "id": "a5aa70d2-82b3-5de8-8781-29d77605f712",
+  "id_v1": "",
+  "mac_address": "00:17:88:01:aa:00:00:00",
+  "owner": {
+   "rid": "609334bc-b745-59c5-b3c0-3f68f5db724c",
+   "rtype": "device"
+  },
+  "status": "connected",
+  "type": "zigbee_connectivity"
+ },
+ {
+  "id": "609334bc-b745-59c5-b3c0-3f68f5db724c",
+  "id_v1": "",
+  "metadata": {
+   "archetype": "bridge_v2",
+   "name": "Hue Bridge"
+  },
+  "product_data": {
+   "certified": true,
+   "manufacturer_name": "Signify Netherlands B.V.",
+   "model_id": "BSB002",
+   "product_archetype": "bridge_v2",
+   "product_name": "Philips hue",
+   "software_version": "1.122.2"
+  },
+  "services": [
+   {
+    "rid": "907565c4-4d41-592b-86d6-aa024401f490",
+    "rtype": "bridge"
+   },
+   {
+    "rid": "a5aa70d2-82b3-5de8-8781-29d77605f712",
+    "rtype": "zigbee_connectivity"
+   }
+  ],
+  "type": "device"
+ },
+ {
+  "id": "907565c4-4d41-592b-86d6-aa024401f490",
+  "id_v1": "",
+  "bridge_id": "001788fffeaa0000",
+  "owner": {
+   "rid": "609334bc-b745-59c5-b3c0-3f68f5db724c",
+   "rtype": "device"
+  },
+  "time_zone": {
+   "time_zone": "Europe/Paris"
+  },
+  "type": "bridge"
+ },
+ {
+  "id": "538a911d-dba2-5427-ab24-7091f9c4fb91",
+  "id_v1": "",
+  "mac_address": "00:17:88:01:aa:00:00:01",
+  "owner": {
+   "rid": "97e51813-6c74-5d02-aa89-7fbcc2c3c3a2",
+   "rtype": "device"
+  },
+  "status": "connected",
+  "type": "zigbee_connectivity"
+ },
+ {
+  "id": "97e51813-6c74-5d02-aa89-7fbcc2c3c3a2",
+  "id_v1": "",
+  "metadata": {
+   "archetype": "classic_bulb",
+   "name": "Plafond salon"
+  },
+  "product_data": {
+   "certified": true,
+   "manufacturer_name": "Signify Netherlands B.V.",
+   "model_id": "LCT001",
+   "product_archetype": "classic_bulb",
+   "product_name": "Hue color lamp",
+   "software_version": "1.122.2"
+  },
+  "services": [
+   {
+    "rid": "a086c58a-4781-5691-8afb-40ce57423bbc",
+    "rtype": "light"
+   },
+   {
+    "rid": "538a911d-dba2-5427-ab24-7091f9c4fb91",
+    "rtype": "zigbee_connectivity"
+   }
+  ],
+  "type": "device"
+ },
+ {
+  "id": "a086c58a-4781-5691-8afb-40ce57423bbc",
+  "id_v1": "",
+  "owner": {
+   "rid": "97e51813-6c74-5d02-aa89-7fbcc2c3c3a2",
+   "rtype": "device"
+  },
+  "type": "light",
+  "metadata": {
+   "archetype": "classic_bulb",
+   "name": "lamp_salon"
+  },
+  "mode": "normal",
+  "on": {
+   "on": false
+  },
+  "dimming": {
+   "brightness": 50.0,
+   "min_dim_level": 0.2
+  },
+  "color_temperature": {
+   "mirek": 366,
+   "mirek_valid": true,
+   "mirek_schema": {
+    "mirek_minimum": 153,
+    "mirek_maximum": 500
+   }
+  },
+  "alert": {
+   "action_values": [
+    "breathe"
+   ]
+  },
+  "color": {
+   "xy": {
+    "x": 0.45,
+    "y": 0.41
+   },
+   "gamut_type": "B",
+   "gamut": {
+    "red": {
+     "x": 0.675,
+     "y": 0.322
+    },
+    "green": {
+     "x": 0.409,
+     "y": 0.518
+    },
+    "blue": {
+     "x": 0.167,
+     "y": 0.04
+    }
+   }
+  }
+ },
+ {
+  "id": "377c924d-b985-559e-83d6-938c06ac3eed",
+  "id_v1": "",
+  "mac_address": "00:17:88:01:aa:00:00:02",
+  "owner": {
+   "rid": "66e85f92-b6ac-58ea-affe-2abe2c1277b5",
+   "rtype": "device"
+  },
+  "status": "connected",
+  "type": "zigbee_connectivity"
+ },
+ {
+  "id": "66e85f92-b6ac-58ea-affe-2abe2c1277b5",
+  "id_v1": "",
+  "metadata": {
+   "archetype": "classic_bulb",
+   "name": "Lampe chambre"
+  },
+  "product_data": {
+   "certified": true,
+   "manufacturer_name": "Signify Netherlands B.V.",
+   "model_id": "LTW001",
+   "product_archetype": "classic_bulb",
+   "product_name": "Hue ambiance lamp",
+   "software_version": "1.122.2"
+  },
+  "services": [
+   {
+    "rid": "07ab2afe-4a5f-5b19-b5cb-1cfe86a56d18",
+    "rtype": "light"
+   },
+   {
+    "rid": "377c924d-b985-559e-83d6-938c06ac3eed",
+    "rtype": "zigbee_connectivity"
+   }
+  ],
+  "type": "device"
+ },
+ {
+  "id": "07ab2afe-4a5f-5b19-b5cb-1cfe86a56d18",
+  "id_v1": "",
+  "owner": {
+   "rid": "66e85f92-b6ac-58ea-affe-2abe2c1277b5",
+   "rtype": "device"
+  },
+  "type": "light",
+  "metadata": {
+   "archetype": "classic_bulb",
+   "name": "lamp_chambre"
+  },
+  "mode": "normal",
+  "on": {
+   "on": false
+  },
+  "dimming": {
+   "brightness": 50.0,
+   "min_dim_level": 0.2
+  },
+  "color_temperature": {
+   "mirek": 366,
+   "mirek_valid": true,
+   "mirek_schema": {
+    "mirek_minimum": 153,
+    "mirek_maximum": 500
+   }
+  },
+  "alert": {
+   "action_values": [
+    "breathe"
+   ]
+  }
+ },
+ {
+  "id": "730bf1e5-a6f5-5075-ba32-cd5c51e03346",
+  "id_v1": "",
+  "mac_address": "00:17:88:01:aa:00:00:03",
+  "owner": {
+   "rid": "b9148217-7ee5-5bc8-a0a8-78ceaea43d75",
+   "rtype": "device"
+  },
+  "status": "connected",
+  "type": "zigbee_connectivity"
+ },
+ {
+  "id": "b9148217-7ee5-5bc8-a0a8-78ceaea43d75",
+  "id_v1": "",
+  "metadata": {
+   "archetype": "plug",
+   "name": "Prise TV"
+  },
+  "product_data": {
+   "certified": true,
+   "manufacturer_name": "Signify Netherlands B.V.",
+   "model_id": "LOM002",
+   "product_archetype": "plug",
+   "product_name": "Hue smart plug",
+   "software_version": "1.122.2"
+  },
+  "services": [
+   {
+    "rid": "dbabc857-2d35-5f5d-b052-1f4af6cd4ee0",
+    "rtype": "light"
+   },
+   {
+    "rid": "730bf1e5-a6f5-5075-ba32-cd5c51e03346",
+    "rtype": "zigbee_connectivity"
+   }
+  ],
+  "type": "device"
+ },
+ {
+  "id": "dbabc857-2d35-5f5d-b052-1f4af6cd4ee0",
+  "id_v1": "",
+  "owner": {
+   "rid": "b9148217-7ee5-5bc8-a0a8-78ceaea43d75",
+   "rtype": "device"
+  },
+  "type": "light",
+  "metadata": {
+   "archetype": "classic_bulb",
+   "name": "plug_tv"
+  },
+  "mode": "normal",
+  "on": {
+   "on": false
+  },
+  "dimming": {
+   "brightness": 50.0,
+   "min_dim_level": 0.2
+  },
+  "color_temperature": {
+   "mirek": 366,
+   "mirek_valid": true,
+   "mirek_schema": {
+    "mirek_minimum": 153,
+    "mirek_maximum": 500
+   }
+  },
+  "alert": {
+   "action_values": [
+    "breathe"
+   ]
+  }
+ },
+ {
+  "id": "37a730bc-fc1e-5921-ba3f-ba8b9a69e6d4",
+  "id_v1": "",
+  "mac_address": "00:17:88:01:aa:00:00:04",
+  "owner": {
+   "rid": "c99b38e4-94a4-54bd-8c3c-f7f406387d97",
+   "rtype": "device"
+  },
+  "status": "connected",
+  "type": "zigbee_connectivity"
+ },
+ {
+  "id": "6ab43be8-961e-5dd5-9b37-63882622f3ac",
+  "id_v1": "",
+  "owner": {
+   "rid": "c99b38e4-94a4-54bd-8c3c-f7f406387d97",
+   "rtype": "device"
+  },
+  "power_state": {
+   "battery_level": 87,
+   "battery_state": "normal"
+  },
+  "type": "device_power"
+ },
+ {
+  "id": "c99b38e4-94a4-54bd-8c3c-f7f406387d97",
+  "id_v1": "",
+  "metadata": {
+   "archetype": "unknown_archetype",
+   "name": "Interrupteur salon"
+  },
+  "product_data": {
+   "certified": true,
+   "manufacturer_name": "Signify Netherlands B.V.",
+   "model_id": "RWL021",
+   "product_archetype": "unknown_archetype",
+   "product_name": "Hue dimmer switch",
+   "software_version": "1.122.2"
+  },
+  "services": [
+   {
+    "rid": "c2dadfba-e970-5902-a95f-33d27f6b8fe9",
+    "rtype": "button"
+   },
+   {
+    "rid": "bd4b32f5-9f08-5ce7-8a07-b35d618d40a4",
+    "rtype": "button"
+   },
+   {
+    "rid": "97635199-638a-585d-896e-4217e4ea7761",
+    "rtype": "button"
+   },
+   {
+    "rid": "8193ab38-3087-515f-9a70-55ec6f580d20",
+    "rtype": "button"
+   },
+   {
+    "rid": "37a730bc-fc1e-5921-ba3f-ba8b9a69e6d4",
+    "rtype": "zigbee_connectivity"
+   },
+   {
+    "rid": "6ab43be8-961e-5dd5-9b37-63882622f3ac",
+    "rtype": "device_power"
+   }
+  ],
+  "type": "device"
+ },
+ {
+  "id": "c2dadfba-e970-5902-a95f-33d27f6b8fe9",
+  "id_v1": "",
+  "metadata": {
+   "control_id": 1
+  },
+  "owner": {
+   "rid": "c99b38e4-94a4-54bd-8c3c-f7f406387d97",
+   "rtype": "device"
+  },
+  "button": {
+   "button_report": {
+    "event": "short_release"
+   }
+  },
+  "type": "button"
+ },
+ {
+  "id": "bd4b32f5-9f08-5ce7-8a07-b35d618d40a4",
+  "id_v1": "",
+  "metadata": {
+   "control_id": 2
+  },
+  "owner": {
+   "rid": "c99b38e4-94a4-54bd-8c3c-f7f406387d97",
+   "rtype": "device"
+  },
+  "button": {
+   "button_report": {
+    "event": "short_release"
+   }
+  },
+  "type": "button"
+ },
+ {
+  "id": "97635199-638a-585d-896e-4217e4ea7761",
+  "id_v1": "",
+  "metadata": {
+   "control_id": 3
+  },
+  "owner": {
+   "rid": "c99b38e4-94a4-54bd-8c3c-f7f406387d97",
+   "rtype": "device"
+  },
+  "button": {
+   "button_report": {
+    "event": "short_release"
+   }
+  },
+  "type": "button"
+ },
+ {
+  "id": "8193ab38-3087-515f-9a70-55ec6f580d20",
+  "id_v1": "",
+  "metadata": {
+   "control_id": 4
+  },
+  "owner": {
+   "rid": "c99b38e4-94a4-54bd-8c3c-f7f406387d97",
+   "rtype": "device"
+  },
+  "button": {
+   "button_report": {
+    "event": "short_release"
+   }
+  },
+  "type": "button"
+ },
+ {
+  "id": "c4914f8d-790d-5c13-97ec-381eb1893c86",
+  "id_v1": "",
+  "mac_address": "00:17:88:01:aa:00:00:05",
+  "owner": {
+   "rid": "b8556229-3eac-5638-906e-c328869edc8a",
+   "rtype": "device"
+  },
+  "status": "connected",
+  "type": "zigbee_connectivity"
+ },
+ {
+  "id": "32ea2d3f-f605-50b7-9aef-b6d022632e6b",
+  "id_v1": "",
+  "owner": {
+   "rid": "b8556229-3eac-5638-906e-c328869edc8a",
+   "rtype": "device"
+  },
+  "power_state": {
+   "battery_level": 64,
+   "battery_state": "normal"
+  },
+  "type": "device_power"
+ },
+ {
+  "id": "b8556229-3eac-5638-906e-c328869edc8a",
+  "id_v1": "",
+  "metadata": {
+   "archetype": "unknown_archetype",
+   "name": "Capteur couloir"
+  },
+  "product_data": {
+   "certified": true,
+   "manufacturer_name": "Signify Netherlands B.V.",
+   "model_id": "SML001",
+   "product_archetype": "unknown_archetype",
+   "product_name": "Hue motion sensor",
+   "software_version": "1.122.2"
+  },
+  "services": [
+   {
+    "rid": "7cbf0bc7-7f2e-5c4b-a941-a88eda924a9b",
+    "rtype": "motion"
+   },
+   {
+    "rid": "c4914f8d-790d-5c13-97ec-381eb1893c86",
+    "rtype": "zigbee_connectivity"
+   },
+   {
+    "rid": "32ea2d3f-f605-50b7-9aef-b6d022632e6b",
+    "rtype": "device_power"
+   }
+  ],
+  "type": "device"
+ },
+ {
+  "id": "7cbf0bc7-7f2e-5c4b-a941-a88eda924a9b",
+  "id_v1": "",
+  "enabled": true,
+  "motion": {
+   "motion": false,
+   "motion_valid": true
+  },
+  "owner": {
+   "rid": "b8556229-3eac-5638-906e-c328869edc8a",
+   "rtype": "device"
+  },
+  "type": "motion"
+ },
+ {
+  "id": "703b47ef-e98d-503e-9498-52ee6a28af2c",
+  "id_v1": "",
+  "metadata": {
+   "archetype": "unknown_archetype",
+   "name": "Tap chambre"
+  },
+  "product_data": {
+   "certified": true,
+   "manufacturer_name": "Signify Netherlands B.V.",
+   "model_id": "ZGPSWITCH",
+   "product_archetype": "unknown_archetype",
+   "product_name": "Hue tap switch",
+   "software_version": "1.122.2"
+  },
+  "services": [
+   {
+    "rid": "470aff51-c1cc-557f-ae4c-2cadec3f583a",
+    "rtype": "button"
+   },
+   {
+    "rid": "ae0fc693-e747-5220-8409-15e31ad84fb4",
+    "rtype": "button"
+   },
+   {
+    "rid": "5f0721a7-5ec8-5e12-b0a5-01924add0f7e",
+    "rtype": "button"
+   },
+   {
+    "rid": "f2547a75-f3f4-5633-8f55-5d52baac2d6c",
+    "rtype": "button"
+   }
+  ],
+  "type": "device"
+ },
+ {
+  "id": "470aff51-c1cc-557f-ae4c-2cadec3f583a",
+  "id_v1": "",
+  "metadata": {
+   "control_id": 1
+  },
+  "owner": {
+   "rid": "703b47ef-e98d-503e-9498-52ee6a28af2c",
+   "rtype": "device"
+  },
+  "button": {
+   "button_report": {
+    "event": "short_release"
+   }
+  },
+  "type": "button"
+ },
+ {
+  "id": "ae0fc693-e747-5220-8409-15e31ad84fb4",
+  "id_v1": "",
+  "metadata": {
+   "control_id": 2
+  },
+  "owner": {
+   "rid": "703b47ef-e98d-503e-9498-52ee6a28af2c",
+   "rtype": "device"
+  },
+  "button": {
+   "button_report": {
+    "event": "short_release"
+   }
+  },
+  "type": "button"
+ },
+ {
+  "id": "5f0721a7-5ec8-5e12-b0a5-01924add0f7e",
+  "id_v1": "",
+  "metadata": {
+   "control_id": 3
+  },
+  "owner": {
+   "rid": "703b47ef-e98d-503e-9498-52ee6a28af2c",
+   "rtype": "device"
+  },
+  "button": {
+   "button_report": {
+    "event": "short_release"
+   }
+  },
+  "type": "button"
+ },
+ {
+  "id": "f2547a75-f3f4-5633-8f55-5d52baac2d6c",
+  "id_v1": "",
+  "metadata": {
+   "control_id": 4
+  },
+  "owner": {
+   "rid": "703b47ef-e98d-503e-9498-52ee6a28af2c",
+   "rtype": "device"
+  },
+  "button": {
+   "button_report": {
+    "event": "short_release"
+   }
+  },
+  "type": "button"
+ },
+ {
+  "id": "06df587a-d55b-58e1-858e-78265e9b4dde",
+  "id_v1": "",
+  "owner": {
+   "rid": "75bca456-6f09-515b-90af-4c4c422dd2dc",
+   "rtype": "room"
+  },
+  "on": {
+   "on": false
+  },
+  "alert": {
+   "action_values": [
+    "breathe"
+   ]
+  },
+  "type": "grouped_light"
+ },
+ {
+  "id": "75bca456-6f09-515b-90af-4c4c422dd2dc",
+  "id_v1": "",
+  "children": [
+   {
+    "rid": "97e51813-6c74-5d02-aa89-7fbcc2c3c3a2",
+    "rtype": "device"
+   },
+   {
+    "rid": "b9148217-7ee5-5bc8-a0a8-78ceaea43d75",
+    "rtype": "device"
+   },
+   {
+    "rid": "c99b38e4-94a4-54bd-8c3c-f7f406387d97",
+    "rtype": "device"
+   }
+  ],
+  "metadata": {
+   "archetype": "living_room",
+   "name": "Salon"
+  },
+  "services": [
+   {
+    "rid": "06df587a-d55b-58e1-858e-78265e9b4dde",
+    "rtype": "grouped_light"
+   }
+  ],
+  "type": "room"
+ },
+ {
+  "id": "49a31bb4-649b-5c34-a43c-9e159530980f",
+  "id_v1": "",
+  "owner": {
+   "rid": "b1e57085-ca9f-5640-a60f-999c9406b984",
+   "rtype": "room"
+  },
+  "on": {
+   "on": false
+  },
+  "alert": {
+   "action_values": [
+    "breathe"
+   ]
+  },
+  "type": "grouped_light"
+ },
+ {
+  "id": "b1e57085-ca9f-5640-a60f-999c9406b984",
+  "id_v1": "",
+  "children": [
+   {
+    "rid": "66e85f92-b6ac-58ea-affe-2abe2c1277b5",
+    "rtype": "device"
+   },
+   {
+    "rid": "703b47ef-e98d-503e-9498-52ee6a28af2c",
+    "rtype": "device"
+   }
+  ],
+  "metadata": {
+   "archetype": "bedroom",
+   "name": "Chambre"
+  },
+  "services": [
+   {
+    "rid": "49a31bb4-649b-5c34-a43c-9e159530980f",
+    "rtype": "grouped_light"
+   }
+  ],
+  "type": "room"
+ },
+ {
+  "id": "3dec512a-84a5-557a-a62e-4b77eebf85fb",
+  "id_v1": "",
+  "owner": {
+   "rid": "055b945c-e318-5e9e-9ca7-c02dcdff0b60",
+   "rtype": "room"
+  },
+  "on": {
+   "on": false
+  },
+  "alert": {
+   "action_values": [
+    "breathe"
+   ]
+  },
+  "type": "grouped_light"
+ },
+ {
+  "id": "055b945c-e318-5e9e-9ca7-c02dcdff0b60",
+  "id_v1": "",
+  "children": [
+   {
+    "rid": "b8556229-3eac-5638-906e-c328869edc8a",
+    "rtype": "device"
+   }
+  ],
+  "metadata": {
+   "archetype": "hallway",
+   "name": "Couloir"
+  },
+  "services": [
+   {
+    "rid": "3dec512a-84a5-557a-a62e-4b77eebf85fb",
+    "rtype": "grouped_light"
+   }
+  ],
+  "type": "room"
+ },
+ {
+  "id": "e1f4468a-dc89-5408-828d-c0f5b374ab17",
+  "id_v1": "",
+  "owner": {
+   "rid": "d6855309-8d35-577c-a895-725d37d4a62a",
+   "rtype": "zone"
+  },
+  "on": {
+   "on": false
+  },
+  "alert": {
+   "action_values": [
+    "breathe"
+   ]
+  },
+  "type": "grouped_light"
+ },
+ {
+  "id": "d6855309-8d35-577c-a895-725d37d4a62a",
+  "id_v1": "",
+  "children": [
+   {
+    "rid": "a086c58a-4781-5691-8afb-40ce57423bbc",
+    "rtype": "light"
+   }
+  ],
+  "metadata": {
+   "archetype": "downstairs",
+   "name": "Partie jour"
+  },
+  "services": [
+   {
+    "rid": "e1f4468a-dc89-5408-828d-c0f5b374ab17",
+    "rtype": "grouped_light"
+   }
+  ],
+  "type": "zone"
+ },
+ {
+  "id": "b4469f74-7777-5929-b35c-73240fceaa6d",
+  "id_v1": "",
+  "type": "scene",
+  "group": {
+   "rid": "75bca456-6f09-515b-90af-4c4c422dd2dc",
+   "rtype": "room"
+  },
+  "metadata": {
+   "name": "Lecture"
+  },
+  "speed": 0.5,
+  "auto_dynamic": false,
+  "status": {
+   "active": "inactive"
+  },
+  "palette": {
+   "color": [],
+   "dimming": [],
+   "color_temperature": []
+  },
+  "actions": [
+   {
+    "target": {
+     "rid": "a086c58a-4781-5691-8afb-40ce57423bbc",
+     "rtype": "light"
+    },
+    "action": {
+     "on": {
+      "on": true
+     },
+     "dimming": {
+      "brightness": 80.0
+     },
+     "color_temperature": {
+      "mirek": 300
+     }
+    }
+   },
+   {
+    "target": {
+     "rid": "dbabc857-2d35-5f5d-b052-1f4af6cd4ee0",
+     "rtype": "light"
+    },
+    "action": {
+     "on": {
+      "on": false
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "1a98f41f-8d79-5bf5-afc2-7933be904114",
+  "id_v1": "",
+  "type": "scene",
+  "group": {
+   "rid": "b1e57085-ca9f-5640-a60f-999c9406b984",
+   "rtype": "room"
+  },
+  "metadata": {
+   "name": "Crépuscule tropical"
+  },
+  "speed": 0.6,
+  "auto_dynamic": true,
+  "status": {
+   "active": "inactive"
+  },
+  "palette": {
+   "color": [
+    {
+     "color": {
+      "xy": {
+       "x": 0.5,
+       "y": 0.4
+      }
+     },
+     "dimming": {
+      "brightness": 70.0
+     }
+    }
+   ],
+   "dimming": [],
+   "color_temperature": []
+  },
+  "actions": [
+   {
+    "target": {
+     "rid": "07ab2afe-4a5f-5b19-b5cb-1cfe86a56d18",
+     "rtype": "light"
+    },
+    "action": {
+     "on": {
+      "on": true
+     },
+     "dimming": {
+      "brightness": 40.0
+     },
+     "color": {
+      "xy": {
+       "x": 0.5,
+       "y": 0.4
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "f7ce92b6-0fe1-5a62-bebe-4b65d26045d1",
+  "type": "behavior_script",
+  "configuration_schema": {},
+  "metadata": {
+   "name": "Hue dimmer switch",
+   "category": "accessory"
+  },
+  "version": "0.0.1",
+  "description": "Dimmer switch behavior",
+  "trigger_schema": {},
+  "state_schema": {},
+  "supported_features": [],
+  "max_number_instances": null
+ },
+ {
+  "id": "a16d9507-95d0-5560-98f8-2de86a7dbb1a",
+  "type": "behavior_instance",
+  "script_id": "f7ce92b6-0fe1-5a62-bebe-4b65d26045d1",
+  "enabled": true,
+  "status": "running",
+  "last_error": "",
+  "metadata": {
+   "name": "Interrupteur salon"
+  },
+  "configuration": {
+   "device": {
+    "rid": "c99b38e4-94a4-54bd-8c3c-f7f406387d97",
+    "rtype": "device"
+   },
+   "buttons": {
+    "c2dadfba-e970-5902-a95f-33d27f6b8fe9": {
+     "on_short_release": {
+      "recall_single": [
+       {
+        "action": {
+         "recall": {
+          "rid": "b4469f74-7777-5929-b35c-73240fceaa6d",
+          "rtype": "scene"
+         }
+        }
+       }
+      ]
+     },
+     "where": [
+      {
+       "group": {
+        "rid": "75bca456-6f09-515b-90af-4c4c422dd2dc",
+        "rtype": "room"
+       }
+      }
+     ]
+    }
+   },
+   "where": [
+    {
+     "group": {
+      "rid": "75bca456-6f09-515b-90af-4c4c422dd2dc",
+      "rtype": "room"
+     }
+    }
+   ]
+  },
+  "dependees": [
+   {
+    "target": {
+     "rid": "75bca456-6f09-515b-90af-4c4c422dd2dc",
+     "rtype": "room"
+    },
+    "level": "critical",
+    "type": "ResourceDependee"
+   }
+  ]
+ },
+ {
+  "id": "a1ea82dc-f7d1-53dd-be17-b321e1e026ab",
+  "type": "behavior_instance",
+  "script_id": "f7ce92b6-0fe1-5a62-bebe-4b65d26045d1",
+  "enabled": true,
+  "status": "running",
+  "last_error": "",
+  "metadata": {
+   "name": "Tap chambre"
+  },
+  "configuration": {
+   "device": {
+    "rid": "703b47ef-e98d-503e-9498-52ee6a28af2c",
+    "rtype": "device"
+   },
+   "where": [
+    {
+     "group": {
+      "rid": "b1e57085-ca9f-5640-a60f-999c9406b984",
+      "rtype": "room"
+     }
+    }
+   ]
+  },
+  "dependees": []
+ }
+]
