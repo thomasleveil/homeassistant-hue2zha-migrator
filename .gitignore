@@ -9,3 +9,4 @@ hue_dump*.json
 zha_devices.json
 report.md
 dumps/
+.DS_Store
