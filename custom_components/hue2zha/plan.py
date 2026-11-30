@@ -261,3 +261,76 @@ def set_flags(plan: dict, item_id: str, *, excluded: bool | None = None, keep_la
             transition(item, "pending", note="included by user")
             item["exclusion_reason"] = None
     return plan
+
+
+# --- per-room selection ---------------------------------------------------------------------------
+
+AUTO_EXCLUSIONS = {"green_power_unsupported", "already_in_zha"}
+
+
+def _selectable(item: dict) -> bool:
+    """The user may include/exclude it: not started, and not excluded automatically."""
+    return item["state"] in EDITABLE and item["exclusion_reason"] not in AUTO_EXCLUSIONS
+
+
+def _rooms_in_order(plan: dict) -> list[str | None]:
+    rooms = list(plan.get("room_order") or [])
+    for item_id in plan["order"]:
+        room = plan["items"][item_id]["room"]
+        if room not in rooms:
+            rooms.append(room)
+    return rooms
+
+
+def room_summary(plan: dict) -> list[dict]:
+    """Per room: counters and the state of its "select all" box (all / none / mixed / locked)."""
+    summary = []
+    for room in _rooms_in_order(plan):
+        items = [plan["items"][i] for i in plan["order"] if plan["items"][i]["room"] == room]
+        if not items:
+            continue
+        selectable = [it for it in items if _selectable(it)]
+        chosen = sum(not it["excluded"] for it in selectable)
+        selection = ("locked" if not selectable else "all" if chosen == len(selectable)
+                     else "none" if chosen == 0 else "mixed")
+        summary.append({
+            "room": room, "total": len(items), "included": sum(not it["excluded"] for it in items),
+            "eligible": len(selectable), "locked": sum(it["state"] not in EDITABLE for it in items),
+            "auto_excluded": sum(it["exclusion_reason"] in AUTO_EXCLUSIONS for it in items),
+            "selection": selection,
+        })
+    return summary
+
+
+def _room_ids(plan: dict, room: str | None) -> list[str]:
+    ids = [i for i in plan["order"] if plan["items"][i]["room"] == room]
+    if not ids:
+        raise PlanError(f"unknown room {room!r}")
+    return ids
+
+
+def _apply(plan: dict, ids: list[str], *, excluded: bool) -> list[str]:
+    changed = []
+    for item_id in ids:
+        item = plan["items"][item_id]
+        if _selectable(item) and item["excluded"] != excluded:
+            set_flags(plan, item_id, excluded=excluded)
+            changed.append(item_id)
+    return changed
+
+
+def set_room(plan: dict, room: str | None, *, included: bool) -> list[str]:
+    """Include or exclude every selectable device of a room. Returns the ids that changed."""
+    ids = _room_ids(plan, room)
+    if not any(_selectable(plan["items"][i]) for i in ids):
+        raise PlanError(f"no device of room {room!r} can be changed (started or excluded automatically)")
+    return _apply(plan, ids, excluded=not included)
+
+
+def only_room(plan: dict, room: str | None) -> list[str]:
+    """Migrate only this room: include its selectable devices, exclude every other selectable device."""
+    ids = _room_ids(plan, room)
+    if not any(_selectable(plan["items"][i]) for i in ids):
+        raise PlanError(f"no device of room {room!r} can be migrated (started or excluded automatically)")
+    others = [i for i in plan["order"] if plan["items"][i]["room"] != room]
+    return _apply(plan, ids, excluded=False) + _apply(plan, others, excluded=True)

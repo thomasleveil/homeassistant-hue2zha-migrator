@@ -73,6 +73,7 @@ class Hue2ZhaManager:
     async def async_state(self) -> dict[str, Any]:
         backups = await self.hass.async_add_executor_job(list_backups, backup_dir(self.hass))
         return {"plan": self.plan, "run": self.run, "backups": backups, "environment": environment(self.hass),
+                "rooms": plan_mod.room_summary(self.plan) if self.plan else [],
                 "requires_low_battery_ack": bool(self.plan) and plan_mod.requires_low_battery_ack(self.plan),
                 "execution_order": plan_mod.execution_order(self.plan) if self.plan else []}
 
@@ -126,6 +127,14 @@ class Hue2ZhaManager:
             plan_mod.reorder(plan, kw["order"])
         elif op == "flags":
             plan_mod.set_flags(plan, kw["item_id"], excluded=kw.get("excluded"), keep_last=kw.get("keep_last"))
+        elif op == "room":
+            changed = plan_mod.set_room(plan, kw["room"], included=kw["included"])
+            _LOGGER.info("room %r %s: %d device(s) changed", kw["room"],
+                         "included" if kw["included"] else "excluded", len(changed))
+        elif op == "only_room":
+            changed = plan_mod.only_room(plan, kw["room"])
+            _LOGGER.info("only room %r: %d device(s) changed, %d to migrate", kw["room"], len(changed),
+                         len(plan_mod.execution_order(plan)))
         elif op == "ack":
             plan["acks"]["low_battery"] = bool(kw["low_battery"])
         elif op == "backup":

@@ -20,6 +20,10 @@ const I18N = {
     progress: "Progress", current: "Current device", log: "Log", status: "Status", none: "—",
     action_needed: "Action needed on the device", join_timeout: "The device did not join ZHA in time. Check pairing, then Resume (or skip it).",
     to_migrate: "to migrate", skipped_n: "excluded",
+    no_room: "No Hue room", room_all: "Include / exclude every device of this room", only_room: "Migrate only this room",
+    only_room_title: "Exclude every other device (started devices and automatic exclusions are left as they are)",
+    room_locked: "Nothing to change in this room (devices started or excluded automatically)",
+    only_room_done: (r, n) => `Only “${r}”: ${n} device(s) to migrate`,
     busy: "Working…", close: "Close", backup_done: (id) => `Backup created: ${id}`,
     errors: { no_hue: "No Philips Hue bridge available", bridge_unreachable: "Hue bridge unreachable", no_zha: "ZHA is not available",
               run_error: "Cannot run", plan_error: "Invalid change", unexpected: "Unexpected server error (see the Home Assistant log)",
@@ -79,6 +83,10 @@ const I18N = {
     progress: "Progression", current: "Appareil en cours", log: "Journal", status: "Statut", none: "—",
     action_needed: "Action à faire sur l'appareil", join_timeout: "L'appareil n'a pas rejoint ZHA à temps. Vérifiez l'appairage puis Reprendre (ou ignorez-le).",
     to_migrate: "à migrer", skipped_n: "exclus",
+    no_room: "Sans pièce Hue", room_all: "Inclure / exclure tous les appareils de cette pièce", only_room: "Migrer seulement cette pièce",
+    only_room_title: "Exclut tous les autres appareils (les appareils commencés et les exclusions automatiques ne bougent pas)",
+    room_locked: "Rien à modifier dans cette pièce (appareils commencés ou exclus d'office)",
+    only_room_done: (r, n) => `Seulement « ${r} » : ${n} appareil(s) à migrer`,
     busy: "En cours…", close: "Fermer", backup_done: (id) => `Sauvegarde créée : ${id}`,
     errors: { no_hue: "Aucun bridge Philips Hue disponible", bridge_unreachable: "Bridge Hue injoignable", no_zha: "ZHA n'est pas disponible",
               run_error: "Lancement impossible", plan_error: "Modification refusée", unexpected: "Erreur inattendue du serveur (voir le journal de Home Assistant)",
@@ -244,6 +252,16 @@ class Hue2ZhaPanel extends HTMLElement {
     }
   }
 
+  _roomInfo(key) {
+    return (this._state?.rooms || []).find((r) => (r.room ?? "") === key);
+  }
+
+  async _onlyRoom(room, key) {
+    const res = await this._call("plan/only_room", { room }, { busy: `only_room:room:${key}` });
+    if (!res) return;
+    this._toast("success", this.t.only_room_done(room ?? this.t.no_room, res.execution_order.length));
+  }
+
   async _start() {
     const data = { mode: this._mode, dry_run: this._dry };
     if (!this._dry) {
@@ -259,7 +277,9 @@ class Hue2ZhaPanel extends HTMLElement {
     const el = ev.target.closest && ev.target.closest("[data-act]");
     if (!el || el.disabled || el.tagName === "INPUT" || el.tagName === "SELECT") return;
     const { act, id } = el.dataset;
+    const room = el.dataset.room === "" ? null : el.dataset.room;
     const actions = {
+      only_room: () => this._onlyRoom(room, el.dataset.room),
       backup: () => this._backup(),
       download: () => this._download(id),
       close_toast: () => { this._toasts = this._toasts.filter((x) => String(x.id) !== id); this._render(); },
@@ -281,7 +301,11 @@ class Hue2ZhaPanel extends HTMLElement {
   _onChange(ev) {
     const el = ev.target;
     const { act, id } = el.dataset;
-    if (act === "excluded" || act === "keep_last") this._call("plan/flags", { item_id: id, [act]: el.checked });
+    if (act === "room") {
+      const key = el.dataset.room, info = this._roomInfo(key);
+      // Mixed or empty selection -> include everything; fully selected -> exclude everything.
+      this._call("plan/room", { room: key === "" ? null : key, included: !info || info.selection !== "all" }, { busy: `room:room:${key}` });
+    } else if (act === "excluded" || act === "keep_last") this._call("plan/flags", { item_id: id, [act]: el.checked });
     else if (act === "ack") this._call("plan/ack", { low_battery: el.checked });
     else if (act === "mode") { this._mode = el.value; this._render(); }
     else if (act === "dry") { this._dry = el.checked; this._render(); }
@@ -299,10 +323,10 @@ class Hue2ZhaPanel extends HTMLElement {
   }
 
   // --- rendering ------------------------------------------------------------------------------
-  _btn(act, label, { id = null, disabled = false, title = "" } = {}) {
-    const key = id ? `${act}:${id}` : act;
+  _btn(act, label, { id = null, room = undefined, disabled = false, title = "" } = {}) {
+    const key = id ? `${act}:${id}` : room !== undefined ? `${act}:room:${room}` : act;
     const busy = this._busy.has(key);
-    return `<button data-act="${act}" ${id ? `data-id="${esc(id)}"` : ""} ${title ? `title="${esc(title)}"` : ""}
+    return `<button data-act="${act}" ${id ? `data-id="${esc(id)}"` : ""} ${room !== undefined ? `data-room="${esc(room)}"` : ""} ${title ? `title="${esc(title)}"` : ""}
       ${disabled || busy ? "disabled" : ""} ${busy ? 'aria-busy="true"' : ""}>${busy ? '<span class="spinner"></span>' : ""}${label}</button>`;
   }
 
@@ -350,13 +374,16 @@ class Hue2ZhaPanel extends HTMLElement {
     if (!plan) return `<section><h2>${t.plan}</h2><p>${t.no_plan}</p>${this._btn("generate", t.generate, { disabled: !canGen })}</section>`;
     const exec = new Set(st.execution_order);
     const pos = Object.fromEntries(st.execution_order.map((id, i) => [id, i + 1]));
+    let lastRoom;
     const rows = plan.order.map((id) => {
       const it = plan.items[id];
+      const head = it.room !== lastRoom ? this._roomHeader(it.room) : "";
+      lastRoom = it.room;
       const editable = it.state === "pending" || it.state === "skipped";
       const warn = it.warnings.map((w) => `<span class="tag warn">${esc(t.warnings[w] || w)}</span>`).join(" ");
       const reason = it.exclusion_reason ? `<span class="tag">${esc(t.reasons[it.exclusion_reason] || it.exclusion_reason)}</span>` : "";
       const battery = it.battery != null ? `${it.battery} %` : t.none;
-      return `<tr data-id="${esc(id)}" draggable="${editable}" class="${exec.has(id) ? "" : "dim"} ${st.run.current === id ? "current" : ""}">
+      return `${head}<tr data-id="${esc(id)}" draggable="${editable}" class="${exec.has(id) ? "" : "dim"} ${st.run.current === id ? "current" : ""}">
         <td title="${t.drag}">${editable ? "☰ " : ""}${pos[id] || t.none}</td>
         <td><ha-icon class="dev" icon="${esc(iconOf(it))}"></ha-icon> <b>${esc(it.name)}</b><br><small>${esc(it.model_id)} · ${esc(it.bridge_title)}</small> ${warn} ${reason}</td>
         <td>${esc(it.room || t.none)}</td>
@@ -382,6 +409,21 @@ class Hue2ZhaPanel extends HTMLElement {
       ${this._btn("generate", t.regenerate, { disabled: !canGen })}
       <table><thead><tr><th>${t.col_order}</th><th>${t.col_name}</th><th>${t.col_room}</th><th>${t.col_kind}</th>
         <th>${t.col_battery}</th><th>${t.col_state}</th><th>${t.col_actions}</th></tr></thead><tbody>${rows}</tbody></table></section>`;
+  }
+
+  // Header row above the devices of a room (consecutive in the plan order): select-all box (tri-state),
+  // counter and "migrate only this room". Counters cover the whole room.
+  _roomHeader(room) {
+    const t = this.t, key = room ?? "", info = this._roomInfo(key);
+    if (!info) return "";
+    const locked = info.selection === "locked", busy = this._busy.has(`room:room:${key}`);
+    return `<tr class="room" data-room="${esc(key)}"><td colspan="7">
+      <label title="${esc(locked ? t.room_locked : t.room_all)}"><input type="checkbox" data-act="room" data-room="${esc(key)}"
+        ${info.selection === "all" ? "checked" : ""} ${info.selection === "mixed" ? "data-indeterminate" : ""} ${locked || busy ? "disabled" : ""}>
+        <b>${esc(room ?? t.no_room)}</b></label> ${busy ? '<span class="spinner"></span>' : ""}
+      <span class="tag">${info.included}/${info.total} ${t.to_migrate}</span>
+      ${this._btn("only_room", t.only_room, { room: key, disabled: locked, title: locked ? t.room_locked : t.only_room_title })}
+    </td></tr>`;
   }
 
   _runSection() {
@@ -432,6 +474,7 @@ class Hue2ZhaPanel extends HTMLElement {
       section.empty { border-left: 6px solid var(--error-color, #b00020); } section.empty.soft { border-left-color: var(--warning-color, #b26a00); }
       a.cta { display: inline-block; margin: 0 0 8px; padding: 6px 12px; border-radius: 8px; background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); text-decoration: none; }
       table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: 6px; border-bottom: 1px solid var(--divider-color, #ddd); vertical-align: top; }
+      tr.room td { background: var(--secondary-background-color, #f2f2f2); padding-top: 10px; } tr.room label { font-size: 15px; margin-right: 8px; }
       tr.dim { opacity: .55; } tr.current { outline: 2px solid var(--primary-color); } tr.details td { background: var(--secondary-background-color); }
       .tag { font-size: 11px; padding: 1px 6px; border-radius: 8px; background: var(--secondary-background-color); } .tag.warn { background: #ffe0b2; color: #6d4c00; } .tag.ok { background: #c8e6c9; color: #1b5e20; }
       .warn { color: var(--warning-color, #b26a00); } .err { color: var(--error-color, #b00020); }
@@ -450,6 +493,8 @@ class Hue2ZhaPanel extends HTMLElement {
     <p class="hint">${hueIconsLoaded() ? t.icons_hue : t.icons_mdi}</p>
     ${body}
     <div class="toasts">${toasts}</div>`;
+    // `indeterminate` is a property only (no HTML attribute).
+    this.shadowRoot.querySelectorAll("input[data-indeterminate]").forEach((b) => { b.indeterminate = true; });
   }
 }
 

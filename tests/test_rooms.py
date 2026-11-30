@@ -106,8 +106,11 @@ def test_only_room_excludes_everything_else() -> None:
     only_room(plan, "Salon")
     assert _migrated(plan) == ["Dimmer salon", "Lone", "Salon 1", "Salon 2"]
 
-    only_room(plan, None)  # devices without a Hue room form their own group
-    assert _migrated(plan) == ["Lone"]
+    with pytest.raises(PlanError, match="no device"):
+        only_room(plan, None)  # its only device has started
+    fresh = _plan()
+    only_room(fresh, None)  # devices without a Hue room form their own group
+    assert _migrated(fresh) == ["Lone"]
 
 
 def test_errors() -> None:

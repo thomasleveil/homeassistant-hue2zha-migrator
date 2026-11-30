@@ -74,6 +74,7 @@ def _run(op: str):
 
 
 ITEM = {vol.Required("item_id"): str}
+ROOM = {vol.Required("room"): vol.Any(str, None)}  # None: devices outside any Hue room
 COMMANDS = [
     ({vol.Required("type"): f"{DOMAIN}/state"}, _state),
     ({vol.Required("type"): f"{DOMAIN}/backup/create"}, _backup),
@@ -82,6 +83,8 @@ COMMANDS = [
     ({vol.Required("type"): f"{DOMAIN}/plan/reorder", vol.Required("order"): [str]}, _edit("reorder")),
     ({vol.Required("type"): f"{DOMAIN}/plan/flags", **ITEM, vol.Optional("excluded"): bool,
       vol.Optional("keep_last"): bool}, _edit("flags")),
+    ({vol.Required("type"): f"{DOMAIN}/plan/room", **ROOM, vol.Required("included"): bool}, _edit("room")),
+    ({vol.Required("type"): f"{DOMAIN}/plan/only_room", **ROOM}, _edit("only_room")),
     ({vol.Required("type"): f"{DOMAIN}/plan/ack", vol.Required("low_battery"): bool}, _edit("ack")),
     ({vol.Required("type"): f"{DOMAIN}/plan/backup", vol.Required("backup_id"): str}, _edit("backup")),
     ({vol.Required("type"): f"{DOMAIN}/run/start", vol.Required("mode"): vol.In(["auto", "step"]),
