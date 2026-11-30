@@ -24,7 +24,7 @@ TRANSITIONS: dict[str, set[str]] = {
     "waiting_pairing": {"joined_zha", "skipped", "failed"},
     "joined_zha": {"restored", "failed"},
     "restored": set(),
-    "failed": {"pending"},
+    "failed": {"pending", "skipped"},  # skipped: the user gives up on it (state left to check by hand)
     "skipped": {"pending"},
 }
 TERMINAL = {"restored", "skipped"}

@@ -101,7 +101,9 @@ async def test_plan_edit_and_auto_dry_run(hass: HomeAssistant, home: Path, fake_
     assert events[-1]["run"]["status"] == "done"
     await hass.async_block_till_done()
     state = (await _cmd(ws, "state"))["result"]
-    states = {i["name"]: i["state"] for i in state["plan"]["items"].values()}
+    sim = state["simulation"]["items"]  # a simulation never changes the real plan
+    assert all(i["state"] in ("pending", "skipped") for i in state["plan"]["items"].values())
+    states = {i["name"]: sim[i["id"]]["state"] for i in state["plan"]["items"].values()}
     assert states["Lampe chambre"] == "restored" and states["Plafond salon"] == "skipped"
     assert any(e["event"] == "would" for e in state["run"]["log"])
     assert {c[0] for c in fake_bridge.calls} == {"get"}  # dry-run: nothing written on the bridge

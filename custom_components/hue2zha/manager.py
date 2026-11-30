@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 from collections.abc import Callable
 from typing import Any
@@ -17,7 +18,17 @@ from .errors import NoZhaError
 from .ha import coordinator_area, environment, fetch_bridge, hue_bridges, require_hue_bridges, zigbee_devices
 from .normalize import normalize, strip_secrets
 from .oplog import LOG_DIR, LoggedBackend, OpLog
-from .runner import DryRunBackend, RunError, Runner, new_run
+from .runner import STARTED, DryRunBackend, RunError, Runner, controls, new_run
+
+IN_PROGRESS = {"backup_done", "removing_from_hue", "waiting_pairing", "joined_zha", "failed"}
+
+
+def _yes() -> dict:
+    return {"enabled": True, "reason": None}
+
+
+def _no(reason: str) -> dict:
+    return {"enabled": False, "reason": reason}
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -27,6 +38,8 @@ class Hue2ZhaManager:
         self.hass = hass
         self._store: Store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
         self.plan: dict | None = None
+        # Simulation (dry-run): a copy of the plan. The real plan never gets simulated states.
+        self.sim: dict | None = None
         self.run: dict = new_run()
         self.runner: Runner | None = None
         self._subscribers: set[Callable[[dict], None]] = set()
@@ -35,18 +48,20 @@ class Hue2ZhaManager:
     async def async_load(self) -> None:
         data = await self._store.async_load() or {}
         self.plan = data.get("plan")
+        self.sim = data.get("sim") if self.plan else None
         self.run = data.get("run") or new_run()
         self._make_runner()
 
     def _make_runner(self) -> None:
-        self.runner = Runner(self.plan or {"order": [], "items": {}, "acks": {}}, self.run,
+        target = self.sim if self.sim is not None else self.plan
+        self.runner = Runner(target or {"order": [], "items": {}, "acks": {}}, self.run,
                              self._backend, save=self._save, notify=self._notify,
                              oplog=self.oplog) if self.plan else None
         if self.runner:
             self.run = self.runner.run
 
     def _save(self) -> None:
-        self.hass.async_create_task(self._store.async_save({"plan": self.plan, "run": self.run}))
+        self.hass.async_create_task(self._store.async_save({"plan": self.plan, "sim": self.sim, "run": self.run}))
 
     @callback
     def _notify(self, event: dict) -> None:
@@ -80,28 +95,60 @@ class Hue2ZhaManager:
         backups = await self.hass.async_add_executor_job(list_backups, backup_dir(self.hass))
         return {"plan": self.plan, "run": self.run, "backups": backups, "environment": environment(self.hass),
                 "rooms": plan_mod.room_summary(self.plan) if self.plan else [],
+                "controls": self.controls(),
+                "simulation": {"items": {i: {"state": it["state"], "error": it["error"]}
+                                         for i, it in self.sim["items"].items()}} if self.sim else None,
                 "requires_low_battery_ack": bool(self.plan) and plan_mod.requires_low_battery_ack(self.plan),
                 "execution_order": plan_mod.execution_order(self.plan) if self.plan else []}
 
     # --- backup & plan ----------------------------------------------------------------------------
     async def async_backup(self) -> dict:
         meta = await async_create_backup(self.hass)
-        if self.plan and not self._started():
+        if self.plan and not self._in_progress():
             self.plan["backup_id"] = meta["id"]
             self._save()
         return meta
 
-    def _started(self) -> bool:
-        return bool(self.plan) and any(i["state"] not in plan_mod.EDITABLE for i in self.plan["items"].values())
+    def _in_progress(self) -> bool:
+        """A real run has devices between "backup done" and "restored" (or failed)."""
+        return bool(self.plan) and any(i["state"] in IN_PROGRESS for i in self.plan["items"].values())
+
+    def controls(self) -> dict | None:
+        """Run controls (runner.controls) plus plan-level actions, each with the reason when refused."""
+        if not self.plan:
+            return None
+        status = self.run["status"]
+        target = self.sim if self.sim is not None else self.plan
+        c = controls(target, self.run)
+        if self.sim is not None and status != "running":
+            # Starting again ends the simulation; the real plan decides whether a run can start.
+            c["start"] = controls(self.plan, new_run())["start"] | {"note": "ends_simulation"}
+        c["simulation"] = self.sim is not None
+        c["generate"] = (_no("running") if status == "running" else
+                         _no("plan_in_progress") if self._in_progress() else _yes())
+        c["reset_plan"] = _no("running") if status == "running" else _yes()
+        c["end_simulation"] = (_no("no_simulation") if self.sim is None else
+                               _no("running") if status == "running" else _yes())
+        return c
 
     def _check_editable(self) -> None:
         if self.run["status"] in ("running", "waiting_user"):
-            raise RunError("a run is in progress")
+            raise RunError("a run is in progress: pause it first", self.run["status"])
+        if self.sim is not None:  # editing the plan ends a (stopped) simulation: it no longer matches
+            self._drop_simulation("plan edited")
+
+    def _drop_simulation(self, why: str) -> None:
+        self.sim = None
+        self.run = new_run()
+        self._make_runner()
+        self.oplog.log("simulation_end", detail=why)
 
     async def async_generate(self) -> dict:
-        self._check_editable()
-        if self._started():
-            raise RunError("the current plan has started devices; finish or reset it first")
+        if self.run["status"] == "running":
+            raise RunError("a run is in progress: pause it first", "running")
+        if self._in_progress():
+            raise RunError("a real migration is in progress (devices started): finish it, or reset the plan "
+                           "(nothing is undone on the devices)", "plan_in_progress")
         bridges = []
         ha_hue = zigbee_devices(self.hass, "hue", detailed=True)
         for entry, bridge in require_hue_bridges(self.hass):
@@ -112,7 +159,7 @@ class Hue2ZhaManager:
                                   zha_macs=set(zigbee_devices(self.hass, "zha")))
         backups = await self.hass.async_add_executor_job(list_backups, backup_dir(self.hass))
         new["backup_id"] = backups[0]["id"] if backups else None
-        self.plan, self.run = new, new_run()
+        self.plan, self.sim, self.run = new, None, new_run()
         self._make_runner()
         self._save()
         _LOGGER.info("plan generated: %d device(s), %d to migrate", len(new["order"]),
@@ -121,7 +168,7 @@ class Hue2ZhaManager:
 
     def _need_plan(self) -> dict:
         if not self.plan or not self.runner:
-            raise RunError("no plan, generate one first")
+            raise RunError("no plan, generate one first", "no_plan")
         return self.plan
 
     def edit(self, op: str, **kw) -> dict:
@@ -156,12 +203,29 @@ class Hue2ZhaManager:
         r = self.runner
         if op == "start":
             if not await self.hass.async_add_executor_job(self._backup_exists):
-                raise RunError("a backup is required before starting (selected backup missing)")
+                raise RunError("a backup is required before starting (selected backup missing)", "no_backup")
             dry_run = kw.get("dry_run", True)
             if not dry_run and not environment(self.hass)["zha"]["loaded"]:
                 raise NoZhaError("ZHA is not set up or not loaded: a real migration is impossible")
+            if self.run["status"] == "running":
+                raise RunError("already running", "running")
+            if self.sim is None and self.run["status"] in STARTED:
+                raise RunError("a real run is in progress: resume it, or reset the plan", "run_active")
+            if self.sim is not None:
+                self.oplog.log("simulation_end", detail="new start")
+            self.sim = copy.deepcopy(self.plan) if dry_run else None
+            self.run = new_run()
+            self._make_runner()
+            r = self.runner
             await r.start(kw["mode"], dry_run=dry_run, confirm=kw.get("confirm"))
             _LOGGER.info("run started: mode=%s dry_run=%s", kw["mode"], dry_run)
+        elif op == "end_simulation":
+            if self.sim is None:
+                raise RunError("no simulation to end", "no_simulation")
+            if self.run["status"] == "running":
+                raise RunError("the simulation is running: pause it first", "running")
+            self._drop_simulation("ended by user")
+            self._save()
         elif op == "next":
             await r.next()
         elif op == "pause":
@@ -174,11 +238,25 @@ class Hue2ZhaManager:
             r.retry(kw["item_id"])
         return self.run
 
+    def reset_plan(self, confirm: bool = False) -> None:
+        """Forget the plan and the run (backups are kept). Nothing is undone on the devices."""
+        if not self.plan:
+            raise RunError("no plan", "no_plan")
+        if self.run["status"] == "running":
+            raise RunError("a run is in progress: pause it first", "running")
+        if not confirm:
+            raise RunError("resetting the plan needs confirm=true", "confirm_required")
+        states = {i: it["state"] for i, it in self.plan["items"].items()}
+        self.oplog.log("plan_reset", detail={"states": states, "run_status": self.run["status"]})
+        _LOGGER.warning("plan reset by user (run status %s)", self.run["status"])
+        self.plan, self.sim, self.run, self.runner = None, None, new_run(), None
+        self._save()
+
     def _backup_exists(self) -> bool:
         return bool(self.plan.get("backup_id")) and self._backup() is not None
 
     async def async_shutdown(self) -> None:
         if self.runner:
-            self.runner.pause()
+            self.runner.halt()
         self.oplog.log("session_stop")
         await self.hass.async_add_executor_job(self.oplog.stop)

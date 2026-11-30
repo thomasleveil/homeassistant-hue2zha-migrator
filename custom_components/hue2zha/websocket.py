@@ -71,6 +71,11 @@ async def _client_log(hass, msg):
     _mgr(hass).oplog.log("client", level=msg["level"], message=msg["message"], context=msg.get("context"))
 
 
+async def _reset(hass, msg):
+    _mgr(hass).reset_plan(confirm=msg["confirm"])
+    return await _mgr(hass).async_state()
+
+
 async def _state(hass, msg):
     return await _mgr(hass).async_state()
 
@@ -122,6 +127,8 @@ COMMANDS = [
     ({vol.Required("type"): f"{DOMAIN}/run/start", vol.Required("mode"): vol.In(["auto", "step"]),
       vol.Optional("dry_run", default=True): bool, vol.Optional("confirm"): str}, _run("start")),
     ({vol.Required("type"): f"{DOMAIN}/run/next"}, _run("next")),
+    ({vol.Required("type"): f"{DOMAIN}/run/end_simulation"}, _run("end_simulation")),
+    ({vol.Required("type"): f"{DOMAIN}/plan/reset", vol.Optional("confirm", default=False): bool}, _reset),
     ({vol.Required("type"): f"{DOMAIN}/run/pause"}, _run("pause")),
     ({vol.Required("type"): f"{DOMAIN}/run/resume"}, _run("resume")),
     ({vol.Required("type"): f"{DOMAIN}/run/skip", **ITEM}, _run("skip")),
