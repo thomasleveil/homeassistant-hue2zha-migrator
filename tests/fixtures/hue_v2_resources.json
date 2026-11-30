@@ -550,9 +550,24 @@
    {
     "rid": "f2547a75-f3f4-5633-8f55-5d52baac2d6c",
     "rtype": "button"
+   },
+   {
+    "rid": "8120c675-c2fa-5cd2-83c6-4fc409e3cb2e",
+    "rtype": "zgp_connectivity"
    }
   ],
   "type": "device"
+ },
+ {
+  "id": "8120c675-c2fa-5cd2-83c6-4fc409e3cb2e",
+  "id_v1": "",
+  "owner": {
+   "rid": "703b47ef-e98d-503e-9498-52ee6a28af2c",
+   "rtype": "device"
+  },
+  "status": "connected",
+  "source_id": "aa:00:00:01",
+  "type": "zgp_connectivity"
  },
  {
   "id": "470aff51-c1cc-557f-ae4c-2cadec3f583a",

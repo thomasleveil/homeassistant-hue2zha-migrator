@@ -91,7 +91,11 @@ res.append({"id": rid("motion_couloir/motion0"), "id_v1": "", "enabled": True,
             "motion": {"motion": False, "motion_valid": True}, "owner": ref("motion_couloir", "device"),
             "type": "motion"})
 # Zigbee Green Power (no zigbee_connectivity, no battery)
-device("tap_chambre", "Tap chambre", "ZGPSWITCH", "Hue tap switch", [("button", i) for i in range(4)])
+# Real bridge (2026-11-30): Taps own a zgp_connectivity resource (source_id), no zigbee_connectivity.
+device("tap_chambre", "Tap chambre", "ZGPSWITCH", "Hue tap switch",
+       [("button", i) for i in range(4)] + [("zgp_connectivity", 0)])
+res.append({"id": rid("tap_chambre/zgp_connectivity0"), "id_v1": "", "owner": ref("tap_chambre", "device"),
+            "status": "connected", "source_id": "aa:00:00:01", "type": "zgp_connectivity"})
 buttons("tap_chambre", 4)
 
 # Structures observed on a real bridge through HA (2026-11-30), anonymised:

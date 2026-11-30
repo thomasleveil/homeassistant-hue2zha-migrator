@@ -87,10 +87,12 @@ async def test_device_roles_and_mac_join(hass: HomeAssistant, home: Path) -> Non
         "Hue Bridge": "bridge",
         "Plafond salon": "router", "Lampe chambre": "router", "Prise TV": "router",
         "Interrupteur salon": "end_device", "Capteur couloir": "end_device",
-        "Tap chambre": "non_zigbee",
+        "Tap chambre": "green_power",
         "Ampoule HS": "router", "Smart button chambre": "end_device",
     }
     assert devices["Tap chambre"]["mac"] is None
+    assert devices["Tap chambre"]["zgp_source_id"] == "aa:00:00:01"
+    assert devices["Tap chambre"]["zigbee_status"] == "connected"
     assert devices["Interrupteur salon"]["battery"]["battery_level"] == 87
     assert devices["Plafond salon"]["room"] == "Salon"
     # Lamp outside any Hue room with a broken Zigbee link (seen on the real bridge as "unavailable").
@@ -146,7 +148,8 @@ async def test_scenes_and_switch_behaviors(hass: HomeAssistant, home: Path) -> N
     assert response["devices_with_mac"] == 8
     assert response["mac_matched_in_ha_hue_registry"] == 8
     assert sorted(response["already_in_zha"]) == ["Interrupteur salon", "Plafond salon"]
-    assert response["non_zigbee"] == ["Tap chambre"]
+    assert response["green_power"] == ["Tap chambre"]
+    assert response["non_zigbee"] == []
     assert response["zha_devices"] == 3  # coordinator excluded
     assert "Plafond salon" in (home / "report.md").read_text()
 
@@ -168,3 +171,15 @@ async def test_dump_without_hue_entry_fails(hass: HomeAssistant, tmp_path: Path)
     assert await async_setup_component(hass, "hue2zha", {"hue2zha": {}})
     with pytest.raises(HomeAssistantError):
         await _dump(hass)
+
+
+async def test_dump_can_return_full_data(hass: HomeAssistant, home: Path) -> None:
+    """return_dump=true returns the normalised dump in the response (to fetch it without file access)."""
+    response = await hass.services.async_call(
+        "hue2zha", "dump", {"return_dump": True}, blocking=True, return_response=True
+    )
+    assert {d["name"] for d in response["dump"]["devices"]} >= {"Plafond salon", "Tap chambre"}
+    assert response["dump"]["switches"] and response["zha"]
+    assert FAKE_API_KEY not in json.dumps(response, default=str)
+    plain = await _dump(hass)
+    assert "dump" not in plain
