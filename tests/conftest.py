@@ -5,16 +5,16 @@ from __future__ import annotations
 import copy
 import json
 from pathlib import Path
+from typing import ClassVar
 from unittest.mock import patch
 
 import pytest
 from aiohue.v2 import HueBridgeV2
-from pytest_homeassistant.common import MockConfigEntry
-
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
+from pytest_homeassistant.common import MockConfigEntry
 
-from .zha_fixtures import *  # noqa: F403  (ZHA fixtures vendored from HA Core)
+from .zha_fixtures import *
 
 FIXTURE = Path(__file__).parent / "fixtures" / "hue_v2_resources.json"
 FAKE_API_KEY = "FAKE-HUE-APP-KEY-0123456789abcdef"
@@ -35,9 +35,9 @@ def hue_resources() -> list[dict]:
 class FakeHueBridgeV2(HueBridgeV2):
     """Real aiohue V2 client whose HTTP layer is replaced by the JSON fixture (GET only)."""
 
-    resources: list[dict] = []
-    omit_from_full_state: set[str] = set()
-    calls: list[tuple[str, str]] = []
+    resources: ClassVar[list[dict]] = []
+    omit_from_full_state: ClassVar[set[str]] = set()
+    calls: ClassVar[list[tuple[str, str]]] = []
 
     async def request(self, method: str, path: str, **kwargs):
         FakeHueBridgeV2.calls.append((method.lower(), path))

@@ -30,3 +30,7 @@ asyncio_default_fixture_loop_scope = "function"
 [tool.ruff]
 line-length = 110
 target-version = "py314"
+
+[tool.ruff.lint]
+# vendored verbatim from HA Core
+exclude = ["tests/zha_fixtures.py"]

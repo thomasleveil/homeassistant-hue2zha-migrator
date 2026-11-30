@@ -6,13 +6,12 @@ import json
 from pathlib import Path
 
 import pytest
-from zigpy.profiles import zha
-from zigpy.zcl.clusters import general, lighting, measurement
-
 from homeassistant.components.zha.helpers import get_zha_gateway
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
+from zigpy.profiles import zha
+from zigpy.zcl.clusters import general, lighting, measurement
 
 from .conftest import FAKE_API_KEY
 from .zha_fixtures import SIG_EP_INPUT, SIG_EP_OUTPUT, SIG_EP_PROFILE, SIG_EP_TYPE
