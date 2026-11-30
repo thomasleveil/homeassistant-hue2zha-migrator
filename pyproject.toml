@@ -7,9 +7,9 @@ readme = "README.md"
 
 [dependency-groups]
 dev = [
-    # 0.13.375 is the newest release (pins homeassistant==2026.10.4); no 2026.11 build on PyPI yet,
-    # so homeassistant is overridden below to match the production Core.
-    "pytest-homeassistant-custom-component==0.13.375",
+    # Official HA test package (replaces pytest-homeassistant-custom-component, frozen at 2026.10.4);
+    # pins homeassistant==2026.11.3, the production Core version.
+    "pytest-homeassistant[infrared,radio-frequency]==2026.11.3",  # zha imports infrared + radio_frequency
     "aiohue==4.9.0",          # hue manifest, HA 2026.11.3
     "zha==2.4.3",             # zha manifest, HA 2026.11.3
     "zha-quirks==2.4.1",
@@ -18,11 +18,9 @@ dev = [
     "universal-silabs-flasher==1.3.0",  # homeassistant_hardware manifest (zha dependency)
     "ha-silabs-firmware-client==0.4.0",
     "pygbl==1.2.0",
+    "aiohasupervisor==0.8.1",  # hassio (imported by usb), pin from pytest-homeassistant 2026.11.3
     "ruff>=0.6",
 ]
-
-[tool.uv]
-override-dependencies = ["homeassistant==2026.11.3"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
