@@ -1,0 +1,11 @@
+.env
+*.env
+__pycache__/
+.venv/
+.pytest_cache/
+.ruff_cache/
+# dumps (contain your home layout)
+hue_dump*.json
+zha_devices.json
+report.md
+dumps/
