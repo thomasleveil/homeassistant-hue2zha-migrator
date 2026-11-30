@@ -1,0 +1,86 @@
+"""Shared fixtures: a real `hue` config entry backed by a fake bridge, plus ZHA with a mocked radio."""
+
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+from aiohue.v2 import HueBridgeV2
+from pytest_homeassistant.common import MockConfigEntry
+
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant
+
+from .zha_fixtures import *  # noqa: F403  (ZHA fixtures vendored from HA Core)
+
+FIXTURE = Path(__file__).parent / "fixtures" / "hue_v2_resources.json"
+FAKE_API_KEY = "FAKE-HUE-APP-KEY-0123456789abcdef"
+FAKE_HOST = "192.0.2.10"  # TEST-NET-1, never routed
+
+
+@pytest.fixture(autouse=True)
+def auto_enable_custom_integrations(enable_custom_integrations):
+    """Let Home Assistant load custom_components/hue2zha."""
+    return
+
+
+@pytest.fixture
+def hue_resources() -> list[dict]:
+    return json.loads(FIXTURE.read_text(encoding="utf-8"))
+
+
+class FakeHueBridgeV2(HueBridgeV2):
+    """Real aiohue V2 client whose HTTP layer is replaced by the JSON fixture (GET only)."""
+
+    resources: list[dict] = []
+    omit_from_full_state: set[str] = set()
+    calls: list[tuple[str, str]] = []
+
+    async def request(self, method: str, path: str, **kwargs):
+        FakeHueBridgeV2.calls.append((method.lower(), path))
+        if method.lower() != "get":
+            raise AssertionError(f"write attempted on the Hue bridge: {method} {path}")
+        data = copy.deepcopy(FakeHueBridgeV2.resources)
+        if path == "clip/v2/resource":
+            return [r for r in data if r["type"] not in FakeHueBridgeV2.omit_from_full_state]
+        rtype = path.removeprefix("clip/v2/resource/")
+        return [r for r in data if r["type"] == rtype]
+
+    async def initialize(self) -> None:
+        # Same as aiohue, minus the event stream (no network in tests).
+        await self.fetch_full_state()
+
+    async def close(self) -> None:
+        return
+
+
+@pytest.fixture
+def fake_bridge(hue_resources):
+    FakeHueBridgeV2.resources = hue_resources
+    FakeHueBridgeV2.omit_from_full_state = set()
+    FakeHueBridgeV2.calls = []
+    with patch("homeassistant.components.hue.bridge.HueBridgeV2", FakeHueBridgeV2):
+        yield FakeHueBridgeV2
+
+
+@pytest.fixture
+async def setup_hue(hass: HomeAssistant, fake_bridge):
+    """Set up the real Hue integration against the fake bridge."""
+
+    async def _setup() -> MockConfigEntry:
+        entry = MockConfigEntry(
+            domain="hue",
+            data={"host": FAKE_HOST, "api_key": FAKE_API_KEY, "api_version": 2},
+            unique_id="001788fffeaa0000",
+            minor_version=2,
+        )
+        entry.add_to_hass(hass)
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        assert entry.state is ConfigEntryState.LOADED, (entry.state, entry.reason)
+        return entry
+
+    return _setup
