@@ -162,7 +162,7 @@ def _summary(norm: dict, zha_devices: list[dict]) -> dict[str, Any]:
         "green_power": [d["name"] for d in devs if d["role"] == "green_power"],
         "non_zigbee": [d["name"] for d in devs if d["role"] == "non_zigbee"],
         "zha_devices": sum(1 for d in zha_devices if not d["is_coordinator"]),
-        "switches_with_behavior": sum(1 for s in norm["switches"] if s["behaviors"]),
+        "switches_with_behavior": sum(1 for s in norm["switches"] if s["behavior"]),
     }
 
 
@@ -182,7 +182,9 @@ def _write(out_dir: Path, meta, resources, norm, zha_devices, summary) -> None:
                      f"{'yes' if d['ha_hue'] else 'no'} | {'yes' if d['ha_zha'] else 'no'} |")
     lines += ["", "## Switches", ""]
     for s in norm["switches"]:
-        lines.append(f"- **{s['name']}** ({s['model_id']}): " + (
-            "; ".join(f"{b['name']} → " + ", ".join(f"{t[2] or t[1]} ({t[0]})" for t in b["targets"])
-                      for b in s["behaviors"]) or "no behavior_instance found"))
+        lines.append(f"- **{s['name']}** ({s['model_id']})" + ("" if s["behavior"] else ": no behavior"))
+        for btn in s["buttons"]:
+            where = ", ".join(w["name"] or "?" for w in btn["where"])
+            events = "; ".join(f"{k}={v['type']}" for k, v in btn["events"].items())
+            lines.append(f"  - button {btn['control_id']} → {where}: {events}")
     (out_dir / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")

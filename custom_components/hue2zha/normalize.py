@@ -35,18 +35,6 @@ def _owned_by(by_type: dict, rtype: str) -> dict[str, list[dict]]:
     return out
 
 
-def _collect_rids(obj: Any, acc: set[tuple[str, str]]) -> None:
-    """Collect every {rid, rtype} reference nested in obj."""
-    if isinstance(obj, dict):
-        if "rid" in obj and "rtype" in obj:
-            acc.add((obj["rtype"], obj["rid"]))
-        for v in obj.values():
-            _collect_rids(v, acc)
-    elif isinstance(obj, list):
-        for v in obj:
-            _collect_rids(v, acc)
-
-
 def _name(by_type: dict, rtype: str, rid: str) -> str | None:
     res = by_type.get(rtype, {}).get(rid)
     if not res:
@@ -66,6 +54,7 @@ def normalize(resources: list[dict]) -> dict[str, Any]:
     zigbee = _owned_by(by_type, "zigbee_connectivity")
     power = _owned_by(by_type, "device_power")
     zgp = _owned_by(by_type, "zgp_connectivity")
+    motion_res = _owned_by(by_type, "motion")
 
     device_room: dict[str, str] = {}
     light_owner = {lid: (l.get("owner") or {}).get("rid") for lid, l in by_type.get("light", {}).items()}
@@ -113,6 +102,8 @@ def normalize(resources: list[dict]) -> dict[str, Any]:
             "role": role,
             "battery": (power[dev["id"]][0].get("power_state") if has_battery else None),
             "services": services,
+            "motion_sensitivity": next((m.get("sensitivity", {}).get("sensitivity")
+                                        for m in motion_res.get(dev["id"], [])), None),
         })
 
     scenes = []
@@ -135,37 +126,159 @@ def normalize(resources: list[dict]) -> dict[str, Any]:
             "id": sc["id"], "name": (sc.get("metadata") or {}).get("name"),
             "group_type": group.get("rtype"), "group": group.get("rid"),
             "group_name": _name(by_type, group.get("rtype", ""), group.get("rid", "")),
-            "dynamic": bool(sc.get("palette")) and any((sc.get("palette") or {}).values()),
+            # Same rule as Home Assistant's Hue scene entity (is_dynamic).
+            "dynamic": len((sc.get("palette") or {}).get("color") or []) > 1,
             "actions": actions,
         })
 
-    switches = []
     behaviors = list(by_type.get("behavior_instance", {}).values())
+    scripts = by_type.get("behavior_script", {})
+    switches = []
     for dev in devices:
         if not any(s in dev["services"] for s in ("button", "relative_rotary")):
             continue
-        linked = []
-        for b in behaviors:
-            refs: set[tuple[str, str]] = set()
-            _collect_rids(b.get("configuration"), refs)
-            ref_ids = {rid for _, rid in refs}
-            dev_res_ids = {dev["id"]} | {
-                r["id"] for t in ("button", "relative_rotary") for r in by_type.get(t, {}).values()
-                if (r.get("owner") or {}).get("rid") == dev["id"]}
-            if ref_ids & dev_res_ids:
-                linked.append({
-                    "behavior_instance": b["id"],
-                    "name": (b.get("metadata") or {}).get("name"),
-                    "script_id": b.get("script_id"),
-                    "enabled": b.get("enabled"),
-                    "targets": sorted({(t, rid, _name(by_type, t, rid)) for t, rid in refs
-                                       if rid not in dev_res_ids}, key=lambda x: (x[0], x[2] or "")),
-                })
+        b = next((b for b in behaviors
+                  if ((b.get("configuration") or {}).get("device") or {}).get("rid") == dev["id"]), None)
         switches.append({"device": dev["id"], "name": dev["name"], "model_id": dev["model_id"],
-                         "behaviors": linked})
+                         **_switch_behavior(by_type, scripts, b)})
+    switch_ids = {s["behavior"]["id"] for s in switches if s["behavior"]}
+    motion_behaviors = [_motion_behavior(by_type, b) for b in behaviors
+                        if b["id"] not in switch_ids and _is_motion(b.get("configuration") or {})]
+    motion_ids = {m["id"] for m in motion_behaviors}
+    automations = [_automation(by_type, scripts, b) for b in behaviors
+                   if b["id"] not in switch_ids | motion_ids]
 
     return {
         "counts": {t: len(v) for t, v in sorted(by_type.items())},
         "devices": devices, "rooms": rooms, "zones": zones,
         "scenes": scenes, "switches": switches,
+        "motion_behaviors": motion_behaviors, "automations": automations,
     }
+
+
+# --- behavior_instance parsing (format observed on a real bridge, 2026-11-30) -----------------------
+
+def _hhmm(t: dict | None) -> str | None:
+    if not t:
+        return None
+    t = t.get("time", t)
+    return f"{t.get('hour', 0):02d}:{t.get('minute', 0):02d}"
+
+
+def _ref(by_type: dict, ref: dict) -> dict:
+    """Describe a {rid, rtype} reference by type, name and (for scenes) the scene's group."""
+    rtype, rid = ref.get("rtype"), ref.get("rid", "")
+    out = {"type": rtype, "name": _name(by_type, rtype, rid)}
+    res = by_type.get(rtype, {}).get(rid)
+    if rtype in ("scene", "smart_scene") and res:
+        g = res.get("group") or {}
+        out["group"] = _name(by_type, g.get("rtype", ""), g.get("rid", ""))
+    if res is None:
+        out["id"] = rid  # dangling reference, keep the id
+    return out
+
+
+def _where(by_type: dict, where: list | None) -> list[dict]:
+    return [_ref(by_type, w["group"]) for w in where or [] if "group" in w]
+
+
+def _actions(by_type: dict, actions: list) -> list:
+    out = []
+    for item in actions:
+        act = item.get("action", item) if isinstance(item, dict) else item
+        if isinstance(act, dict) and "recall" in act:
+            out.append({"recall": _ref(by_type, act["recall"])})
+        else:
+            out.append(act)
+    return out
+
+
+def _event(by_type: dict, event: dict) -> dict:
+    """Summarise one button/motion event config, e.g. {"time_based_extended": {...}}."""
+    for kind, value in event.items():
+        if kind == "after":
+            continue
+        out: dict
+        if kind == "action":
+            out = {"type": value}
+        elif kind.startswith("recall_single"):
+            acts = value if isinstance(value, list) else value.get("actions", [])
+            out = {"type": "recall", "actions": _actions(by_type, acts)}
+        elif kind.startswith("time_based"):
+            out = {"type": "time_based", "slots": [
+                {"start": _hhmm(sl.get("start_time")), "actions": _actions(by_type, sl.get("actions", []))}
+                for sl in value.get("slots", [])]}
+        elif kind.startswith("scene_cycle"):
+            out = {"type": "scene_cycle", "slots": [_actions(by_type, sl) for sl in value.get("slots", [])]}
+        else:
+            out = {"type": kind, "raw": value}
+        if isinstance(value, dict) and "with_off" in value:
+            out["with_off"] = value["with_off"].get("enabled")
+        return out
+    return {"type": None}
+
+
+def _switch_behavior(by_type: dict, scripts: dict, b: dict | None) -> dict:
+    if b is None:
+        return {"behavior": None, "buttons": []}
+    cfg = b.get("configuration") or {}
+    top_where = _where(by_type, cfg.get("where"))
+    buttons = []
+    for bid, bcfg in (cfg.get("buttons") or {}).items():
+        res = by_type.get("button", {}).get(bid) or by_type.get("relative_rotary", {}).get(bid) or {}
+        buttons.append({
+            "button": bid,
+            "control_id": (res.get("metadata") or {}).get("control_id"),
+            "where": _where(by_type, bcfg.get("where")) or top_where,
+            "events": {k: _event(by_type, v) for k, v in sorted(bcfg.items()) if k != "where"},
+        })
+    buttons.sort(key=lambda x: (x["control_id"] is None, x["control_id"] or 0, x["button"]))
+    return {"behavior": {"id": b["id"], "name": (b.get("metadata") or {}).get("name"),
+                         "script": (scripts.get(b.get("script_id"), {}).get("metadata") or {}).get("name"),
+                         "enabled": b.get("enabled"), "status": b.get("status"), "where": top_where},
+            "buttons": buttons}
+
+
+def _is_motion(cfg: dict) -> bool:
+    return "source" in cfg and ("motion" in cfg or "when" in cfg)
+
+
+def _motion_behavior(by_type: dict, b: dict) -> dict:
+    cfg = b.get("configuration") or {}
+    motion = cfg.get("motion", cfg)
+    daylight = (cfg.get("settings") or {}).get("daylight_sensitivity") or (
+        ((cfg.get("light_level") or {}).get("daylight") or {}).get("daylight_sensitivity") or {}).get("settings") or {}
+    timeslots = []
+    for ts in (motion.get("when") or {}).get("timeslots", []):
+        no_motion = ts.get("on_no_motion") or {}
+        timeslots.append({
+            "start": _hhmm(ts.get("start_time")),
+            "on_motion": _event(by_type, ts.get("on_motion") or {}),
+            "off_after_minutes": (no_motion.get("after") or {}).get("minutes"),
+            "on_no_motion": _event(by_type, no_motion),
+        })
+    return {"id": b["id"], "name": (b.get("metadata") or {}).get("name"), "enabled": b.get("enabled"),
+            "source": _ref(by_type, cfg["source"]),
+            "where": _where(by_type, motion.get("where") or cfg.get("where")),
+            "dark_threshold": daylight.get("dark_threshold"), "timeslots": timeslots}
+
+
+def _resolve(by_type: dict, obj: Any) -> Any:
+    if isinstance(obj, dict):
+        if set(obj) == {"rid", "rtype"}:
+            return _ref(by_type, obj)
+        return {k: _resolve(by_type, v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_resolve(by_type, v) for v in obj]
+    return obj
+
+
+def _automation(by_type: dict, scripts: dict, b: dict) -> dict:
+    cfg = b.get("configuration") or {}
+    when = cfg.get("when") or {}
+    return {"id": b["id"], "name": (b.get("metadata") or {}).get("name"),
+            "script": (scripts.get(b.get("script_id"), {}).get("metadata") or {}).get("name"),
+            "enabled": b.get("enabled"), "status": b.get("status"),
+            "where": _where(by_type, cfg.get("where")),
+            "time": _hhmm(when.get("time_point")), "days": when.get("recurrence_days"),
+            "configuration": _resolve(by_type, cfg)}

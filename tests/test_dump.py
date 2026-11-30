@@ -91,8 +91,8 @@ async def test_device_roles_and_mac_join(hass: HomeAssistant, home: Path) -> Non
         "Ampoule HS": "router", "Smart button chambre": "end_device",
     }
     assert devices["Tap chambre"]["mac"] is None
-    assert devices["Tap chambre"]["zgp_source_id"] == "aa:00:00:01"
-    assert devices["Tap chambre"]["zigbee_status"] == "connected"
+    assert devices["Tap chambre"]["zgp_source_id"] == "00:00:00:00:00:aa:00:01"
+    assert devices["Tap chambre"]["zigbee_status"] == "unidirectional_incoming"  # Green Power is one-way
     assert devices["Interrupteur salon"]["battery"]["battery_level"] == 87
     assert devices["Plafond salon"]["room"] == "Salon"
     # Lamp outside any Hue room with a broken Zigbee link (seen on the real bridge as "unavailable").
