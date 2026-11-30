@@ -9,6 +9,8 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+from .icons import icon_for
+
 PLAN_VERSION = 1
 LOW_BATTERY_THRESHOLD = 15
 ROUTER_CATEGORIES = {"light", "plug", "router_other"}
@@ -147,6 +149,7 @@ def _item(bridge: dict, dev: dict, zha_macs: set[str], threshold: int) -> dict:
         "ha": ha, "excluded": False, "exclusion_reason": None, "keep_last": False,
         "warnings": [], "state": "pending", "error": None, "history": [],
         "pairing": _pairing(dev, category),
+        "icon": icon_for(dev.get("model_id"), dev.get("archetype"), category),
     }
     item["needs_user_action"] = item["pairing"]["method"] in MANUAL_PAIRING
     if category == "green_power":

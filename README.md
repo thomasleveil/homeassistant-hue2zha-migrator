@@ -28,6 +28,18 @@ HA, sans hypothèse sur les appareils. Conception détaillée : [docs/design.md]
    Le mode réel demande de décocher la simulation et de taper `MIGRATE`. Il n'a jamais été
    essayé sur du vrai matériel (voir TODO.md).
 
+### Icônes Hue (facultatif)
+
+Si [hass-hue-icons](https://github.com/arallsopp/hass-hue-icons) est installé (HACS, ressource
+frontend), le panneau affiche les icônes des produits Hue (`hue:bulb-sultan`, `hue:dimmer-switch`,
+`hue:motion-sensor`, `hue:tap`…) ; sinon il se replie sur des icônes `mdi:` standard. La
+détection se fait dans le navigateur (`window.customIcons.hue`).
+
+hass-hue-icons est sous licence **CC BY-NC-SA 4.0** : ce dépôt n'en embarque ni les SVG ni le JS,
+il ne référence que des noms d'icônes (`custom_components/hue2zha/icons.py`, correspondance par
+model_id puis product_archetype puis type d'appareil). `scripts/check_hue_icon_names.py`
+revérifie ces noms contre la version publiée (téléchargée en mémoire, jamais enregistrée).
+
 ## L'action `hue2zha.dump` (lecture seule)
 
 - fait uniquement des GET sur le bridge (`/clip/v2/resource`, plus
@@ -62,6 +74,7 @@ make lint
 - `tests/test_plan.py`, `tests/test_runner.py` : plan, réordonnancement, machine à états,
   exécution (maisons fictives variées générées par `tests/hue_factory.py` : minimale, avec
   Tap/Green Power, piles faibles, multi-bridge).
+- `tests/test_icons.py` : correspondance modèles/archétypes → icônes `hue:` (noms vérifiés) et repli `mdi:`.
 - `tests/test_panel_api.py` : sauvegarde et téléchargement, API WebSocket du panneau, exécution
   en simulation de bout en bout, reprise après redémarrage, backend réel contre des mocks.
 - `tests/test_dump.py` : vrai Home Assistant 2026.11.3 de test (`pytest-homeassistant`), vraie

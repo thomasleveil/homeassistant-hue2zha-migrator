@@ -20,6 +20,8 @@ const I18N = {
     progress: "Progress", current: "Current device", log: "Log", status: "Status", none: "—",
     action_needed: "Action needed on the device", join_timeout: "The device did not join ZHA in time. Check pairing, then Resume (or skip it).",
     to_migrate: "to migrate", skipped_n: "excluded",
+    icons_hue: "Hue icons: hass-hue-icons detected.",
+    icons_mdi: "Tip: install hass-hue-icons (HACS, optional) to see Hue product icons.",
     states: { pending: "pending", backup_done: "in backup", removing_from_hue: "removed from Hue", waiting_pairing: "waiting for pairing",
               joined_zha: "joined ZHA", restored: "done", failed: "failed", skipped: "skipped" },
     run_status: { idle: "idle", running: "running", paused: "paused", waiting_user: "waiting for you", done: "done", failed: "failed" },
@@ -65,6 +67,8 @@ const I18N = {
     progress: "Progression", current: "Appareil en cours", log: "Journal", status: "Statut", none: "—",
     action_needed: "Action à faire sur l'appareil", join_timeout: "L'appareil n'a pas rejoint ZHA à temps. Vérifiez l'appairage puis Reprendre (ou ignorez-le).",
     to_migrate: "à migrer", skipped_n: "exclus",
+    icons_hue: "Icônes Hue : hass-hue-icons détecté.",
+    icons_mdi: "Astuce : installez hass-hue-icons (HACS, facultatif) pour voir les icônes des produits Hue.",
     states: { pending: "à faire", backup_done: "sauvegardé", removing_from_hue: "retiré de Hue", waiting_pairing: "attente d'appairage",
               joined_zha: "dans ZHA", restored: "terminé", failed: "échec", skipped: "ignoré" },
     run_status: { idle: "inactif", running: "en cours", paused: "en pause", waiting_user: "attend votre action", done: "terminé", failed: "échec" },
@@ -93,6 +97,11 @@ const I18N = {
     },
   },
 };
+
+// Optional iconset hass-hue-icons (https://github.com/arallsopp/hass-hue-icons, CC BY-NC-SA 4.0,
+// installed separately by the user, never shipped here): use `hue:` icons when it is registered.
+const hueIconsLoaded = () => Boolean(window.customIcons && window.customIcons.hue);
+const iconOf = (it) => (it.icon && it.icon.hue && hueIconsLoaded() ? it.icon.hue : (it.icon && it.icon.mdi) || "mdi:help-circle-outline");
 
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -243,7 +252,7 @@ class Hue2ZhaPanel extends HTMLElement {
       const battery = it.battery != null ? `${it.battery} %` : t.none;
       return `<tr data-id="${esc(id)}" draggable="${editable}" class="${exec.has(id) ? "" : "dim"} ${st.run.current === id ? "current" : ""}">
         <td title="${t.drag}">${editable ? "☰ " : ""}${pos[id] || t.none}</td>
-        <td><b>${esc(it.name)}</b><br><small>${esc(it.model_id)} · ${esc(it.bridge_title)}</small> ${warn} ${reason}</td>
+        <td><ha-icon class="dev" icon="${esc(iconOf(it))}"></ha-icon> <b>${esc(it.name)}</b><br><small>${esc(it.model_id)} · ${esc(it.bridge_title)}</small> ${warn} ${reason}</td>
         <td>${esc(it.room || t.none)}</td>
         <td>${esc(t.categories[it.category] || it.category)}<br><small>${esc(t.roles[it.role] || it.role)}</small></td>
         <td>${battery}</td>
@@ -315,9 +324,11 @@ class Hue2ZhaPanel extends HTMLElement {
       .info { background: #e3f2fd; color: #0d47a1; padding: 6px 10px; border-radius: 8px; } .danger { background: #ffebee; color: #b00020; padding: 6px 10px; border-radius: 8px; font-weight: bold; }
       .state.restored { color: #2e7d32; } .state.failed { color: #b00020; } .state.skipped { opacity: .7; }
       .actions label { display: inline-block; margin-right: 6px; } button { margin: 2px; cursor: pointer; } progress { width: 60%; }
+      ha-icon.dev { --mdc-icon-size: 20px; vertical-align: middle; } .hint { font-size: 12px; opacity: .7; }
       ul.log { max-height: 240px; overflow: auto; font-family: monospace; font-size: 12px; }
     </style>
     <h1>${t.title}</h1><p>${t.intro}</p>
+    <p class="hint">${hueIconsLoaded() ? t.icons_hue : t.icons_mdi}</p>
     ${this._error ? `<p class="err">${esc(this._error)}</p>` : ""}
     ${body}`;
     const root = this.shadowRoot;
