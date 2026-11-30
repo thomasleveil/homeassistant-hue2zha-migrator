@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import copy
 import json
+import re
+import uuid
 from pathlib import Path
 from typing import ClassVar
 from unittest.mock import patch
@@ -36,6 +38,7 @@ class FakeHueBridgeV2(HueBridgeV2):
     """Real aiohue V2 client whose HTTP layer is replaced by the JSON fixture (GET only)."""
 
     resources: ClassVar[list[dict]] = []
+    resources_by_host: ClassVar[dict[str, list[dict]]] = {}  # other bridges (multi-bridge tests)
     omit_from_full_state: ClassVar[set[str]] = set()
     calls: ClassVar[list[tuple[str, str]]] = []
 
@@ -43,7 +46,7 @@ class FakeHueBridgeV2(HueBridgeV2):
         FakeHueBridgeV2.calls.append((method.lower(), path))
         if method.lower() != "get":
             raise AssertionError(f"write attempted on the Hue bridge: {method} {path}")
-        data = copy.deepcopy(FakeHueBridgeV2.resources)
+        data = copy.deepcopy(FakeHueBridgeV2.resources_by_host.get(self._host, FakeHueBridgeV2.resources))
         if path == "clip/v2/resource":
             return [r for r in data if r["type"] not in FakeHueBridgeV2.omit_from_full_state]
         rtype = path.removeprefix("clip/v2/resource/")
@@ -61,6 +64,7 @@ class FakeHueBridgeV2(HueBridgeV2):
 def fake_bridge(hue_resources):
     FakeHueBridgeV2.resources = hue_resources
     FakeHueBridgeV2.omit_from_full_state = set()
+    FakeHueBridgeV2.resources_by_host = {}
     FakeHueBridgeV2.calls = []
     with patch("homeassistant.components.hue.bridge.HueBridgeV2", FakeHueBridgeV2):
         yield FakeHueBridgeV2
@@ -84,3 +88,12 @@ async def setup_hue(hass: HomeAssistant, fake_bridge):
         return entry
 
     return _setup
+
+
+def other_bridge(resources: list[dict], n: int) -> list[dict]:
+    """Same home behind another bridge: new resource ids, bridge id and (fake) MACs."""
+    text = json.dumps(resources)
+    text = re.sub(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+                  lambda m: str(uuid.uuid5(uuid.NAMESPACE_OID, f"{n}-{m.group(0)}")), text)
+    text = text.replace("001788fffeaa0000", f"001788fffeaa000{n}").replace("00:17:88:01:aa:", f"00:17:88:01:a{n}:")
+    return json.loads(text)

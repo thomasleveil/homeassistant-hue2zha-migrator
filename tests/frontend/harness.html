@@ -1,0 +1,103 @@
+<!doctype html>
+<html><body><pre id="result">pending</pre>
+<script type="module">
+// Headless test harness of the hue2zha panel with a mocked `hass`. Results as JSON in #result.
+await import("/frontend/hue2zha-panel.js");
+const state = await (await fetch("/tests/frontend/state.json")).json();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const results = {};
+
+function mount({ responses = {}, env = state.environment, plan = state.plan, lang = "en" } = {}) {
+  const sent = [];
+  const st = { ...state, environment: env, plan };
+  const el = document.createElement("hue2zha-panel");
+  el.timeouts = { default: 300, long: 300 };
+  document.body.appendChild(el);
+  el.hass = { language: lang, fetchWithAuth: async () => new Response("{}"), connection: {
+    subscribeMessage: async () => () => {},
+    sendMessagePromise: (m) => { sent.push(m); const r = responses[m.type]; return r ? r(m) : Promise.resolve(st); } } };
+  return { el, sent, q: (s) => el.shadowRoot.querySelector(s), qa: (s) => [...el.shadowRoot.querySelectorAll(s)] };
+}
+
+async function test(name, fn) {
+  try { await fn(); results[name] = "ok"; } catch (e) { results[name] = `FAIL: ${e.message}`; }
+  document.querySelectorAll("hue2zha-panel").forEach((e) => e.remove());
+}
+const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
+
+await test("click_sends_backup_command", async () => {
+  const p = mount(); await sleep(50);
+  p.q('[data-act="backup"]').click(); await sleep(50);
+  assert(p.sent.some((m) => m.type === "hue2zha/backup/create"), JSON.stringify(p.sent.map((m) => m.type)));
+});
+
+await test("loading_then_success_toast_with_download", async () => {
+  let resolve;
+  const p = mount({ responses: { "hue2zha/backup/create": () => new Promise((r) => { resolve = r; }) } }); await sleep(50);
+  p.q('[data-act="backup"]').click(); await sleep(20);
+  const btn = p.q('[data-act="backup"]');
+  assert(btn.disabled, "button not disabled while running");
+  assert(btn.querySelector(".spinner"), "no spinner while running");
+  resolve({ id: "hue2zha_backup_20261130T230000Z", size: 1000, bridges: ["B"], resources: 3 }); await sleep(50);
+  const toast = p.q(".toast.success");
+  assert(toast && toast.textContent.includes("hue2zha_backup_20261130T230000Z"), "no success toast");
+  assert(toast.querySelector('[data-act="download"]'), "no download button in toast");
+  assert(!p.q('[data-act="backup"]').disabled, "button still disabled");
+});
+
+await test("ws_error_toast", async () => {
+  const p = mount({ responses: { "hue2zha/backup/create": () => Promise.reject({ code: "bridge_unreachable", message: "Hue: TimeoutError" }) } }); await sleep(50);
+  p.q('[data-act="backup"]').click(); await sleep(50);
+  const toast = p.q(".toast.error");
+  assert(toast && toast.textContent.includes("Hue: TimeoutError") && toast.textContent.includes("bridge"), toast ? toast.textContent : "no error toast");
+});
+
+await test("timeout_toast", async () => {
+  const p = mount({ responses: { "hue2zha/backup/create": () => new Promise(() => {}) } }); await sleep(50);
+  p.q('[data-act="backup"]').click(); await sleep(450);
+  const toast = p.q(".toast.error");
+  assert(toast && /no answer|timeout/i.test(toast.textContent), toast ? toast.textContent : "no timeout toast");
+  assert(!p.q('[data-act="backup"]').disabled, "button still disabled after timeout");
+});
+
+await test("empty_state_no_hue_no_zha", async () => {
+  const p = mount({ plan: null, env: { hue: { loaded: [], not_loaded: [], api_v1: [] }, zha: { loaded: false, configured: false },
+    problems: ["no_hue", "no_zha"], can_backup: false, can_run: false } }); await sleep(50);
+  const empty = p.q(".empty");
+  assert(empty && /Philips Hue/.test(empty.textContent), "no empty state");
+  assert(p.q('a[href*="config_flow_start?domain=hue"]'), "no link to add Hue");
+  assert(p.q('a[href*="config_flow_start?domain=zha"]'), "no link to add ZHA");
+  assert(p.q('[data-act="backup"]').disabled && p.q('[data-act="generate"]').disabled, "buttons not disabled");
+});
+
+await test("hue_not_loaded_links_to_entry", async () => {
+  const p = mount({ plan: null, env: { hue: { loaded: [], not_loaded: [{ entry_id: "abc", title: "Bridge X", state: "setup_retry" }], api_v1: [] },
+    zha: { loaded: true, configured: true }, problems: ["hue_not_loaded"], can_backup: false, can_run: false } }); await sleep(50);
+  assert(p.q(".empty").textContent.includes("Bridge X"), "entry title missing");
+  assert(p.q('a[href="/config/integrations/integration/hue"]'), "no link to the Hue integration page");
+});
+
+await test("no_zha_warns_and_blocks_real_mode_only", async () => {
+  const p = mount({ env: { ...state.environment, zha: { loaded: false, configured: false }, problems: ["no_zha"], can_run: false } }); await sleep(50);
+  assert(p.q(".empty") && /ZHA/.test(p.q(".empty").textContent), "no ZHA warning");
+  assert(!p.q('[data-act="backup"]').disabled, "backup should stay possible");
+  assert(p.q('[data-act="dry"]').disabled && p.q('[data-act="dry"]').checked, "real mode should be locked");
+});
+
+await test("plan_buttons_and_checkboxes_send_commands", async () => {
+  const p = mount(); await sleep(50);
+  const id = state.plan.order[1];
+  p.el.shadowRoot.querySelector(`[data-act="up"][data-id="${id}"]`).click(); await sleep(30);
+  const box = p.el.shadowRoot.querySelector(`[data-act="keep_last"][data-id="${id}"]`);
+  box.click(); await sleep(30);
+  const types = p.sent.map((m) => m.type);
+  assert(types.includes("hue2zha/plan/move") && types.includes("hue2zha/plan/flags"), JSON.stringify(types));
+});
+
+await test("french_translation", async () => {
+  const p = mount({ lang: "fr" }); await sleep(50);
+  assert(p.q('[data-act="backup"]').textContent.includes("Créer une sauvegarde"), "not translated");
+});
+
+document.getElementById("result").textContent = JSON.stringify(results);
+</script></body></html>
