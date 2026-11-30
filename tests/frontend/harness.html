@@ -8,16 +8,17 @@ const state = states.default;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = {};
 
-function mount({ responses = {}, base = state, env = base.environment, plan = base.plan, lang = "en" } = {}) {
-  const sent = [];
+function mount({ responses = {}, base = state, env = base.environment, plan = base.plan, lang = "en",
+                 fetchStatus = 200 } = {}) {
+  const sent = [], fetched = [];
   const st = { ...base, environment: env, plan };
   const el = document.createElement("hue2zha-panel");
   el.timeouts = { default: 300, long: 300 };
   document.body.appendChild(el);
-  el.hass = { language: lang, fetchWithAuth: async () => new Response("{}"), connection: {
+  el.hass = { language: lang, fetchWithAuth: async (url) => { fetched.push(url); return new Response("PK", { status: fetchStatus }); }, connection: {
     subscribeMessage: async () => () => {},
     sendMessagePromise: (m) => { sent.push(m); const r = responses[m.type]; return r ? r(m) : Promise.resolve(st); } } };
-  return { el, sent, q: (s) => el.shadowRoot.querySelector(s), qa: (s) => [...el.shadowRoot.querySelectorAll(s)] };
+  return { el, sent, fetched, q: (s) => el.shadowRoot.querySelector(s), qa: (s) => [...el.shadowRoot.querySelectorAll(s)] };
 }
 
 async function test(name, fn) {
@@ -163,6 +164,35 @@ await test("rooms_french", async () => {
   const p = mount({ lang: "fr" }); await sleep(50);
   assert(p.q('[data-act="only_room"]').textContent.includes("Migrer seulement cette pièce"), p.q('[data-act="only_room"]').textContent);
   assert(p.q("tr.room").textContent.includes("à migrer"), "counter not translated");
+});
+
+// --- diagnostic report ---
+await test("diagnostics_export_pseudonymized_by_default", async () => {
+  const p = mount(); await sleep(50);
+  assert(p.q('[data-act="pseudo"]').checked, "pseudonymization should be on by default");
+  p.q('[data-act="diagnostics"]').click(); await sleep(50);
+  assert(p.fetched.some((u) => u.startsWith("/api/hue2zha/diagnostics") && u.includes("pseudonymize=1")), JSON.stringify(p.fetched));
+});
+
+await test("diagnostics_export_raw_when_unchecked", async () => {
+  const p = mount(); await sleep(50);
+  p.q('[data-act="pseudo"]').click(); await sleep(20);
+  p.q('[data-act="diagnostics"]').click(); await sleep(50);
+  assert(p.fetched.some((u) => u.includes("pseudonymize=0")), JSON.stringify(p.fetched));
+});
+
+await test("diagnostics_error_toast", async () => {
+  const p = mount({ fetchStatus: 500 }); await sleep(50);
+  p.q('[data-act="diagnostics"]').click(); await sleep(50);
+  const toast = p.q(".toast.error");
+  assert(toast && toast.textContent.includes("500"), toast ? toast.textContent : "no toast");
+});
+
+await test("client_errors_sent_to_server_log", async () => {
+  const p = mount({ responses: { "hue2zha/backup/create": () => Promise.reject({ code: "bridge_unreachable", message: "Hue: TimeoutError" }) } }); await sleep(50);
+  p.q('[data-act="backup"]').click(); await sleep(80);
+  const m = p.sent.find((x) => x.type === "hue2zha/client/log");
+  assert(m && m.level === "error" && m.context.command === "backup/create" && m.context.code === "bridge_unreachable", JSON.stringify(p.sent));
 });
 
 document.getElementById("result").textContent = JSON.stringify(results);
