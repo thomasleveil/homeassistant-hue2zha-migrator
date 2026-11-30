@@ -35,6 +35,8 @@ MANUAL_PAIRING = {"reset_button_back", "reset_button_battery", "manufacturer_res
 class PlanError(ValueError):
     """Invalid edit of the plan."""
 
+    code = "plan_error"
+
 
 class InvalidTransition(PlanError):
     """State change not allowed by TRANSITIONS."""

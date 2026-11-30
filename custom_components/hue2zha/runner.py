@@ -12,6 +12,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
+from .errors import Hue2ZhaError
 from .plan import TERMINAL, execution_order, requires_low_battery_ack, transition
 
 CONFIRM_REAL = "MIGRATE"
@@ -19,8 +20,10 @@ MODES = ("auto", "step")
 LOG_MAX = 500
 
 
-class RunError(Exception):
+class RunError(Hue2ZhaError):
     """Run cannot start or continue."""
+
+    code = "run_error"
 
 
 class Backend(Protocol):

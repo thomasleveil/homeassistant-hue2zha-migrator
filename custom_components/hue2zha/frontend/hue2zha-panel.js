@@ -20,6 +20,18 @@ const I18N = {
     progress: "Progress", current: "Current device", log: "Log", status: "Status", none: "—",
     action_needed: "Action needed on the device", join_timeout: "The device did not join ZHA in time. Check pairing, then Resume (or skip it).",
     to_migrate: "to migrate", skipped_n: "excluded",
+    busy: "Working…", close: "Close", backup_done: (id) => `Backup created: ${id}`,
+    errors: { no_hue: "No Philips Hue bridge available", bridge_unreachable: "Hue bridge unreachable", no_zha: "ZHA is not available",
+              run_error: "Cannot run", plan_error: "Invalid change", unexpected: "Unexpected server error (see the Home Assistant log)",
+              timeout: (s) => `No answer from Home Assistant after ${s} s`, unknown_command: "Home Assistant does not know this command: restart Home Assistant after updating hue2zha",
+              unknown_error: "Server error (see the Home Assistant log)", unauthorized: "Administrator rights are required" },
+    empty: {
+      no_hue: "No Philips Hue integration is configured. This panel reads your Hue bridge through the official Philips Hue integration: add it first (bridge button), then come back here.",
+      hue_not_loaded: "The Philips Hue integration is configured but not loaded:", hue_v1_only: "Only an old (API v1) Hue bridge is loaded: a Hue Bridge v2 is required.",
+      no_zha: "ZHA (Zigbee Home Automation) is not configured: backup, plan and simulation work, but a real migration is impossible.",
+      zha_not_loaded: "ZHA is configured but not loaded: backup, plan and simulation work, a real migration is impossible.",
+      add_hue: "Add the Philips Hue integration", open_hue: "Open the Philips Hue integration", add_zha: "Add ZHA", open_zha: "Open ZHA",
+    },
     icons_hue: "Hue icons: hass-hue-icons detected.",
     icons_mdi: "Tip: install hass-hue-icons (HACS, optional) to see Hue product icons.",
     states: { pending: "pending", backup_done: "in backup", removing_from_hue: "removed from Hue", waiting_pairing: "waiting for pairing",
@@ -67,6 +79,18 @@ const I18N = {
     progress: "Progression", current: "Appareil en cours", log: "Journal", status: "Statut", none: "—",
     action_needed: "Action à faire sur l'appareil", join_timeout: "L'appareil n'a pas rejoint ZHA à temps. Vérifiez l'appairage puis Reprendre (ou ignorez-le).",
     to_migrate: "à migrer", skipped_n: "exclus",
+    busy: "En cours…", close: "Fermer", backup_done: (id) => `Sauvegarde créée : ${id}`,
+    errors: { no_hue: "Aucun bridge Philips Hue disponible", bridge_unreachable: "Bridge Hue injoignable", no_zha: "ZHA n'est pas disponible",
+              run_error: "Lancement impossible", plan_error: "Modification refusée", unexpected: "Erreur inattendue du serveur (voir le journal de Home Assistant)",
+              timeout: (s) => `Pas de réponse de Home Assistant après ${s} s`, unknown_command: "Home Assistant ne connaît pas cette commande : redémarrez Home Assistant après la mise à jour de hue2zha",
+              unknown_error: "Erreur du serveur (voir le journal de Home Assistant)", unauthorized: "Droits administrateur nécessaires" },
+    empty: {
+      no_hue: "Aucune intégration Philips Hue configurée. Ce panneau lit votre bridge Hue à travers l'intégration Philips Hue officielle : ajoutez-la d'abord (bouton du bridge), puis revenez ici.",
+      hue_not_loaded: "L'intégration Philips Hue est configurée mais n'est pas chargée :", hue_v1_only: "Seul un ancien bridge Hue (API v1) est chargé : il faut un Hue Bridge v2.",
+      no_zha: "ZHA (Zigbee Home Automation) n'est pas configurée : sauvegarde, plan et simulation fonctionnent, mais la migration réelle est impossible.",
+      zha_not_loaded: "ZHA est configurée mais n'est pas chargée : sauvegarde, plan et simulation fonctionnent, la migration réelle est impossible.",
+      add_hue: "Ajouter l'intégration Philips Hue", open_hue: "Ouvrir l'intégration Philips Hue", add_zha: "Ajouter ZHA", open_zha: "Ouvrir ZHA",
+    },
     icons_hue: "Icônes Hue : hass-hue-icons détecté.",
     icons_mdi: "Astuce : installez hass-hue-icons (HACS, facultatif) pour voir les icônes des produits Hue.",
     states: { pending: "à faire", backup_done: "sauvegardé", removing_from_hue: "retiré de Hue", waiting_pairing: "attente d'appairage",
@@ -105,15 +129,32 @@ const iconOf = (it) => (it.icon && it.icon.hue && hueIconsLoaded() ? it.icon.hue
 
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
+// Long operations (bridge GET, backup file) get a longer client-side timeout.
+const LONG = new Set(["backup/create", "plan/generate", "run/start", "run/next", "run/resume"]);
+
 class Hue2ZhaPanel extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
     this._state = null;
-    this._error = null;
+    this._toasts = [];
+    this._busy = new Set();
     this._open = new Set();
     this._mode = "step";
     this._dry = true;
+    this._seq = 0;
+    this.timeouts = { default: 30000, long: 180000 };
+    // Listeners on the shadow root are attached once. (Assigning root.onclick does nothing:
+    // ShadowRoot has no on* event handler properties, which made every button inert.)
+    const root = this.shadowRoot;
+    root.addEventListener("click", (e) => this._onClick(e));
+    root.addEventListener("change", (e) => this._onChange(e));
+    root.addEventListener("dragstart", (e) => {
+      const r = e.target.closest && e.target.closest("tr[data-id]");
+      if (r) e.dataTransfer.setData("text/plain", r.dataset.id);
+    });
+    root.addEventListener("dragover", (e) => e.preventDefault());
+    root.addEventListener("drop", (e) => this._onDrop(e));
   }
 
   set hass(hass) {
@@ -130,11 +171,12 @@ class Hue2ZhaPanel extends HTMLElement {
   }
 
   async _init() {
-    await this._refresh();
+    this._render();
+    await this._call("state");
     try {
-      this._unsub = await this._hass.connection.subscribeMessage(() => this._refresh(), { type: "hue2zha/subscribe" });
+      this._unsub = await this._hass.connection.subscribeMessage(() => this._call("state", {}, { quiet: true }), { type: "hue2zha/subscribe" });
     } catch (e) {
-      this._error = e.message || String(e);
+      this._toast("error", this._errorText(e));
     }
   }
 
@@ -142,30 +184,64 @@ class Hue2ZhaPanel extends HTMLElement {
     if (this._unsub) this._unsub();
   }
 
-  async _ws(type, data = {}) {
-    this._error = null;
+  // --- server calls ---------------------------------------------------------------------------
+  _withTimeout(promise, ms) {
+    let timer;
+    const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject({ code: "timeout", seconds: Math.round(ms / 1000) }), ms); });
+    return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+  }
+
+  async _call(type, data = {}, { busy = null, quiet = false } = {}) {
+    if (busy) { if (this._busy.has(busy)) return undefined; this._busy.add(busy); this._render(); }
     try {
-      const res = await this._hass.connection.sendMessagePromise({ type: `hue2zha/${type}`, ...data });
+      const ms = LONG.has(type) ? this.timeouts.long : this.timeouts.default;
+      const res = await this._withTimeout(this._hass.connection.sendMessagePromise({ type: `hue2zha/${type}`, ...data }), ms);
       if (res && res.plan !== undefined) this._state = res;
       return res;
     } catch (e) {
-      this._error = e.message || String(e);
+      console.error(`hue2zha/${type} failed`, e);
+      if (!quiet) this._toast("error", this._errorText(e));
+      return undefined;
     } finally {
+      if (busy) this._busy.delete(busy);
       this._render();
     }
   }
 
-  async _refresh() {
-    await this._ws("state");
+  _errorText(e) {
+    const errs = this.t.errors;
+    const code = e && e.code;
+    if (code === "timeout") return errs.timeout(e.seconds);
+    const title = errs[code] || errs.unknown_error;
+    const detail = e && e.message ? ` — ${e.message}` : (typeof e === "string" ? ` — ${e}` : "");
+    return `${title}${detail}`;
+  }
+
+  _toast(kind, html, extra = "") {
+    const id = ++this._seq;
+    this._toasts = [...this._toasts.slice(-3), { id, kind, html: `${esc(html)}${extra}` }];
+    if (kind === "success") setTimeout(() => { this._toasts = this._toasts.filter((x) => x.id !== id); this._render(); }, 15000);
+    this._render();
+  }
+
+  async _backup() {
+    const meta = await this._call("backup/create", {}, { busy: "backup" });
+    if (!meta) return;
+    this._toast("success", this.t.backup_done(meta.id), ` <button data-act="download" data-id="${esc(meta.id)}">${this.t.download}</button>`);
+    await this._call("state", {}, { quiet: true });
   }
 
   async _download(id) {
-    const resp = await this._hass.fetchWithAuth(`/api/hue2zha/backups/${encodeURIComponent(id)}`);
-    if (!resp.ok) { this._error = `HTTP ${resp.status}`; this._render(); return; }
-    const url = URL.createObjectURL(await resp.blob());
-    const a = document.createElement("a");
-    a.href = url; a.download = `${id}.json`; a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    try {
+      const resp = await this._hass.fetchWithAuth(`/api/hue2zha/backups/${encodeURIComponent(id)}`);
+      if (!resp.ok) throw { code: "unknown_error", message: `HTTP ${resp.status}` };
+      const url = URL.createObjectURL(await resp.blob());
+      const a = document.createElement("a");
+      a.href = url; a.download = `${id}.json`; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+      this._toast("error", this._errorText(e));
+    }
   }
 
   async _start() {
@@ -175,27 +251,29 @@ class Hue2ZhaPanel extends HTMLElement {
       if (answer !== "MIGRATE") return;
       data.confirm = answer;
     }
-    await this._ws("run/start", data);
+    await this._call("run/start", data, { busy: "start" });
   }
 
+  // --- events ---------------------------------------------------------------------------------
   _onClick(ev) {
-    const el = ev.target.closest("[data-act]");
-    if (!el) return;
+    const el = ev.target.closest && ev.target.closest("[data-act]");
+    if (!el || el.disabled || el.tagName === "INPUT" || el.tagName === "SELECT") return;
     const { act, id } = el.dataset;
     const actions = {
-      backup: () => this._ws("backup/create").then(() => this._refresh()),
+      backup: () => this._backup(),
       download: () => this._download(id),
-      use_backup: () => this._ws("plan/backup", { backup_id: id }),
-      generate: () => this._ws("plan/generate"),
-      up: () => this._ws("plan/move", { item_id: id, delta: -1 }),
-      down: () => this._ws("plan/move", { item_id: id, delta: 1 }),
+      close_toast: () => { this._toasts = this._toasts.filter((x) => String(x.id) !== id); this._render(); },
+      use_backup: () => this._call("plan/backup", { backup_id: id }, { busy: `use_backup:${id}` }),
+      generate: () => this._call("plan/generate", {}, { busy: "generate" }),
+      up: () => this._call("plan/move", { item_id: id, delta: -1 }, { busy: `up:${id}` }),
+      down: () => this._call("plan/move", { item_id: id, delta: 1 }, { busy: `down:${id}` }),
       details: () => { this._open.has(id) ? this._open.delete(id) : this._open.add(id); this._render(); },
       start: () => this._start(),
-      next: () => this._ws("run/next"),
-      pause: () => this._ws("run/pause"),
-      resume: () => this._ws("run/resume"),
-      skip: () => this._ws("run/skip", { item_id: id }),
-      retry: () => this._ws("run/retry", { item_id: id }),
+      next: () => this._call("run/next", {}, { busy: "next" }),
+      pause: () => this._call("run/pause", {}, { busy: "pause" }),
+      resume: () => this._call("run/resume", {}, { busy: "resume" }),
+      skip: () => this._call("run/skip", { item_id: id }, { busy: `skip:${id}` }),
+      retry: () => this._call("run/retry", { item_id: id }, { busy: `retry:${id}` }),
     };
     actions[act]?.();
   }
@@ -203,21 +281,48 @@ class Hue2ZhaPanel extends HTMLElement {
   _onChange(ev) {
     const el = ev.target;
     const { act, id } = el.dataset;
-    if (act === "excluded" || act === "keep_last") this._ws("plan/flags", { item_id: id, [act]: el.checked });
-    else if (act === "ack") this._ws("plan/ack", { low_battery: el.checked });
+    if (act === "excluded" || act === "keep_last") this._call("plan/flags", { item_id: id, [act]: el.checked });
+    else if (act === "ack") this._call("plan/ack", { low_battery: el.checked });
     else if (act === "mode") { this._mode = el.value; this._render(); }
     else if (act === "dry") { this._dry = el.checked; this._render(); }
   }
 
   _onDrop(ev) {
     ev.preventDefault();
-    const row = ev.target.closest("tr[data-id]");
+    const row = ev.target.closest && ev.target.closest("tr[data-id]");
     const src = ev.dataTransfer.getData("text/plain");
-    if (!row || !src || row.dataset.id === src) return;
+    if (!row || !src || row.dataset.id === src || !this._state?.plan) return;
     const order = [...this._state.plan.order];
     order.splice(order.indexOf(src), 1);
     order.splice(order.indexOf(row.dataset.id), 0, src);
-    this._ws("plan/reorder", { order });
+    this._call("plan/reorder", { order });
+  }
+
+  // --- rendering ------------------------------------------------------------------------------
+  _btn(act, label, { id = null, disabled = false, title = "" } = {}) {
+    const key = id ? `${act}:${id}` : act;
+    const busy = this._busy.has(key);
+    return `<button data-act="${act}" ${id ? `data-id="${esc(id)}"` : ""} ${title ? `title="${esc(title)}"` : ""}
+      ${disabled || busy ? "disabled" : ""} ${busy ? 'aria-busy="true"' : ""}>${busy ? '<span class="spinner"></span>' : ""}${label}</button>`;
+  }
+
+  get _env() {
+    return this._state?.environment || { problems: [], can_backup: true, can_run: true, hue: { loaded: [], not_loaded: [] }, zha: {} };
+  }
+
+  _emptySection() {
+    const t = this.t, env = this._env;
+    if (!env.problems.length) return "";
+    const lines = env.problems.map((p) => {
+      if (p === "no_hue") return `<p>${t.empty.no_hue}</p><a class="cta" href="/_my_redirect/config_flow_start?domain=hue">${t.empty.add_hue}</a>`;
+      if (p === "hue_not_loaded") return `<p>${t.empty.hue_not_loaded} ${env.hue.not_loaded.map((e) => `<b>${esc(e.title)}</b> (${esc(e.state)})`).join(", ")}</p>
+        <a class="cta" href="/config/integrations/integration/hue">${t.empty.open_hue}</a>`;
+      if (p === "hue_v1_only") return `<p>${t.empty.hue_v1_only}</p><a class="cta" href="/config/integrations/integration/hue">${t.empty.open_hue}</a>`;
+      if (p === "no_zha") return `<p>${t.empty.no_zha}</p><a class="cta" href="/_my_redirect/config_flow_start?domain=zha">${t.empty.add_zha}</a>`;
+      if (p === "zha_not_loaded") return `<p>${t.empty.zha_not_loaded}</p><a class="cta" href="/config/integrations/integration/zha">${t.empty.open_zha}</a>`;
+      return `<p>${esc(p)}</p>`;
+    }).join("");
+    return `<section class="empty ${env.can_backup ? "soft" : ""}">${lines}</section>`;
   }
 
   _steps(item) {
@@ -230,18 +335,19 @@ class Hue2ZhaPanel extends HTMLElement {
     const rows = (st.backups || []).map((b) => `
       <li><b>${esc(b.id)}</b> — ${esc(new Date(b.created_at).toLocaleString())}, ${esc(b.bridges.join(", "))},
         ${b.resources} res., ${(b.size / 1024).toFixed(0)} KiB
-        <button data-act="download" data-id="${esc(b.id)}">${t.download}</button>
+        ${this._btn("download", t.download, { id: b.id })}
         ${st.plan && st.plan.backup_id === b.id ? `<span class="tag ok">${t.use_backup}</span>`
-          : st.plan ? `<button data-act="use_backup" data-id="${esc(b.id)}">${t.select}</button>` : ""}
+          : st.plan ? this._btn("use_backup", t.select, { id: b.id }) : ""}
       </li>`).join("");
     return `<section><h2>${t.backup}</h2>
-      <button data-act="backup">${t.create_backup}</button>
+      ${this._btn("backup", t.create_backup, { disabled: !this._env.can_backup })}
       ${rows ? `<ul>${rows}</ul>` : `<p class="warn">${t.no_backup}</p>`}</section>`;
   }
 
   _planSection() {
     const t = this.t, st = this._state, plan = st.plan;
-    if (!plan) return `<section><h2>${t.plan}</h2><p>${t.no_plan}</p><button data-act="generate">${t.generate}</button></section>`;
+    const canGen = this._env.can_backup;
+    if (!plan) return `<section><h2>${t.plan}</h2><p>${t.no_plan}</p>${this._btn("generate", t.generate, { disabled: !canGen })}</section>`;
     const exec = new Set(st.execution_order);
     const pos = Object.fromEntries(st.execution_order.map((id, i) => [id, i + 1]));
     const rows = plan.order.map((id) => {
@@ -258,14 +364,14 @@ class Hue2ZhaPanel extends HTMLElement {
         <td>${battery}</td>
         <td><span class="state ${esc(it.state)}">${esc(t.states[it.state] || it.state)}</span>${it.error ? `<br><small class="err">${esc(it.error)}</small>` : ""}</td>
         <td class="actions">
-          <button data-act="up" data-id="${esc(id)}" title="${t.up}" ${editable ? "" : "disabled"}>▲</button>
-          <button data-act="down" data-id="${esc(id)}" title="${t.down}" ${editable ? "" : "disabled"}>▼</button>
+          ${this._btn("up", "▲", { id, disabled: !editable, title: t.up })}
+          ${this._btn("down", "▼", { id, disabled: !editable, title: t.down })}
           <label><input type="checkbox" data-act="excluded" data-id="${esc(id)}" ${it.excluded ? "checked" : ""} ${editable ? "" : "disabled"}>${t.excluded}</label>
           <label><input type="checkbox" data-act="keep_last" data-id="${esc(id)}" ${it.keep_last ? "checked" : ""} ${editable ? "" : "disabled"}>${t.keep_last}</label>
-          <button data-act="details" data-id="${esc(id)}">${t.details}</button>
-          ${it.state === "failed" ? `<button data-act="retry" data-id="${esc(id)}">${t.retry}</button>` : ""}
-          ${["pending", "backup_done", "waiting_pairing"].includes(it.state) && st.run.status !== "running" && st.run.status !== "idle"
-            ? `<button data-act="skip" data-id="${esc(id)}">${t.skip}</button>` : ""}
+          ${this._btn("details", t.details, { id })}
+          ${it.state === "failed" ? this._btn("retry", t.retry, { id }) : ""}
+          ${["pending", "backup_done", "waiting_pairing"].includes(it.state) && !["running", "idle"].includes(st.run.status)
+            ? this._btn("skip", t.skip, { id }) : ""}
         </td></tr>
         ${this._open.has(id) ? `<tr class="details"><td></td><td colspan="6"><ol>${this._steps(it)}</ol></td></tr>` : ""}`;
     }).join("");
@@ -273,7 +379,7 @@ class Hue2ZhaPanel extends HTMLElement {
     return `<section><h2>${t.plan}</h2>
       <p>${st.execution_order.length} ${t.to_migrate}, ${excluded} ${t.skipped_n}. ${t.rooms} : ${plan.room_order.map((r) => esc(r ?? t.none)).join(" → ")}</p>
       ${st.requires_low_battery_ack ? `<p class="warn"><label><input type="checkbox" data-act="ack" ${plan.acks.low_battery ? "checked" : ""}> ${t.ack_low}</label></p>` : ""}
-      <button data-act="generate">${t.regenerate}</button>
+      ${this._btn("generate", t.regenerate, { disabled: !canGen })}
       <table><thead><tr><th>${t.col_order}</th><th>${t.col_name}</th><th>${t.col_room}</th><th>${t.col_kind}</th>
         <th>${t.col_battery}</th><th>${t.col_state}</th><th>${t.col_actions}</th></tr></thead><tbody>${rows}</tbody></table></section>`;
   }
@@ -281,6 +387,7 @@ class Hue2ZhaPanel extends HTMLElement {
   _runSection() {
     const t = this.t, st = this._state, plan = st.plan, run = st.run;
     if (!plan) return "";
+    if (!this._env.can_run) this._dry = true;
     const total = st.execution_order.length;
     const done = st.execution_order.filter((id) => ["restored", "skipped"].includes(plan.items[id].state)).length;
     const cur = run.current && plan.items[run.current];
@@ -291,6 +398,7 @@ class Hue2ZhaPanel extends HTMLElement {
         : `<p class="warn"><b>${t.action_needed} — ${esc(cur.name)}</b><br>${esc(t.steps.pairing(cur.pairing))}</p>`;
     }
     const idle = ["idle", "done"].includes(run.status);
+    const stopped = ["paused", "waiting_user", "failed"].includes(run.status);
     const log = (run.log || []).slice(-40).reverse().map((e) =>
       `<li><small>${esc(new Date(e.at).toLocaleTimeString())}</small> ${esc(e.event)} ${esc(e.name || "")} ${esc(e.state ? t.states[e.state] || e.state : "")} ${esc(typeof e.detail === "string" ? e.detail : e.detail ? JSON.stringify(e.detail) : "")}</li>`).join("");
     const dry = idle ? this._dry : run.dry_run;
@@ -299,11 +407,11 @@ class Hue2ZhaPanel extends HTMLElement {
       <label>${t.mode} <select data-act="mode" ${idle ? "" : "disabled"}>
         <option value="step" ${this._mode === "step" ? "selected" : ""}>${t.step}</option>
         <option value="auto" ${this._mode === "auto" ? "selected" : ""}>${t.auto}</option></select></label>
-      <label><input type="checkbox" data-act="dry" ${this._dry ? "checked" : ""} ${idle ? "" : "disabled"}> ${t.dry_run}</label>
-      <button data-act="start" ${idle ? "" : "disabled"}>${t.start}</button>
-      <button data-act="next" ${["paused", "waiting_user", "failed"].includes(run.status) ? "" : "disabled"}>${t.next}</button>
-      <button data-act="pause" ${run.status === "running" ? "" : "disabled"}>${t.pause}</button>
-      <button data-act="resume" ${["paused", "waiting_user", "failed"].includes(run.status) ? "" : "disabled"}>${t.resume}</button>
+      <label><input type="checkbox" data-act="dry" ${this._dry ? "checked" : ""} ${idle && this._env.can_run ? "" : "disabled"}> ${t.dry_run}</label>
+      ${this._btn("start", t.start, { disabled: !idle })}
+      ${this._btn("next", t.next, { disabled: !stopped })}
+      ${this._btn("pause", t.pause, { disabled: run.status !== "running" })}
+      ${this._btn("resume", t.resume, { disabled: !stopped })}
       <p>${t.status} : <b>${esc(t.run_status[run.status] || run.status)}</b> · ${t.current} : ${esc(cur ? cur.name : t.none)}</p>
       <progress max="${total || 1}" value="${done}"></progress> ${done}/${total}
       ${prompt}
@@ -313,30 +421,35 @@ class Hue2ZhaPanel extends HTMLElement {
   _render() {
     if (!this._hass) return;
     const t = this.t;
-    const body = this._state ? this._backupSection() + this._planSection() + this._runSection() : "…";
+    const body = this._state
+      ? this._emptySection() + this._backupSection() + this._planSection() + this._runSection()
+      : `<p><span class="spinner"></span> ${t.busy}</p>`;
+    const toasts = this._toasts.map((x) => `<div class="toast ${x.kind}" role="${x.kind === "error" ? "alert" : "status"}">
+      <span>${x.html}</span><button class="x" data-act="close_toast" data-id="${x.id}" title="${t.close}">×</button></div>`).join("");
     this.shadowRoot.innerHTML = `<style>
       :host { display: block; padding: 16px; font-family: var(--paper-font-body1_-_font-family, sans-serif); color: var(--primary-text-color); background: var(--primary-background-color); min-height: 100%; box-sizing: border-box; }
       section { background: var(--card-background-color, #fff); border-radius: 12px; padding: 12px 16px; margin: 12px 0; box-shadow: var(--ha-card-box-shadow, 0 1px 3px rgba(0,0,0,.2)); }
+      section.empty { border-left: 6px solid var(--error-color, #b00020); } section.empty.soft { border-left-color: var(--warning-color, #b26a00); }
+      a.cta { display: inline-block; margin: 0 0 8px; padding: 6px 12px; border-radius: 8px; background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); text-decoration: none; }
       table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: 6px; border-bottom: 1px solid var(--divider-color, #ddd); vertical-align: top; }
       tr.dim { opacity: .55; } tr.current { outline: 2px solid var(--primary-color); } tr.details td { background: var(--secondary-background-color); }
       .tag { font-size: 11px; padding: 1px 6px; border-radius: 8px; background: var(--secondary-background-color); } .tag.warn { background: #ffe0b2; color: #6d4c00; } .tag.ok { background: #c8e6c9; color: #1b5e20; }
       .warn { color: var(--warning-color, #b26a00); } .err { color: var(--error-color, #b00020); }
       .info { background: #e3f2fd; color: #0d47a1; padding: 6px 10px; border-radius: 8px; } .danger { background: #ffebee; color: #b00020; padding: 6px 10px; border-radius: 8px; font-weight: bold; }
       .state.restored { color: #2e7d32; } .state.failed { color: #b00020; } .state.skipped { opacity: .7; }
-      .actions label { display: inline-block; margin-right: 6px; } button { margin: 2px; cursor: pointer; } progress { width: 60%; }
+      .actions label { display: inline-block; margin-right: 6px; } button { margin: 2px; cursor: pointer; } button[disabled] { cursor: default; } progress { width: 60%; }
+      .spinner { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      .toasts { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; max-width: 520px; z-index: 10; }
+      .toast { display: flex; gap: 8px; align-items: center; padding: 10px 12px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.3); }
+      .toast.success { background: #e8f5e9; color: #1b5e20; } .toast.error { background: #ffebee; color: #b00020; } .toast .x { margin-left: auto; }
       ha-icon.dev { --mdc-icon-size: 20px; vertical-align: middle; } .hint { font-size: 12px; opacity: .7; }
       ul.log { max-height: 240px; overflow: auto; font-family: monospace; font-size: 12px; }
     </style>
     <h1>${t.title}</h1><p>${t.intro}</p>
     <p class="hint">${hueIconsLoaded() ? t.icons_hue : t.icons_mdi}</p>
-    ${this._error ? `<p class="err">${esc(this._error)}</p>` : ""}
-    ${body}`;
-    const root = this.shadowRoot;
-    root.onclick = (e) => this._onClick(e);
-    root.onchange = (e) => this._onChange(e);
-    root.ondragstart = (e) => { const r = e.target.closest("tr[data-id]"); if (r) e.dataTransfer.setData("text/plain", r.dataset.id); };
-    root.ondragover = (e) => e.preventDefault();
-    root.ondrop = (e) => this._onDrop(e);
+    ${body}
+    <div class="toasts">${toasts}</div>`;
   }
 }
 

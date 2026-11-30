@@ -13,7 +13,8 @@ from . import plan as plan_mod
 from .backend import HABackend
 from .backup import async_create_backup, backup_contains, backup_dir, list_backups, load_backup
 from .const import EVENT_PROGRESS, STORAGE_KEY, STORAGE_VERSION
-from .ha import coordinator_area, fetch_resources, hue_bridges, zigbee_devices
+from .errors import NoZhaError
+from .ha import coordinator_area, environment, fetch_bridge, hue_bridges, require_hue_bridges, zigbee_devices
 from .normalize import normalize, strip_secrets
 from .runner import DryRunBackend, RunError, Runner, new_run
 
@@ -71,7 +72,7 @@ class Hue2ZhaManager:
     # --- read -------------------------------------------------------------------------------------
     async def async_state(self) -> dict[str, Any]:
         backups = await self.hass.async_add_executor_job(list_backups, backup_dir(self.hass))
-        return {"plan": self.plan, "run": self.run, "backups": backups,
+        return {"plan": self.plan, "run": self.run, "backups": backups, "environment": environment(self.hass),
                 "requires_low_battery_ack": bool(self.plan) and plan_mod.requires_low_battery_ack(self.plan),
                 "execution_order": plan_mod.execution_order(self.plan) if self.plan else []}
 
@@ -96,12 +97,10 @@ class Hue2ZhaManager:
             raise RunError("the current plan has started devices; finish or reset it first")
         bridges = []
         ha_hue = zigbee_devices(self.hass, "hue", detailed=True)
-        for entry, bridge in hue_bridges(self.hass):
-            resources, _ = await fetch_resources(bridge.api)
+        for entry, bridge in require_hue_bridges(self.hass):
+            resources, _ = await fetch_bridge(entry, bridge)
             bridges.append({"entry_id": entry.entry_id, "title": entry.title,
                             "norm": normalize(strip_secrets(resources)), "ha": ha_hue})
-        if not bridges:
-            raise RunError("no loaded Hue (API v2) bridge")
         new = plan_mod.build_plan(bridges, coordinator_area=coordinator_area(self.hass),
                                   zha_macs=set(zigbee_devices(self.hass, "zha")))
         backups = await self.hass.async_add_executor_job(list_backups, backup_dir(self.hass))
@@ -109,6 +108,8 @@ class Hue2ZhaManager:
         self.plan, self.run = new, new_run()
         self._make_runner()
         self._save()
+        _LOGGER.info("plan generated: %d device(s), %d to migrate", len(new["order"]),
+                     len(plan_mod.execution_order(new)))
         return self.plan
 
     def _need_plan(self) -> dict:
@@ -141,7 +142,11 @@ class Hue2ZhaManager:
         if op == "start":
             if not await self.hass.async_add_executor_job(self._backup_exists):
                 raise RunError("a backup is required before starting (selected backup missing)")
-            await r.start(kw["mode"], dry_run=kw.get("dry_run", True), confirm=kw.get("confirm"))
+            dry_run = kw.get("dry_run", True)
+            if not dry_run and not environment(self.hass)["zha"]["loaded"]:
+                raise NoZhaError("ZHA is not set up or not loaded: a real migration is impossible")
+            await r.start(kw["mode"], dry_run=dry_run, confirm=kw.get("confirm"))
+            _LOGGER.info("run started: mode=%s dry_run=%s", kw["mode"], dry_run)
         elif op == "next":
             await r.next()
         elif op == "pause":

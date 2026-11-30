@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import voluptuous as vol
@@ -9,10 +10,10 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
 from .const import DOMAIN
+from .errors import Hue2ZhaError
 from .plan import PlanError
-from .runner import RunError
 
-ERRORS = (PlanError, RunError, KeyError, ValueError)
+_LOGGER = logging.getLogger(__name__)
 
 
 def _mgr(hass: HomeAssistant):
@@ -28,8 +29,13 @@ def _command(schema: dict, handler):
     async def _ws(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
         try:
             result = await handler(hass, msg)
-        except ERRORS as err:
-            connection.send_error(msg["id"], "hue2zha_error", str(err))
+        except (Hue2ZhaError, PlanError) as err:
+            _LOGGER.warning("%s refused (%s): %s", msg["type"], err.code, err)
+            connection.send_error(msg["id"], err.code, str(err))
+            return
+        except Exception as err:
+            _LOGGER.exception("Unexpected error in %s", msg["type"])
+            connection.send_error(msg["id"], "unexpected", f"{type(err).__name__}: {err}")
             return
         connection.send_result(msg["id"], result)
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from datetime import UTC, datetime
 from http import HTTPStatus
@@ -16,9 +17,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 
 from .const import BACKUP_DIR, DOMAIN
-from .ha import fetch_resources, hue_bridges, zigbee_devices
+from .ha import fetch_bridge, require_hue_bridges, zigbee_devices
 from .normalize import strip_secrets
 
+_LOGGER = logging.getLogger(__name__)
 FORMAT = "hue2zha-backup/1"
 BACKUP_ID = re.compile(r"^hue2zha_backup_\d{8}T\d{6}Z(?:_\d+)?$")
 
@@ -30,8 +32,8 @@ def backup_dir(hass: HomeAssistant) -> Path:
 async def async_create_backup(hass: HomeAssistant) -> dict[str, Any]:
     """GET every bridge, read the registries, write one JSON file. Nothing is modified."""
     bridges = []
-    for entry, bridge in hue_bridges(hass):
-        resources, errors = await fetch_resources(bridge.api)
+    for entry, bridge in require_hue_bridges(hass):
+        resources, errors = await fetch_bridge(entry, bridge)
         bridges.append({"entry_id": entry.entry_id, "title": entry.title, "unique_id": entry.unique_id,
                         "fetch_errors": errors, "resources": strip_secrets(resources)})
     now = datetime.now(UTC)
@@ -42,7 +44,10 @@ async def async_create_backup(hass: HomeAssistant) -> dict[str, Any]:
         "ha": {"devices": zigbee_devices(hass, "hue", detailed=True),
                "areas": sorted(a.name for a in ar.async_get(hass).async_list_areas())},
     }
-    return await hass.async_add_executor_job(_write, backup_dir(hass), now, data)
+    meta = await hass.async_add_executor_job(_write, backup_dir(hass), now, data)
+    _LOGGER.info("backup %s written (%d bridge(s), %d resources, %d HA devices, %d bytes)", meta["id"],
+                 len(meta["bridges"]), meta["resources"], meta["ha_devices"], meta["size"])
+    return meta
 
 
 def _write(directory: Path, now: datetime, data: dict) -> dict:

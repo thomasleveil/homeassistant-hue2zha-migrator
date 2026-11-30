@@ -7,6 +7,7 @@ See docs/design.md.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from datetime import UTC, datetime
@@ -63,12 +64,18 @@ async def _async_register_panel(hass: HomeAssistant) -> None:
     from homeassistant.components import panel_custom
     from homeassistant.components.http import StaticPathConfig
 
-    await hass.http.async_register_static_paths(
-        [StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "frontend"), False)])
+    frontend = Path(__file__).parent / "frontend"
+    await hass.http.async_register_static_paths([StaticPathConfig(STATIC_URL, str(frontend), False)])
+    # Cache-busting: the URL changes with the file content, so browsers never keep an old panel.
+    digest = await hass.async_add_executor_job(_digest, frontend / "hue2zha-panel.js")
     await panel_custom.async_register_panel(
         hass, frontend_url_path=PANEL_URL, webcomponent_name="hue2zha-panel",
         sidebar_title="Hue → ZHA", sidebar_icon="mdi:swap-horizontal-bold",
-        module_url=f"{STATIC_URL}/hue2zha-panel.js?v=0.2.0", require_admin=True, config={})
+        module_url=f"{STATIC_URL}/hue2zha-panel.js?v={digest}", require_admin=True, config={})
+
+
+def _digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:12]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

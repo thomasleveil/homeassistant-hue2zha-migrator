@@ -59,10 +59,11 @@ def test_panel_in_headless_chrome(tmp_path, socket_enabled) -> None:
             capture_output=True, text=True, timeout=90, check=False).stdout
     finally:
         server.shutdown()
-    match = re.search(r'<pre id="result">(.*?)</pre>', out, re.S)
+    match = re.search(r'<pre id="result">(.*?)</pre>', out, re.DOTALL)
     assert match, out[-2000:]
     results = json.loads(match.group(1).replace("&quot;", '"'))
-    assert results and all(v == "ok" for v in results.values()), results
+    failures = {k: v for k, v in results.items() if v != "ok"}
+    assert len(results) >= 9 and not failures, failures
 
 
 class _Quiet(SimpleHTTPRequestHandler):
