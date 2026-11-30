@@ -88,6 +88,7 @@ def _zha_runtime(hass: HomeAssistant) -> dict[str, dict]:
     for ieee, dev_proxy in proxy.device_proxies.items():
         dev = dev_proxy.device
         out[str(ieee).lower()] = {
+            "is_coordinator": bool(getattr(dev, "is_coordinator", False)),
             "nwk": str(getattr(dev, "nwk", "")),
             "device_type": str(getattr(dev, "device_type", "")),
             "available": getattr(dev, "available", None),
@@ -122,7 +123,7 @@ async def _async_dump(hass: HomeAssistant) -> dict[str, Any]:
         dev["ha_hue"] = hue_reg.get(mac)
         dev["ha_zha"] = zha_reg.get(mac)
     zha_devices = [
-        {"ieee": ieee, **view, **zha_rt.get(ieee, {}),
+        {"ieee": ieee, "is_coordinator": False, **view, **zha_rt.get(ieee, {}),
          "in_hue_bridge": ieee in {(d.get("mac") or "").lower() for d in norm["devices"]}}
         for ieee, view in sorted(zha_reg.items())
     ]
@@ -151,7 +152,7 @@ def _summary(norm: dict, zha_devices: list[dict]) -> dict[str, Any]:
         "mac_matched_in_ha_hue_registry": sum(1 for d in with_mac if d["ha_hue"]),
         "already_in_zha": [d["name"] for d in with_mac if d["ha_zha"]],
         "non_zigbee": [d["name"] for d in devs if d["role"] == "non_zigbee"],
-        "zha_devices": len(zha_devices),
+        "zha_devices": sum(1 for d in zha_devices if not d["is_coordinator"]),
         "switches_with_behavior": sum(1 for s in norm["switches"] if s["behaviors"]),
     }
 
