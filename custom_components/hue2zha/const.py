@@ -1,0 +1,9 @@
+"""Constants."""
+
+DOMAIN = "hue2zha"
+BACKUP_DIR = "backups"
+STORAGE_KEY = DOMAIN
+STORAGE_VERSION = 1
+EVENT_PROGRESS = f"{DOMAIN}_progress"
+PANEL_URL = DOMAIN
+STATIC_URL = f"/{DOMAIN}_static"

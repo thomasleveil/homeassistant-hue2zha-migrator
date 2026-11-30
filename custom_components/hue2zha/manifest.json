@@ -1,12 +1,14 @@
 {
   "domain": "hue2zha",
-  "name": "Hue → ZHA migrator (PoC)",
-  "after_dependencies": ["hue", "zha"],
+  "name": "Hue → ZHA migrator",
+  "after_dependencies": ["hue", "zha", "frontend", "panel_custom", "automation", "script"],
   "codeowners": ["@thomasleveil"],
-  "config_flow": false,
+  "config_flow": true,
+  "dependencies": ["http", "websocket_api"],
   "documentation": "https://github.com/thomasleveil/homeassistant-hue2zha-migrator",
   "integration_type": "service",
   "iot_class": "local_polling",
   "requirements": [],
-  "version": "0.1.0"
+  "single_config_entry": true,
+  "version": "0.2.0"
 }

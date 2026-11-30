@@ -11,6 +11,7 @@ from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
+from pytest_homeassistant.common import async_mock_service
 
 from custom_components.hue2zha.backend import HABackend
 
@@ -18,10 +19,15 @@ from .conftest import FAKE_API_KEY
 from .test_dump import MAC_LAMP_SALON, home  # noqa: F401
 
 
-async def _cmd(ws, type_: str, **data) -> dict:
+async def _cmd(ws, type_: str, events: list | None = None, **data) -> dict:
+    """Send a command and return its result; subscription events received meanwhile go to `events`."""
     await ws.send_json_auto_id({"type": f"hue2zha/{type_}", **data})
-    msg = await ws.receive_json()
-    return msg
+    while True:
+        msg = await ws.receive_json()
+        if msg["type"] == "result":
+            return msg
+        if events is not None:
+            events.append(msg["event"])
 
 
 def _by_name(plan: dict) -> dict:
@@ -53,7 +59,9 @@ async def test_backup_create_list_and_download(hass: HomeAssistant, home: Path, 
     assert resp.status == 200
     assert "attachment" in resp.headers["Content-Disposition"]
     assert json.loads(await resp.text()) == backup
-    assert (await client.get("/api/hue2zha/backups/..%2Fsecrets")).status == 404
+    assert (await client.get("/api/hue2zha/backups/..%2Fsecrets")).status in (400, 404)  # HA filter or ours
+    assert (await client.get("/api/hue2zha/backups/secrets")).status == 404
+    assert (await client.get("/api/hue2zha/backups/hue2zha_backup_20000101T000000Z")).status == 404
 
 
 async def test_plan_edit_and_auto_dry_run(hass: HomeAssistant, home: Path, fake_bridge,  # noqa: F811
@@ -64,7 +72,7 @@ async def test_plan_edit_and_auto_dry_run(hass: HomeAssistant, home: Path, fake_
     assert plan["backup_id"] is None
     assert items["Plafond salon"]["exclusion_reason"] == "already_in_zha"
     assert items["Tap chambre"]["exclusion_reason"] == "green_power_unsupported"
-    assert items["Plafond chambre"]["ha"]["entity_ids"]
+    assert items["Lampe chambre"]["ha"]["entity_ids"]
 
     msg = await _cmd(ws, "run/start", mode="auto")
     assert not msg["success"] and "backup" in msg["error"]["message"]
@@ -86,19 +94,15 @@ async def test_plan_edit_and_auto_dry_run(hass: HomeAssistant, home: Path, fake_
 
     sub = await _cmd(ws, "subscribe")
     assert sub["success"]
-    assert (await _cmd(ws, "run/start", mode="auto"))["success"]
-    events = []
-    while True:
-        msg = await ws.receive_json()
-        if msg.get("type") == "event":
-            events.append(msg["event"])
-            if msg["event"]["run"]["status"] in ("done", "failed", "waiting_user"):
-                break
+    events: list[dict] = []
+    assert (await _cmd(ws, "run/start", events, mode="auto"))["success"]
+    while not events or events[-1]["run"]["status"] not in ("done", "failed", "waiting_user"):
+        events.append((await ws.receive_json())["event"])
     assert events[-1]["run"]["status"] == "done"
     await hass.async_block_till_done()
     state = (await _cmd(ws, "state"))["result"]
     states = {i["name"]: i["state"] for i in state["plan"]["items"].values()}
-    assert states["Plafond chambre"] == "restored" and states["Plafond salon"] == "skipped"
+    assert states["Lampe chambre"] == "restored" and states["Plafond salon"] == "skipped"
     assert any(e["event"] == "would" for e in state["run"]["log"])
     assert {c[0] for c in fake_bridge.calls} == {"get"}  # dry-run: nothing written on the bridge
     assert hass_storage["hue2zha"]["data"]["run"]["status"] == "done"
@@ -128,18 +132,40 @@ async def test_real_backend_against_mocks(hass: HomeAssistant, home: Path) -> No
     await backend.remove_from_hue(item)
     api.request.assert_awaited_with("delete", "clip/v2/resource/device/dev-1")
 
-    with patch.object(hass.services, "async_call", AsyncMock()) as call:
-        await backend.permit_join(item)
-    call.assert_awaited_once_with("zha", "permit", {"duration": 254}, blocking=True)
+    calls = async_mock_service(hass, "zha", "permit")  # replaces the real ZHA action
+    await backend.permit_join(item)
+    assert [c.data for c in calls] == [{"duration": 254}]
 
     assert await backend.zha_joined(item) is True
-    ar.async_get(hass).async_create("Salon")
+    ar.async_get(hass).async_get_or_create("Salon")
     result = await backend.restore(item)
-    zha_dev = next(d for d in dr.async_get(hass).devices.values()
-                   if (dr.CONNECTION_ZIGBEE, MAC_LAMP_SALON) in d.connections
-                   and any(e.domain == "zha" for e in hass.config_entries.async_entries()
-                           if e.entry_id in d.config_entries))
+    zha_entry = hass.config_entries.async_entries("zha")[0]
+    zha_dev = next(d for d in dr.async_entries_for_config_entry(dr.async_get(hass), zha_entry.entry_id)
+                   if (dr.CONNECTION_ZIGBEE, MAC_LAMP_SALON) in d.connections)
     assert zha_dev.name_by_user == "Ceiling"
     assert ar.async_get(hass).async_get_area(zha_dev.area_id).name == "Salon"
     assert er.async_get(hass).async_get("light.ceiling_from_hue").device_id == zha_dev.id
     assert result["renamed"] == [{"from": result["renamed"][0]["from"], "to": "light.ceiling_from_hue"}]
+
+
+async def test_panel_registered_and_served(hass: HomeAssistant, hass_client, tmp_path) -> None:
+    hass.config.config_dir = str(tmp_path)
+    hass.config.components.add("frontend")
+    with patch("homeassistant.components.panel_custom.async_register_panel", AsyncMock()) as register:
+        assert await async_setup_component(hass, "hue2zha", {"hue2zha": {}})
+    kwargs = register.await_args.kwargs
+    assert kwargs["frontend_url_path"] == "hue2zha" and kwargs["require_admin"] is True
+    client = await hass_client()
+    resp = await client.get(kwargs["module_url"])
+    assert resp.status == 200 and "hue2zha-panel" in await resp.text()
+
+
+async def test_config_flow_single_instance(hass: HomeAssistant, tmp_path) -> None:
+    hass.config.config_dir = str(tmp_path)
+    result = await hass.config_entries.flow.async_init("hue2zha", context={"source": "user"})
+    assert result["type"] == "form"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+    again = await hass.config_entries.flow.async_init("hue2zha", context={"source": "user"})
+    assert again["type"] == "abort" and again["reason"] == "single_instance_allowed"

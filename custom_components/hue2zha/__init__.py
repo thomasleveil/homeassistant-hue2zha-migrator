@@ -1,7 +1,8 @@
-"""hue2zha PoC: read-only dump of the Hue bridge via the existing Hue integration.
+"""hue2zha: migrate Philips Hue bridges to ZHA.
 
-Nothing here writes to the Hue bridge or to Home Assistant registries: only GET
-requests on the bridge and reads of the device/entity/area registries.
+- action `hue2zha.dump`: read-only dump (GET on the bridge, registry reads);
+- panel "Hue → ZHA": backup, migration plan, execution (dry-run by default).
+See docs/design.md.
 """
 
 from __future__ import annotations
@@ -13,25 +14,27 @@ from pathlib import Path
 from typing import Any
 
 import voluptuous as vol
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
-from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.typing import ConfigType
 
+from .backup import BackupDownloadView
+from .const import DOMAIN, PANEL_URL, STATIC_URL
+from .ha import fetch_resources, first_hue_bridge, zha_runtime, zigbee_devices
+from .manager import Hue2ZhaManager
 from .normalize import normalize, strip_secrets
+from .websocket import async_register as async_register_websocket
 
 _LOGGER = logging.getLogger(__name__)
-DOMAIN = "hue2zha"
 CONFIG_SCHEMA = cv.empty_config_schema(DOMAIN)
-# Types the bridge may not include in GET /clip/v2/resource; fetched separately (GET only).
-EXTRA_TYPES = ("behavior_instance", "behavior_script")
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Register the read-only dump action."""
+    """Register the dump action, the panel API and the panel (YAML `hue2zha:` or config entry)."""
+    if DOMAIN in hass.data:
+        return True
 
     async def _dump(call: ServiceCall) -> ServiceResponse:
         return await _async_dump(hass, return_dump=call.data["return_dump"])
@@ -43,85 +46,51 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         schema=vol.Schema({vol.Optional("return_dump", default=False): cv.boolean}),
         supports_response=SupportsResponse.OPTIONAL,
     )
+    manager = Hue2ZhaManager(hass)
+    await manager.async_load()
+    hass.data[DOMAIN] = manager
+    hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, lambda _e: manager.runner and manager.runner.pause())
+    async_register_websocket(hass)
+    if hass.http is not None:
+        hass.http.register_view(BackupDownloadView())
+        await _async_register_panel(hass)
     return True
 
 
-def _hue_bridge(hass: HomeAssistant):
-    """Return the HueBridge object of the first loaded V2 Hue config entry."""
-    for entry in hass.config_entries.async_loaded_entries("hue"):
-        bridge = getattr(entry, "runtime_data", None)
-        if bridge is not None and getattr(bridge, "api_version", None) == 2:
-            return entry, bridge
-    raise HomeAssistantError("No loaded Hue V2 config entry found")
+async def _async_register_panel(hass: HomeAssistant) -> None:
+    if "frontend" not in hass.config.components:
+        return
+    from homeassistant.components import panel_custom
+    from homeassistant.components.http import StaticPathConfig
+
+    await hass.http.async_register_static_paths(
+        [StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "frontend"), False)])
+    await panel_custom.async_register_panel(
+        hass, frontend_url_path=PANEL_URL, webcomponent_name="hue2zha-panel",
+        sidebar_title="Hue → ZHA", sidebar_icon="mdi:swap-horizontal-bold",
+        module_url=f"{STATIC_URL}/hue2zha-panel.js?v=0.2.0", require_admin=True, config={})
 
 
-def _ha_device_view(hass: HomeAssistant, device: dr.DeviceEntry) -> dict[str, Any]:
-    ent_reg = er.async_get(hass)
-    area_reg = ar.async_get(hass)
-    area = area_reg.async_get_area(device.area_id) if device.area_id else None
-    return {
-        "ha_device_id": device.id,
-        "ha_name": device.name_by_user or device.name,
-        "ha_area": area.name if area else None,
-        "entity_ids": sorted(e.entity_id for e in er.async_entries_for_device(ent_reg, device.id, True)),
-    }
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Everything is set up in async_setup; the entry only lets users add the integration from the UI."""
+    return True
 
 
-def _zigbee_devices(hass: HomeAssistant, domain: str) -> dict[str, dict]:
-    """Map zigbee MAC/IEEE -> HA device view for devices owned by `domain` entries."""
-    dev_reg = dr.async_get(hass)
-    out: dict[str, dict] = {}
-    for entry in hass.config_entries.async_entries(domain):
-        for device in dr.async_entries_for_config_entry(dev_reg, entry.entry_id):
-            for ctype, value in device.connections:
-                if ctype == dr.CONNECTION_ZIGBEE:
-                    out[value.lower()] = _ha_device_view(hass, device)
-    return out
-
-
-def _zha_runtime(hass: HomeAssistant) -> dict[str, dict]:
-    """IEEE -> ZHA runtime info (device type, availability). Best effort, read only."""
-    try:
-        from homeassistant.components.zha.helpers import get_zha_gateway_proxy
-
-        proxy = get_zha_gateway_proxy(hass)
-    except Exception as err:  # noqa: BLE001
-        _LOGGER.warning("ZHA gateway not available: %s", err)
-        return {}
-    out = {}
-    for ieee, dev_proxy in proxy.device_proxies.items():
-        dev = dev_proxy.device
-        out[str(ieee).lower()] = {
-            "is_coordinator": bool(getattr(dev, "is_coordinator", False)),
-            "nwk": str(getattr(dev, "nwk", "")),
-            "device_type": str(getattr(dev, "device_type", "")),
-            "available": getattr(dev, "available", None),
-            "manufacturer": getattr(dev, "manufacturer", None),
-            "model": getattr(dev, "model", None),
-        }
-    return out
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    return True
 
 
 async def _async_dump(hass: HomeAssistant, return_dump: bool = False) -> dict[str, Any]:
-    entry, bridge = _hue_bridge(hass)
-    api = bridge.api  # aiohue.v2.HueBridgeV2, already authenticated by the Hue integration
-    resources: list[dict] = await api.request("get", "clip/v2/resource")
-    present = {r.get("type") for r in resources}
-    extra_errors = {}
-    for rtype in EXTRA_TYPES:
-        if rtype in present:
-            continue
-        try:
-            resources += await api.request("get", f"clip/v2/resource/{rtype}")
-        except Exception as err:  # noqa: BLE001
-            extra_errors[rtype] = repr(err)
+    entry, bridge = first_hue_bridge(hass)
+    # aiohue.v2.HueBridgeV2, already authenticated by the Hue integration. GET only.
+    resources, extra_errors = await fetch_resources(bridge.api)
 
     resources = strip_secrets(resources)
     norm = normalize(resources)
 
-    hue_reg = _zigbee_devices(hass, "hue")
-    zha_reg = _zigbee_devices(hass, "zha")
-    zha_rt = _zha_runtime(hass)
+    hue_reg = _legacy_views(zigbee_devices(hass, "hue"))
+    zha_reg = _legacy_views(zigbee_devices(hass, "zha"))
+    zha_rt = zha_runtime(hass)
     for dev in norm["devices"]:
         mac = (dev.get("mac") or "").lower()
         dev["ha_hue"] = hue_reg.get(mac)
@@ -138,7 +107,7 @@ async def _async_dump(hass: HomeAssistant, return_dump: bool = False) -> dict[st
         "resource_count": len(resources),
         "extra_fetch_errors": extra_errors,
     }
-    out_dir = Path(hass.config.path(DOMAIN))
+    out_dir = Path(hass.config.path(DOMAIN))  # same directory as the backups
     summary = _summary(norm, zha_devices)
     await hass.async_add_executor_job(
         _write, out_dir, meta, resources, norm, zha_devices, summary
@@ -148,6 +117,12 @@ async def _async_dump(hass: HomeAssistant, return_dump: bool = False) -> dict[st
         response["dump"] = norm
         response["zha"] = zha_devices
     return response
+
+
+def _legacy_views(views: dict[str, dict]) -> dict[str, dict]:
+    """Field names of the dump format (ha_device_id, ha_name, ha_area, entity_ids)."""
+    return {mac: {"ha_device_id": v["device_id"], "ha_name": v["name"], "ha_area": v["area"],
+                  "entity_ids": v["entity_ids"]} for mac, v in views.items()}
 
 
 def _summary(norm: dict, zha_devices: list[dict]) -> dict[str, Any]:
