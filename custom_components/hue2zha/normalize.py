@@ -65,6 +65,7 @@ def normalize(resources: list[dict]) -> dict[str, Any]:
     by_type = index_resources(resources)
     zigbee = _owned_by(by_type, "zigbee_connectivity")
     power = _owned_by(by_type, "device_power")
+    zgp = _owned_by(by_type, "zgp_connectivity")
 
     device_room: dict[str, str] = {}
     light_owner = {lid: (l.get("owner") or {}).get("rid") for lid, l in by_type.get("light", {}).items()}
@@ -85,12 +86,15 @@ def normalize(resources: list[dict]) -> dict[str, Any]:
     for dev in by_type.get("device", {}).values():
         pd = dev.get("product_data") or {}
         zc = (zigbee.get(dev["id"]) or [{}])[0]
+        gp = (zgp.get(dev["id"]) or [{}])[0]
         services = [s["rtype"] for s in dev.get("services", [])]
         has_battery = bool(power.get(dev["id"]))
         if pd.get("model_id") == "BSB002" or "bridge" in services:
             role = "bridge"
+        elif not zc.get("mac_address") and gp:
+            role = "green_power"  # e.g. Hue Tap: zgp_connectivity with a source_id, no IEEE
         elif not zc.get("mac_address"):
-            role = "non_zigbee"  # e.g. Hue Tap (Zigbee Green Power) or virtual
+            role = "non_zigbee"
         elif has_battery:
             role = "end_device"
         else:
@@ -103,7 +107,8 @@ def normalize(resources: list[dict]) -> dict[str, Any]:
             "manufacturer": pd.get("manufacturer_name"),
             "software_version": pd.get("software_version"),
             "mac": zc.get("mac_address"),
-            "zigbee_status": zc.get("status"),
+            "zigbee_status": zc.get("status") or gp.get("status"),
+            "zgp_source_id": gp.get("source_id"),
             "room": device_room.get(dev["id"]),
             "role": role,
             "battery": (power[dev["id"]][0].get("power_state") if has_battery else None),

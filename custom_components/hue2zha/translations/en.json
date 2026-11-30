@@ -2,7 +2,13 @@
   "services": {
     "dump": {
       "name": "Dump Hue (read-only)",
-      "description": "Reads the Hue bridge through the existing Hue integration (GET only) and the ZHA devices, then writes JSON dumps and a report to /config/hue2zha/."
+      "description": "Reads the Hue bridge through the existing Hue integration (GET only) and the ZHA devices, then writes JSON dumps and a report to /config/hue2zha/.",
+      "fields": {
+        "return_dump": {
+          "name": "Return dump",
+          "description": "Also return the normalised dump and the ZHA device list in the action response."
+        }
+      }
     }
   }
 }

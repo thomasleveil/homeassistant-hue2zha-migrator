@@ -1,1 +1,6 @@
 dump:
+  fields:
+    return_dump:
+      default: false
+      selector:
+        boolean:

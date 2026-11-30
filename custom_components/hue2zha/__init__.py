@@ -34,10 +34,14 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the read-only dump action."""
 
     async def _dump(call: ServiceCall) -> ServiceResponse:
-        return await _async_dump(hass)
+        return await _async_dump(hass, return_dump=call.data["return_dump"])
 
     hass.services.async_register(
-        DOMAIN, "dump", _dump, schema=vol.Schema({}), supports_response=SupportsResponse.OPTIONAL
+        DOMAIN,
+        "dump",
+        _dump,
+        schema=vol.Schema({vol.Optional("return_dump", default=False): cv.boolean}),
+        supports_response=SupportsResponse.OPTIONAL,
     )
     return True
 
@@ -98,7 +102,7 @@ def _zha_runtime(hass: HomeAssistant) -> dict[str, dict]:
     return out
 
 
-async def _async_dump(hass: HomeAssistant) -> dict[str, Any]:
+async def _async_dump(hass: HomeAssistant, return_dump: bool = False) -> dict[str, Any]:
     entry, bridge = _hue_bridge(hass)
     api = bridge.api  # aiohue.v2.HueBridgeV2, already authenticated by the Hue integration
     resources: list[dict] = await api.request("get", "clip/v2/resource")
@@ -139,7 +143,11 @@ async def _async_dump(hass: HomeAssistant) -> dict[str, Any]:
     await hass.async_add_executor_job(
         _write, out_dir, meta, resources, norm, zha_devices, summary
     )
-    return {"output_dir": str(out_dir), **meta, **summary}
+    response = {"output_dir": str(out_dir), **meta, **summary}
+    if return_dump:
+        response["dump"] = norm
+        response["zha"] = zha_devices
+    return response
 
 
 def _summary(norm: dict, zha_devices: list[dict]) -> dict[str, Any]:
@@ -151,6 +159,7 @@ def _summary(norm: dict, zha_devices: list[dict]) -> dict[str, Any]:
         "devices_with_mac": len(with_mac),
         "mac_matched_in_ha_hue_registry": sum(1 for d in with_mac if d["ha_hue"]),
         "already_in_zha": [d["name"] for d in with_mac if d["ha_zha"]],
+        "green_power": [d["name"] for d in devs if d["role"] == "green_power"],
         "non_zigbee": [d["name"] for d in devs if d["role"] == "non_zigbee"],
         "zha_devices": sum(1 for d in zha_devices if not d["is_coordinator"]),
         "switches_with_behavior": sum(1 for s in norm["switches"] if s["behaviors"]),
