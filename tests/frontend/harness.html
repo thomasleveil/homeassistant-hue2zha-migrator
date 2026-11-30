@@ -253,5 +253,82 @@ await test("every_control_has_a_tooltip", async () => {
   }
 });
 
+// --- confidence UX: sticky current-step card, next step said before clicking, confirmations ---
+function withConfirm(answer) { const asked = []; window.confirm = (m) => { asked.push(m); return answer; }; return asked; }
+
+await test("current_card_sticky_with_next_step", async () => {
+  const p = mount({ base: states.run_step_ready }); await sleep(30);
+  const card = p.q(".run-card");
+  assert(card && getComputedStyle(card).position === "sticky", "no sticky card");
+  assert(card.textContent.includes("Lamp A"), "current device missing");
+  assert(/Next step/i.test(card.textContent) && /backup/i.test(p.q(".next-step").textContent), p.q(".next-step") ? p.q(".next-step").textContent : "no next step");
+  assert(/0\s*\/\s*3/.test(card.textContent), "progress missing");
+  assert(p.q(".mode-banner.sim") && /SIMULATION/.test(p.q(".mode-banner").textContent), "simulation banner missing");
+});
+
+await test("real_mode_banner_and_destructive_step_described", async () => {
+  const p = mount({ base: states.run_real_backup_done }); await sleep(30);
+  assert(p.q(".mode-banner.real") && /REAL/.test(p.q(".mode-banner").textContent), "real banner missing");
+  const next = p.q(".next-step").textContent;
+  assert(/Delete/.test(next) && /Hue bridge/.test(next) && /Lamp A/.test(next), next);
+});
+
+await test("real_destructive_next_asks_confirmation", async () => {
+  const p = mount({ base: states.run_real_backup_done }); await sleep(30);
+  let asked = withConfirm(false);
+  p.q('[data-act="next"]').click(); await sleep(30);
+  assert(asked.length === 1 && /Lamp A/.test(asked[0]), JSON.stringify(asked));
+  assert(!p.sent.some((m) => m.type === "hue2zha/run/next"), "sent although refused");
+  asked = withConfirm(true);
+  p.q('[data-act="next"]').click(); await sleep(30);
+  assert(p.sent.some((m) => m.type === "hue2zha/run/next"), "not sent after confirmation");
+});
+
+await test("physical_gesture_confirmed_before_resume", async () => {
+  const p = mount({ base: states.run_real_waiting }); await sleep(30);
+  const asked = withConfirm(true);
+  p.q('[data-act="resume"]').click(); await sleep(30);
+  assert(asked.length === 1 && /reset/i.test(asked[0]), JSON.stringify(asked));
+  assert(p.sent.some((m) => m.type === "hue2zha/run/resume"), "resume not sent");
+});
+
+await test("current_row_highlighted_and_scrolled", async () => {
+  const p = mount({ base: states.run_step_ready }); await sleep(30);
+  const id = states.run_step_ready.plan.order[0];
+  assert(p.q(`tr.current[data-id="${id}"]`), "row not highlighted");
+  assert(p.el.dataset.scrolled === id, `scrolled to ${p.el.dataset.scrolled}`);
+});
+
+await test("finished_simulation_end_and_states_apart", async () => {
+  const p = mount({ base: states.sim_done }); await sleep(30);
+  const end = p.q('[data-act="end_simulation"]');
+  assert(end && !end.disabled && end.title, "no end-simulation button");
+  assert(/simulation/i.test(p.q('[data-act="start"]').title), p.q('[data-act="start"]').title);
+  assert(p.qa(".tag.sim").length >= 1, "simulated states not shown apart");
+  end.click(); await sleep(30);
+  assert(p.sent.some((m) => m.type === "hue2zha/run/end_simulation"), "end_simulation not sent");
+});
+
+await test("real_run_in_progress_regenerate_explained_and_reset_confirmed", async () => {
+  const p = mount({ base: states.run_real_waiting }); await sleep(30);
+  const regen = p.q('[data-act="generate"]');
+  assert(regen.disabled && /Reset/i.test(regen.title), regen.title);
+  const asked = withConfirm(true);
+  p.q('[data-act="reset_plan"]').click(); await sleep(30);
+  assert(asked.length === 1 && /nothing is undone/i.test(asked[0]), JSON.stringify(asked));
+  assert(p.sent.some((m) => m.type === "hue2zha/plan/reset" && m.confirm === true), JSON.stringify(p.sent));
+});
+
+await test("errors_say_what_to_do_with_a_button", async () => {
+  const cases = [["plan_in_progress", "reset_plan"], ["no_backup", "backup"], ["simulation_running", "diagnostics"], ["weird", "diagnostics"]];
+  for (const [code, act] of cases) {
+    const p = mount({ base: states.run_idle, responses: { "hue2zha/plan/generate": () => Promise.reject({ code, message: "msg" }) } }); await sleep(30);
+    p.q('[data-act="generate"]').click(); await sleep(40);
+    const toast = p.q(".toast.error");
+    assert(toast && toast.querySelector(".help") && toast.querySelector(`[data-act="${act}"]`), `${code}: ${toast ? toast.innerHTML : "no toast"}`);
+    p.el.remove();
+  }
+});
+
 document.getElementById("result").textContent = JSON.stringify(results);
 </script></body></html>

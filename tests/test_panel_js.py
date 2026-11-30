@@ -46,9 +46,13 @@ def _plan() -> dict:
     return build_plan([{"entry_id": "e", "title": "Hue", "norm": normalize(h.resources), "ha": {}}])
 
 
-def _state(plan: dict, run: dict | None = None) -> dict:
+YES, NO_SIM = {"enabled": True, "reason": None}, {"enabled": False, "reason": "no_simulation"}
+
+
+def _state(plan: dict, run: dict | None = None, **extra_controls) -> dict:
     run = run or new_run()
-    return {"plan": plan, "run": run, "controls": controls(plan, run), "backups": [], "execution_order": execution_order(plan),
+    ctl = controls(plan, run) | {"simulation": False, "generate": YES, "reset_plan": YES, "end_simulation": NO_SIM}
+    return {"plan": plan, "run": run, "controls": ctl | extra_controls, "simulation": None, "backups": [], "execution_order": execution_order(plan),
             "requires_low_battery_ack": requires_low_battery_ack(plan), "rooms": room_summary(plan),
             "environment": {"hue": {"loaded": [{"entry_id": "e", "title": "Hue"}], "not_loaded": [], "api_v1": []},
                             "zha": {"loaded": True, "configured": True}, "problems": [],
@@ -72,10 +76,29 @@ def _states() -> dict:
         "run_waiting": (_plan(), {"status": "waiting_user", "mode": "auto"}),
         "run_failed": (failed, {"status": "failed", "mode": "auto"}),
     }
+    real = _plan()
+    real["backup_id"] = "b1"
+    transition(real["items"][real["order"][0]], "backup_done")
+    runs["run_real_backup_done"] = (real, {"status": "step_ready", "mode": "step", "dry_run": False})
+    waiting = _plan()
+    for st in ("backup_done", "removing_from_hue", "waiting_pairing"):
+        transition(waiting["items"][waiting["order"][0]], st)
+    runs["run_real_waiting"] = (waiting, {"status": "waiting_user", "mode": "auto", "dry_run": False})
     out = {"default": _state(_plan()), "mixed": _state(mixed), "locked": _state(locked)}
     for name, (plan, run) in runs.items():
         out[name] = _state(plan, new_run() | run)
         out[name]["run"]["current"] = plan["order"][0] if run else None
+    # real run in progress: regenerate refused, reset offered
+    out["run_real_waiting"]["controls"]["generate"] = {"enabled": False, "reason": "plan_in_progress"}
+    # finished simulation: real plan untouched, simulated states apart, "end simulation" offered
+    sim_plan = _plan()
+    sim_plan["backup_id"] = "b1"
+    done = _state(sim_plan, new_run() | {"status": "done", "mode": "auto", "dry_run": True},
+                  simulation=True, end_simulation=YES)
+    done["controls"]["start"] = {"enabled": True, "reason": None, "note": "ends_simulation"}
+    done["simulation"] = {"items": {i: {"state": "restored" if not it["excluded"] else "skipped", "error": None}
+                                    for i, it in sim_plan["items"].items()}}
+    out["sim_done"] = done
     return out
 
 
@@ -100,7 +123,7 @@ def test_panel_in_headless_chrome(tmp_path, socket_enabled) -> None:
     assert match, out[-2000:]
     results = json.loads(match.group(1).replace("&quot;", '"'))
     failures = {k: v for k, v in results.items() if v != "ok"}
-    assert len(results) >= 24 and not failures, failures
+    assert len(results) >= 32 and not failures, failures
 
 
 class _Quiet(SimpleHTTPRequestHandler):
