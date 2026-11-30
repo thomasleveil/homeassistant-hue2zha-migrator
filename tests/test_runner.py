@@ -102,7 +102,7 @@ async def test_start_requires_backup_ack_and_explicit_confirmation() -> None:
     with pytest.raises(RunError, match="mode"):
         await runner.start("turbo")
     await runner.start("step", dry_run=False, confirm="MIGRATE")
-    assert runner.run["dry_run"] is False and runner.run["status"] == "paused"
+    assert runner.run["dry_run"] is False and runner.run["status"] == "step_ready"
 
 
 async def test_step_mode_one_transition_per_click() -> None:
@@ -117,7 +117,7 @@ async def test_step_mode_one_transition_per_click() -> None:
         seen.append(plan["items"][first]["state"])
     assert seen == ["backup_done", "removing_from_hue", "waiting_pairing", "joined_zha", "restored"]
     assert backend.calls == [("delete", "Lamp A"), ("permit", "Lamp A"), ("restore", "Lamp A")]
-    assert runner.run["status"] == "paused" and runner.run["current"] == plan["order"][1]
+    assert runner.run["status"] == "step_ready" and runner.run["current"] == plan["order"][1]
 
 
 async def test_auto_real_waits_for_user_action_and_join_timeout() -> None:
@@ -155,11 +155,13 @@ async def test_failure_stops_run_and_retry() -> None:
 
     backend.fail_on = None
     runner.retry(b)
-    assert plan["items"][b]["state"] == "pending"
-    runner.skip(plan["order"][2])
+    assert plan["items"][b]["state"] == "pending" and runner.run["status"] == "paused"
     await runner.resume()
     await runner.wait()
-    assert _states(plan) == ["restored", "restored", "skipped"] and runner.run["status"] == "done"
+    # the dimmer needs a physical reset: skip it once it is the current device
+    assert runner.run["status"] == "waiting_user"
+    runner.skip(plan["order"][2])
+    assert _states(plan) == ["restored", "restored", "skipped"]
 
 
 async def test_pause_and_resume() -> None:

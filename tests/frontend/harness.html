@@ -195,5 +195,63 @@ await test("client_errors_sent_to_server_log", async () => {
   assert(m && m.level === "error" && m.context.command === "backup/create" && m.context.code === "bridge_unreachable", JSON.stringify(p.sent));
 });
 
+// --- run buttons strictly follow the run state; every control explains itself ---
+const RUN_BTNS = ["start", "next", "pause", "resume"];
+const EXPECTED = { run_idle: ["start"], run_running: ["pause"], run_step_ready: ["next"],
+                   run_paused_restart: ["next", "resume"], run_waiting: ["resume"], run_failed: [] };
+
+await test("run_buttons_follow_state_table", async () => {
+  for (const [name, enabled] of Object.entries(EXPECTED)) {
+    const p = mount({ base: states[name] }); await sleep(30);
+    const got = RUN_BTNS.filter((b) => !p.q(`[data-act="${b}"]`).disabled);
+    assert(JSON.stringify(got) === JSON.stringify(enabled), `${name}: ${JSON.stringify(got)}`);
+    for (const b of RUN_BTNS) {
+      const el = p.q(`[data-act="${b}"]`);
+      assert(el.title && el.getAttribute("aria-label"), `${name}/${b}: no tooltip`);
+      if (el.disabled) assert(el.title.includes(" — "), `${name}/${b}: disabled without reason: ${el.title}`);
+    }
+    p.el.remove();
+  }
+});
+
+await test("resume_disabled_in_step_mode_and_explained", async () => {
+  const p = mount({ base: states.run_step_ready }); await sleep(30);
+  const resume = p.q('[data-act="resume"]');
+  assert(resume.disabled && /Next step/.test(resume.title), resume.title);
+  resume.click(); await sleep(30);
+  assert(!p.sent.some((m) => m.type === "hue2zha/run/resume"), "resume sent while disabled");
+  p.q('[data-act="next"]').click(); await sleep(30);
+  assert(p.sent.some((m) => m.type === "hue2zha/run/next"), "next not sent");
+  assert(/step by step/i.test(p.q(".run-help").textContent), p.q(".run-help").textContent);
+});
+
+await test("paused_after_restart_explained", async () => {
+  const p = mount({ base: states.run_paused_restart, lang: "fr" }); await sleep(30);
+  assert(/redémarrage/.test(p.q(".run-help").textContent), p.q(".run-help").textContent);
+  assert(!p.q('[data-act="resume"]').disabled, "resume should be enabled after a restart");
+});
+
+await test("failed_device_retry_and_skip", async () => {
+  const p = mount({ base: states.run_failed }); await sleep(30);
+  const id = states.run_failed.plan.order[0];
+  const retry = p.q(`[data-act="retry"][data-id="${id}"]`), skip = p.q(`[data-act="skip"][data-id="${id}"]`);
+  assert(retry && !retry.disabled && retry.title, "retry missing");
+  assert(skip && !skip.disabled && skip.title, "skip missing");
+  assert(p.q('[data-act="resume"]').disabled && /Retry|Skip/.test(p.q('[data-act="resume"]').title), p.q('[data-act="resume"]').title);
+  skip.click(); await sleep(30);
+  assert(p.sent.some((m) => m.type === "hue2zha/run/skip" && m.item_id === id), JSON.stringify(p.sent));
+});
+
+await test("every_control_has_a_tooltip", async () => {
+  for (const [name, lang] of [["default", "en"], ["run_failed", "fr"], ["run_idle", "fr"], ["mixed", "en"]]) {
+    const p = mount({ base: states[name], lang, responses: { "hue2zha/backup/create": () => Promise.reject({ code: "x" }) } }); await sleep(30);
+    p.q('[data-act="backup"]').click(); await sleep(40);  // also renders an error toast and its close button
+    const missing = p.qa("button, input, select").filter((e) => !e.title || !e.getAttribute("aria-label"))
+      .map((e) => `${e.tagName}[${e.dataset.act || e.type}]`);
+    assert(!missing.length, `${name}: ${missing.join(", ")}`);
+    p.el.remove();
+  }
+});
+
 document.getElementById("result").textContent = JSON.stringify(results);
 </script></body></html>

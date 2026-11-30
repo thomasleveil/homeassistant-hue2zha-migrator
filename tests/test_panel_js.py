@@ -26,7 +26,7 @@ from custom_components.hue2zha.plan import (
     set_flags,
     transition,
 )
-from custom_components.hue2zha.runner import new_run
+from custom_components.hue2zha.runner import controls, new_run
 
 from .hue_factory import HueHome
 
@@ -46,8 +46,9 @@ def _plan() -> dict:
     return build_plan([{"entry_id": "e", "title": "Hue", "norm": normalize(h.resources), "ha": {}}])
 
 
-def _state(plan: dict) -> dict:
-    return {"plan": plan, "run": new_run(), "backups": [], "execution_order": execution_order(plan),
+def _state(plan: dict, run: dict | None = None) -> dict:
+    run = run or new_run()
+    return {"plan": plan, "run": run, "controls": controls(plan, run), "backups": [], "execution_order": execution_order(plan),
             "requires_low_battery_ack": requires_low_battery_ack(plan), "rooms": room_summary(plan),
             "environment": {"hue": {"loaded": [{"entry_id": "e", "title": "Hue"}], "not_loaded": [], "api_v1": []},
                             "zha": {"loaded": True, "configured": True}, "problems": [],
@@ -59,7 +60,23 @@ def _states() -> dict:
     mixed, locked = _plan(), _plan()
     set_flags(mixed, next(i for i, it in mixed["items"].items() if it["name"] == "Lamp B"), excluded=True)
     transition(next(it for it in locked["items"].values() if it["name"] == "Lamp C"), "backup_done")
-    return {"default": _state(_plan()), "mixed": _state(mixed), "locked": _state(locked)}
+    failed = _plan()
+    transition(failed["items"][failed["order"][0]], "failed", error="RuntimeError: bridge said no")
+    with_backup = _plan()
+    with_backup["backup_id"] = "b1"
+    runs = {
+        "run_idle": (with_backup, {}),
+        "run_running": (_plan(), {"status": "running", "mode": "auto"}),
+        "run_step_ready": (_plan(), {"status": "step_ready", "mode": "step"}),
+        "run_paused_restart": (_plan(), {"status": "paused", "mode": "auto", "paused_reason": "restart"}),
+        "run_waiting": (_plan(), {"status": "waiting_user", "mode": "auto"}),
+        "run_failed": (failed, {"status": "failed", "mode": "auto"}),
+    }
+    out = {"default": _state(_plan()), "mixed": _state(mixed), "locked": _state(locked)}
+    for name, (plan, run) in runs.items():
+        out[name] = _state(plan, new_run() | run)
+        out[name]["run"]["current"] = plan["order"][0] if run else None
+    return out
 
 
 @pytest.mark.skipif(CHROME is None, reason="no Chrome/Chromium available")
@@ -83,7 +100,7 @@ def test_panel_in_headless_chrome(tmp_path, socket_enabled) -> None:
     assert match, out[-2000:]
     results = json.loads(match.group(1).replace("&quot;", '"'))
     failures = {k: v for k, v in results.items() if v != "ok"}
-    assert len(results) >= 19 and not failures, failures
+    assert len(results) >= 24 and not failures, failures
 
 
 class _Quiet(SimpleHTTPRequestHandler):
