@@ -30,6 +30,20 @@ comme connexion `("zigbee", "00:17:88:…")` sur l'appareil.
 
 ## Tests
 
+Sans matériel ni réseau. Prérequis : [uv](https://docs.astral.sh/uv/) (installe Python 3.14 dans `.venv`).
+
 ```
-uv run --group dev pytest
+uv python install 3.14
+uv sync --group dev
+make test        # ou : uv run pytest -q
+make lint
 ```
+
+- `tests/test_normalize.py` : normalisation pure.
+- `tests/test_dump.py` : vrai Home Assistant 2026.11.3 de test (`pytest-homeassistant`), vraie
+  intégration Hue avec un `aiohue.v2.HueBridgeV2` dont seule la couche HTTP est remplacée par
+  `tests/fixtures/hue_v2_resources.json` (GET uniquement, toute écriture fait échouer le test),
+  vraie intégration ZHA avec radio zigpy mockée (fixtures vendorisées de HA Core,
+  `tests/zha_fixtures.py`).
+- Fixture Hue : maison fictive, MAC factices `00:17:88:01:aa:00:00:xx`, régénérable par
+  `make fixture`.
