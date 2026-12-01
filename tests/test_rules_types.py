@@ -185,7 +185,8 @@ def test_motion_sensor_darkness_slots_smart_scene_delays_and_manual_lights() -> 
     motion = _branch(cfg, "motion")
     assert "'state': 'off'" in str(motion) and f"'input_boolean.turn_on', 'target': {{'entity_id': '{owner}'}}" in str(motion)
     delays = {t["id"]: t["for"] for t in cfg["triggers"] if t.get("to") == "off" and "for" in t}
-    assert delays == {"no_motion_4": {"minutes": 4}, "no_motion_2": {"minutes": 2}}
+    assert delays == {"no_motion_4": {"minutes": 4}, "no_motion_2": {"minutes": 2},
+                      "pre_off_4": {"seconds": 210}, "pre_off_2": {"seconds": 90}}  # pre-extinction 30 s before (t480u)
     off4 = str(_branch(cfg, "no_motion_4"))
     assert owner in off4 and "light.turn_off" in off4 and "slot | int in [0]" in off4
     # the smart scene follows its own time slots, sunset included
@@ -222,6 +223,11 @@ def test_grouped_motion_sensors_always_dark() -> None:
     assert on["entity_id"] == ["binary_sensor.c1_motion", "binary_sensor.c2_motion"]
     assert "{'condition': 'state', 'entity_id': ['binary_sensor.c1_motion', 'binary_sensor.c2_motion'], 'state': 'off'}" in str(
         _branch(cfg, "no_motion_3"))
+    # t480u: pre-extinction 30 s before the 3 min, on every sensor; a motion on either one during it recalls the scene
+    pre = next(t for t in cfg["triggers"] if t["id"] == "pre_off_3")
+    assert pre["entity_id"] == on["entity_id"] and pre["for"] == {"seconds": 150}
+    assert "// 2, 3] | max" in str(_branch(cfg, "pre_off_3"))
+    assert "['binary_sensor.c1_motion', 'binary_sensor.c2_motion'] if e != trigger.entity_id" in str(_branch(cfg, "motion"))
 
 
 def test_disabled_hue_automations_are_generated_disabled_or_listed() -> None:

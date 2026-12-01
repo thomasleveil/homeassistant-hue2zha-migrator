@@ -38,6 +38,7 @@ EVENTS = {
     "double_press": ("remote_button_double_press", None),  # ZHA only (validated on a RWL021)
 }
 DIM_STEP = 15
+PRE_OFF, PRE_OFF_FLOOR = 30, 3  # motion: half brightness 30 s before the off (as Hue), never below 3
 INDEX_MAX = 19  # shared scene index: remotes of the same lights may have different slot counts
 BUTTON_LABEL = {"turn_on": "on", "turn_off": "off", "dim_up": "plus", "dim_down": "moins", "right": "droite"}
 MOTION_SCRIPT = "bba79770-19f1-11ec-9621-0242ac130002"
@@ -545,7 +546,9 @@ class _Gen:
     def motion(self, b: dict) -> dict | None:
         """Hue motion rule: on motion, when dark and all its lights are off, the scene of the current slot;
         after the slot's delay without motion on every sensor, off. Lights the sensor did not switch on
-        (switched on by hand, already on) are left alone, as Hue does: helper "allumé par le capteur"."""
+        (switched on by hand, already on) are left alone, as Hue does: helper "allumé par le capteur".
+        Pre-extinction (as Hue, t480u): PRE_OFF s before the off, the lights the sensor switched on go to
+        half brightness (floor 3); a motion during it recalls the slot's scene."""
         self.scenes = {}
         self.helpers = {}
         cfg = b.get("configuration") or {}
@@ -596,10 +599,10 @@ class _Gen:
                      for i, ts in enumerate(timeslots) if (steps := self.event_steps(ts.get("on_motion") or {}, lights, allowed, notes))]
         trig_ent = motion_ents[0] if len(motion_ents) == 1 else motion_ents
         triggers = [{"trigger": "state", "entity_id": trig_ent, "to": "on", "id": "motion"}]
-        branches = [{"conditions": [{"condition": "trigger", "id": "motion"}],
-                     "sequence": [slot_var, {"if": [all_off, *dark_cond],
-                                             "then": [{"choose": on_choose},
-                                                      {"action": "input_boolean.turn_on", "target": {"entity_id": owner}}]}]}]
+        motion_if: dict = {"if": [all_off, *dark_cond],
+                           "then": [{"choose": on_choose}, {"action": "input_boolean.turn_on", "target": {"entity_id": owner}}]}
+        branches = [{"conditions": [{"condition": "trigger", "id": "motion"}], "sequence": [slot_var, motion_if]}]
+        pre_off: list[int | None] = [None] * len(timeslots)  # per slot: seconds without motion before the pre-extinction
         by_delay: dict[int, list[int]] = {}
         for i, ts in enumerate(timeslots):
             after = ((ts.get("on_no_motion") or {}).get("after") or {}).get("minutes")
@@ -623,6 +626,35 @@ class _Gen:
                 {"condition": "template", "value_template": f"{{{{ slot | int in {idxs} }}}}"},
                 *off,
                 {"action": "input_boolean.turn_off", "target": {"entity_id": owner}}]})
+            if after * 60 > PRE_OFF and ents and all(st.get("action") == "light.turn_off" for _, ss in steps for st in ss):
+                wait = after * 60 - PRE_OFF
+                for i in idxs:
+                    pre_off[i] = wait
+                pid = f"pre_off_{after}"
+                triggers.append({"trigger": "state", "entity_id": trig_ent, "to": "off", "for": {"seconds": wait}, "id": pid})
+                branches.append({"conditions": [{"condition": "trigger", "id": pid}], "sequence": [
+                    slot_var,
+                    {"condition": "state", "entity_id": motion_ents, "state": "off"},
+                    {"condition": "state", "entity_id": owner, "state": "on"},
+                    {"condition": "template", "value_template": f"{{{{ slot | int in {idxs} }}}}"},
+                    {"repeat": {"for_each": ents, "sequence": [{
+                        "if": [{"condition": "template", "value_template": "{{ is_state(repeat.item, 'on') }}"}],
+                        "then": [{"action": "light.turn_on", "target": {"entity_id": "{{ repeat.item }}"},
+                                  "data": {"brightness": "{{ [(state_attr(repeat.item, 'brightness') | int(0)) // 2, "
+                                                         f"{PRE_OFF_FLOOR}] | max }}}}", "transition": 1}}]}]}}]})
+        if any(w is not None for w in pre_off) and on_choose:
+            # a motion during the pre-extinction (every sensor off for at least its wait): the slot's scene again;
+            # otherwise a light the sensor switched on keeps what it is (brightness changed by hand)
+            waits = [w if w is not None else 10**9 for w in pre_off]
+            during = ("{% set t = " + repr(waits) + "[slot | int] - 1 %}"
+                      "{% set f = trigger.from_state %}"
+                      "{% set ns = namespace(ok=f is not none and f.state == 'off' and (now() - f.last_changed).total_seconds() >= t) %}"
+                      "{% for e in " + repr(motion_ents) + " if e != trigger.entity_id %}"
+                      "{% if is_state(e, 'on') or (now() - states[e].last_changed).total_seconds() < t %}{% set ns.ok = false %}{% endif %}"
+                      "{% endfor %}{{ ns.ok }}")
+            motion_if["else"] = [{"if": [{"condition": "state", "entity_id": owner, "state": "on"}, self.any_on(targets),
+                                         {"condition": "template", "value_template": during}],
+                                  "then": [{"choose": on_choose}]}]
         # Hue smart scene recalled by the sensor: it moves to its next slot with a slow transition
         # (transition_duration) while it stays active, i.e. while the lights the sensor switched on stay on
         for ref, idxs in self.smart_refs(timeslots).items():

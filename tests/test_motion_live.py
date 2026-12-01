@@ -128,7 +128,7 @@ async def test_a_motion_during_the_pre_extinction_recalls_the_slot_scene(hass: H
 
 async def test_a_motion_while_lit_by_the_sensor_does_not_recall_the_scene(hass: HomeAssistant, freezer) -> None:
     """Outside the pre-extinction, the brightness changed by hand is kept (no scene recalled at each motion)."""
-    _, owner = await _home(hass, freezer, "2026-12-01T10:00:00")
+    await _home(hass, freezer, "2026-12-01T10:00:00")
     await _motion(hass, freezer)
     hass.states.async_set(LAMP, "on", {"brightness": 40})
     await _tick(hass, freezer, 60)
@@ -137,7 +137,7 @@ async def test_a_motion_while_lit_by_the_sensor_does_not_recall_the_scene(hass: 
 
 
 async def test_the_floor_is_3_at_night(hass: HomeAssistant, freezer) -> None:
-    _, owner = await _home(hass, freezer, "2026-12-01T23:30:00")
+    await _home(hass, freezer, "2026-12-01T23:30:00")
     await _motion(hass, freezer)
     hass.states.async_set(LAMP, "on", {"brightness": 4})
     await _tick(hass, freezer, 2 * 60 - 25)

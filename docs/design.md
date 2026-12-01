@@ -125,6 +125,11 @@ sont calculés par `runner.progress()` et envoyés au panneau dans l'état.
   `EVENT_ENTITY_REGISTRY_UPDATED`) : appareil ZHA portant la MAC + au moins une entité, puis 3 s
   (`SETTLE`) pour laisser ZHA créer les autres. Délai 300 s → statut `timeout` (journalisé en
   *warning*, pas en erreur) ; « Relancer l'appairage » rouvre l'appairage sans re-supprimer ; ce bouton (et « Réessayer » pour une étape en échec) est aussi sur la ligne de l'étape, avec le geste du modèle.
+- `restore` (t480u) : l'état de la lampe (allumée/éteinte, luminosité, couleur : `color_temp_kelvin` ou
+  `xy_color`) est lu sur l'entité Hue juste avant la suppression (`light_state`, gardé dans
+  `item.pre_state`, jamais relu à la reprise) puis remis sur la lampe ZHA après l'appairage
+  (`restore_light`) : une lampe éteinte avant la migration ne reste pas allumée après. Échec ou état
+  inconnu → noté dans `item.light_restore`, l'appareil ne passe jamais en échec pour ça.
 - `rules` : propositions générées depuis les behaviors Hue. Hors « pas à pas » (t478u), aucune revue :
   choix par défaut sûrs (`safe_modes`) — `missing` → créée ; `identical`, ou faite à la main sur la
   télécommande sans différence → adoptée ; `conflict` avec différence, `different` (modifiée dans HA),
@@ -207,6 +212,7 @@ de la proposition), **impossible** (signalé, rien n'est écrit).
 | Bouton resté sur Hue (Tap Green Power…) | déclencheur `hue_event` (appareil HA trouvé par identifiant Hue dans le registre) ; seules les lampes migrées sont pilotées, le bridge garde les autres | couvert |
 | Règle de capteur : créneaux, extinction après N min | mouvement sur n'importe quel capteur (service_group : tous ses capteurs) → scène du créneau ; extinction quand chaque capteur est sans mouvement depuis le délai du créneau courant ; mode `queued` | couvert |
 | Capteur et lampes allumées à la main | input_boolean « allumé par le capteur » : le capteur n'allume que si tout est éteint (et sombre), n'éteint que ce qu'il a allumé ; remis à zéro quand tout est éteint à la main (`motion_manual_lights`) | approché (comportement Hue documenté, non vérifié ici) |
+| Pré-extinction (avertissement avant extinction) | 30 s avant l'extinction (délai > 30 s, extinction par `light.turn_off`), si les lampes ont été allumées par le capteur : luminosité divisée par 2, plancher 3 (déclencheur `pre_off_N`). Un mouvement pendant ces 30 s rappelle la scène du créneau en cours ; hors pré-extinction, un mouvement sur une lampe déjà allumée par le capteur ne change rien. Constaté sous Hue : une mise à jour de la lampe 30 s avant chaque extinction (t479u) ; que ce soit une baisse de moitié est une hypothèse | approché |
 | Réveil (wake-up), désactivé sur Hue | automatisation générée `disabled` : heure + jours, minimum puis fondu jusqu'à `end_brightness` en `fade_in_duration`, extinction après `turn_lights_off_after` ; listée, jamais créée ; style « sunrise » sans couleurs (`wake_up_sunrise_approx`) | listé |
 | Règles désactivées sur Hue (tous types) | générées avec `disabled`, hors revue d'exécution, jamais créées (`hue_rule_disabled`) | listé |
 | Quitter le domicile (recette, présence) | non recréé : listé dans les restes du bridge (`leaving_home_unsupported`) | non couvert |

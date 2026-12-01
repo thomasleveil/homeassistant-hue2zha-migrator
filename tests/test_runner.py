@@ -138,8 +138,8 @@ async def test_migrate_chains_every_automatic_step_without_any_click() -> None:
     await runner.migrate(confirm_remove=True)
     await runner.wait()
     assert _first(plan)["state"] == "restored"
-    assert backend.calls == [("delete", "Lamp A"), ("permit", "Lamp A"), ("wait", "Lamp A"), ("restore", "Lamp A"),
-                             ("settings", "Lamp A"), ("verify", "Lamp A")]
+    assert backend.calls == [("light_state", "Lamp A"), ("delete", "Lamp A"), ("permit", "Lamp A"), ("wait", "Lamp A"),
+                             ("restore", "Lamp A"), ("restore_light", "Lamp A"), ("settings", "Lamp A"), ("verify", "Lamp A")]
     # back to the outer loop: the next device waits for the user's decision
     assert runner.run["status"] == "ready" and runner.run["current"] == plan["order"][1]
 

@@ -391,6 +391,43 @@ class HABackend:
         return {"devices": devices, "rules": rules, "extra": extra_in_ha(proposals, snapshot), "summary": summary,
                 "migrated": sorted(migrated)}
 
+    async def light_state(self, item: dict) -> dict | None:
+        """The state of the Hue light entity just before the DELETE (t480u: a reset Hue bulb comes back on
+        when it joins ZHA): on/off, brightness, colour (temperature or xy, after the colour mode)."""
+        eid = next((e for e in (item.get("ha") or {}).get("entity_ids") or [] if e.startswith("light.")), None)
+        st = self.hass.states.get(eid) if eid else None
+        if st is None or st.state not in ("on", "off"):
+            return None
+        if st.state == "off":
+            return {"on": False}
+        a, out = st.attributes, {"on": True}
+        if a.get("brightness") is not None:
+            out["brightness"] = a["brightness"]
+        if a.get("color_mode") == "color_temp" and a.get("color_temp_kelvin"):
+            out["color_temp_kelvin"] = a["color_temp_kelvin"]
+        elif a.get("color_mode") in ("xy", "hs", "rgb", "rgbw", "rgbww") and a.get("xy_color"):
+            out["xy_color"] = list(a["xy_color"])
+        return out
+
+    async def restore_light(self, item: dict) -> dict:
+        """Put back on the ZHA light the state read before the DELETE (best effort: never fails the device)."""
+        pre = item.get("pre_state")
+        if not pre:
+            return {"skipped": "state_unknown"}
+        device = self._zha_device(item["mac"])
+        eid = next((e.entity_id for e in er.async_entries_for_device(er.async_get(self.hass), device.id, True)
+                    if e.domain == "light"), None) if device else None
+        if eid is None:
+            return {"skipped": "no_zha_light"}
+        service = "turn_on" if pre.get("on") else "turn_off"
+        data = {"entity_id": eid} | ({k: v for k, v in pre.items() if k != "on"} if pre.get("on") else {})
+        try:
+            with self._ha_call("ha_api", f"light.{service}", input=data):
+                await self.hass.services.async_call("light", service, data, blocking=True)
+        except Exception as err:  # noqa: BLE001 - the device is migrated; only its previous state is not back
+            return {"entity_id": eid, "error": f"{type(err).__name__}: {err}"}
+        return {"entity_id": eid, "applied": pre}
+
     async def restore(self, item: dict) -> dict:
         """Name, area, then entity_ids (one entity per domain on both sides, target id free)."""
         ha = item.get("ha") or {}

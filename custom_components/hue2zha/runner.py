@@ -63,6 +63,8 @@ class Backend(Protocol):
     async def permit_join(self, item: dict) -> Any: ...
     async def wait_joined(self, item: dict, timeout: float) -> bool: ...
     async def restore(self, item: dict) -> Any: ...
+    async def light_state(self, item: dict) -> dict | None: ...
+    async def restore_light(self, item: dict) -> Any: ...
     async def apply_settings(self, item: dict) -> Any: ...
     async def rules_for(self, item: dict, plan: dict) -> list[dict]: ...
     async def create_rules(self, proposals: list[dict], modes: dict[str, str] | None = None) -> Any: ...
@@ -99,6 +101,12 @@ class DryRunBackend:
     async def restore(self, item: dict) -> dict:
         step = next((s for s in item["steps"] if s["code"] == "restore"), None)
         return {"would_restore": step["params"] if step else None}
+
+    async def light_state(self, item: dict) -> dict | None:
+        return None  # nothing read in a simulation
+
+    async def restore_light(self, item: dict) -> dict:
+        return {"would_restore": item.get("pre_state"), "would_restore_note": "on/off, brightness, colour read before the DELETE"}
 
     async def apply_settings(self, item: dict) -> dict:
         from .settings import motion_sensitivity_option, powerup_writes
@@ -538,6 +546,8 @@ class Runner:
                 self._set(item, "backup_done")
             elif state == "backup_done":
                 self._phase("remove_from_hue", item)
+                if "pre_state" not in item:  # a reset bulb comes back on: its state, put back after the join
+                    item["pre_state"] = await backend.light_state(item)
                 if await backend.hue_device_present(item):
                     self._did(backend, item, await backend.remove_from_hue(item))
                     self._set(item, "removing_from_hue")
@@ -562,6 +572,9 @@ class Runner:
                 self._phase("restore", item)
                 result = await backend.restore(item)
                 item["restore_result"] = result
+                self._did(backend, item, result)
+                result = await backend.restore_light(item)  # t480u: on/off, brightness, colour from before the DELETE
+                item["light_restore"] = result
                 self._did(backend, item, result)
                 self._phase("settings", item)
                 result = await backend.apply_settings(item)

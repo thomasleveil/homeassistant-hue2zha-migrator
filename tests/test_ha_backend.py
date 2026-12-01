@@ -326,7 +326,7 @@ async def test_light_state_is_read_on_the_hue_entity(hass: HomeAssistant) -> Non
     hass.states.async_set("light.toilettes", "off", {"brightness": None})
     hass.states.async_set("light.lost", "unavailable", {})
     b = _backend(hass)
-    item = lambda eid: {"mac": MAC, "ha": {"entity_ids": ["sensor.x_zigbee_connectivity", eid]}}  # noqa: E731
+    item = lambda eid: {"mac": MAC, "ha": {"entity_ids": ["sensor.x_zigbee_connectivity", eid]}}
     assert await b.light_state(item("light.couloir_nuit")) == {"on": True, "brightness": 140, "color_temp_kelvin": 2700}
     assert await b.light_state(item("light.toilettes")) == {"on": False}
     assert await b.light_state(item("light.lost")) is None
