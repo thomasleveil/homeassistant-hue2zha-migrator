@@ -1,4 +1,7 @@
-"""Execution engine: auto / step modes, pause/resume, confirmations, idempotence (pure, mocked backend)."""
+"""Two loops: the outer one over the devices (the user decides: migrate or skip), the inner one over the
+steps of a device, chained automatically. The user is only needed to confirm the deletion from the Hue
+bridge (the "Migrate" click) and for the physical gesture (detected, never clicked); plus one review of
+the generated automations (button / motion rules) per device that owns them. Pure, mocked backend."""
 
 from __future__ import annotations
 
@@ -8,7 +11,7 @@ import pytest
 
 from custom_components.hue2zha.normalize import normalize
 from custom_components.hue2zha.plan import build_plan, set_flags
-from custom_components.hue2zha.runner import DryRunBackend, RunError, Runner, new_run
+from custom_components.hue2zha.runner import DryRunBackend, RunError, Runner, new_run, progress
 
 from .hue_factory import HueHome
 
@@ -18,12 +21,13 @@ class MockBackend:
 
     dry_run = False
 
-    def __init__(self, joined_after: int = 0, present: bool = True, fail_on: str | None = None) -> None:
+    def __init__(self, present: bool = True, fail_on: str | None = None, joins: bool = True) -> None:
         self.calls: list[tuple[str, str]] = []
-        self.joined_after = joined_after
         self.present = present
-        self.fail_on = fail_on
-        self.polls = 0
+        self.fail_on = fail_on  # device name whose deletion fails
+        self.joins = joins
+        self.joined = asyncio.Event()  # set by the test to simulate the join event (when joins is None)
+        self.rules: dict[str, list[dict]] = {}
 
     async def backup_contains(self, item):
         return True
@@ -39,13 +43,37 @@ class MockBackend:
     async def permit_join(self, item):
         self.calls.append(("permit", item["name"]))
 
-    async def zha_joined(self, item):
-        self.polls += 1
-        return self.polls > self.joined_after
+    async def wait_joined(self, item, timeout):
+        self.calls.append(("wait", item["name"]))
+        if self.joins is True:
+            return True
+        if self.joins is False:
+            await asyncio.sleep(timeout)
+            return False
+        try:
+            await asyncio.wait_for(self.joined.wait(), timeout)
+            return True
+        except TimeoutError:
+            return False
 
     async def restore(self, item):
         self.calls.append(("restore", item["name"]))
         return {"renamed": []}
+
+    async def apply_settings(self, item):
+        self.calls.append(("settings", item["name"]))
+        return {"powerup": "ok"}
+
+    async def rules_for(self, item, plan):
+        return self.rules.get(item["name"], [])
+
+    async def create_rules(self, proposals):
+        self.calls.append(("create_rules", ",".join(p["id"] for p in proposals)))
+        return {"created": [p["id"] for p in proposals]}
+
+    async def verify(self, item):
+        self.calls.append(("verify", item["name"]))
+        return {"in_zha": True}
 
 
 def _plan(low_battery: bool = False) -> dict:
@@ -60,10 +88,8 @@ def _plan(low_battery: bool = False) -> dict:
 
 def _runner(plan, backend, **kw) -> tuple[Runner, list[dict]]:
     events: list[dict] = []
-    saves: list[int] = []
-    runner = Runner(plan, new_run(), lambda dry_run: backend if not dry_run else DryRunBackend(),
-                    save=lambda: saves.append(1), notify=events.append, join_timeout=0.05, poll=0.01, **kw)
-    runner.saves = saves
+    runner = Runner(plan, new_run(), lambda dry_run: backend if not dry_run else DryRunBackend(join_delay=0),
+                    save=lambda: None, notify=events.append, join_timeout=kw.pop("join_timeout", 0.2), **kw)
     return runner, events
 
 
@@ -71,123 +97,212 @@ def _states(plan) -> list[str]:
     return [plan["items"][i]["state"] for i in plan["order"]]
 
 
-async def test_auto_dry_run_simulates_everything_without_mutation() -> None:
+def _first(plan) -> dict:
+    return plan["items"][plan["order"][0]]
+
+
+async def test_start_shows_the_first_device_and_does_nothing_else() -> None:
     plan = _plan()
     backend = MockBackend()
-    runner, events = _runner(plan, backend)
-    await runner.start("auto")
+    runner, _ = _runner(plan, backend)
+    await runner.start(dry_run=False, confirm="MIGRATE")
+    assert runner.run["status"] == "ready" and runner.run["current"] == plan["order"][0]
+    assert backend.calls == [] and _states(plan) == ["pending"] * 3
+
+
+async def test_migrate_chains_every_automatic_step_without_any_click() -> None:
+    plan = _plan()
+    backend = MockBackend()
+    runner, _ = _runner(plan, backend)
+    await runner.start(dry_run=False, confirm="MIGRATE")
+    await runner.migrate(confirm_remove=True)
     await runner.wait()
-
-    assert runner.run["status"] == "done" and runner.run["dry_run"] is True
-    assert _states(plan) == ["restored"] * 3
-    assert backend.calls == []
-    would = [e["detail"] for e in runner.run["log"] if e["event"] == "would"]
-    assert sum(d.startswith("delete clip/v2/resource/device/") for d in would) == 3
-    assert sum(d.startswith("permit_join") for d in would) == 3
-    assert events[-1]["run"]["status"] == "done" and len(runner.saves) >= 15
+    assert _first(plan)["state"] == "restored"
+    assert backend.calls == [("delete", "Lamp A"), ("permit", "Lamp A"), ("wait", "Lamp A"), ("restore", "Lamp A"),
+                             ("settings", "Lamp A"), ("verify", "Lamp A")]
+    # back to the outer loop: the next device waits for the user's decision
+    assert runner.run["status"] == "ready" and runner.run["current"] == plan["order"][1]
 
 
-async def test_start_requires_backup_ack_and_explicit_confirmation() -> None:
-    plan = _plan(low_battery=True)
-    plan["backup_id"] = None
+async def test_real_deletion_needs_the_confirmation_of_the_migrate_click() -> None:
+    plan = _plan()
+    backend = MockBackend()
+    runner, _ = _runner(plan, backend)
+    await runner.start(dry_run=False, confirm="MIGRATE")
+    with pytest.raises(RunError) as err:
+        await runner.migrate()
+    assert err.value.code == "confirm_remove_required" and backend.calls == []
+
+
+async def test_simulation_runs_the_same_chain_and_simulates_the_join() -> None:
+    plan = _plan()
     runner, _ = _runner(plan, MockBackend())
-    with pytest.raises(RunError, match="backup"):
-        await runner.start("auto")
-    plan["backup_id"] = "b1"
-    with pytest.raises(RunError, match="low_battery"):
-        await runner.start("auto")
-    plan["acks"]["low_battery"] = True
-    with pytest.raises(RunError, match="confirm"):
-        await runner.start("auto", dry_run=False)
-    with pytest.raises(RunError, match="mode"):
-        await runner.start("turbo")
-    await runner.start("step", dry_run=False, confirm="MIGRATE")
-    assert runner.run["dry_run"] is False and runner.run["status"] == "step_ready"
-
-
-async def test_step_mode_one_transition_per_click() -> None:
-    plan = _plan()
-    backend = MockBackend()
-    runner, _ = _runner(plan, backend)
-    await runner.start("step", dry_run=False, confirm="MIGRATE")
-    first = plan["order"][0]
-    seen = []
-    for _ in range(5):
-        await runner.next()
-        seen.append(plan["items"][first]["state"])
-    assert seen == ["backup_done", "removing_from_hue", "waiting_pairing", "joined_zha", "restored"]
-    assert backend.calls == [("delete", "Lamp A"), ("permit", "Lamp A"), ("restore", "Lamp A")]
-    assert runner.run["status"] == "step_ready" and runner.run["current"] == plan["order"][1]
-
-
-async def test_auto_real_waits_for_user_action_and_join_timeout() -> None:
-    plan = _plan()
-    backend = MockBackend()
-    runner, _ = _runner(plan, backend)
-    await runner.start("auto", dry_run=False, confirm="MIGRATE")
-    await runner.wait()
-    # Lamps (deleted from the bridge = reset) went through; the dimmer needs a physical reset.
-    assert _states(plan) == ["restored", "restored", "waiting_pairing"]
-    assert runner.run["status"] == "waiting_user"
-    assert runner.run["log"][-1]["event"] == "user_action_required"
-
-    backend.joined_after = 10**6  # never joins
-    await runner.resume()
-    await runner.wait()
-    assert runner.run["status"] == "waiting_user" and runner.run["log"][-1]["event"] == "join_timeout"
-
-    backend.joined_after = 0
-    backend.polls = 0
-    await runner.resume()
-    await runner.wait()
+    await runner.start()  # simulation by default; no confirmation needed
+    for _ in range(3):
+        await runner.migrate()
+        await runner.wait()
     assert runner.run["status"] == "done" and _states(plan) == ["restored"] * 3
+    would = [e["detail"] for e in runner.run["log"] if e["event"] == "would"]
+    assert any(d.startswith("delete clip/v2/resource/device/") for d in would)
+    assert any("wait" in d and "ZHA" in d for d in would)
 
 
-async def test_failure_stops_run_and_retry() -> None:
+async def test_pairing_wait_has_a_spinner_a_deadline_and_continues_on_its_own() -> None:
     plan = _plan()
-    backend = MockBackend(fail_on="Lamp B")
+    backend = MockBackend(joins=None)
+    runner, _ = _runner(plan, backend, join_timeout=5)
+    await runner.start(dry_run=False, confirm="MIGRATE")
+    await runner.migrate(confirm_remove=True)
+    for _ in range(50):
+        await asyncio.sleep(0)
+    assert runner.run["status"] == "running" and runner.run["phase"] == "wait_join"
+    assert runner.run["wait"]["timeout"] == 5 and runner.run["wait"]["deadline"]
+    steps = {s["code"]: s["status"] for s in progress(plan, runner.run)["steps"]}
+    assert steps["remove_from_hue"] == "done" and steps["wait_join"] == "active" and steps["restore"] == "todo"
+    backend.joined.set()  # the device joined ZHA: detected, nothing to click
+    await runner.wait()
+    assert _first(plan)["state"] == "restored" and runner.run["wait"] is None
+
+
+async def test_join_timeout_then_wait_again_or_skip() -> None:
+    plan = _plan()
+    backend = MockBackend(joins=False)
+    runner, _ = _runner(plan, backend, join_timeout=0.05)
+    await runner.start(dry_run=False, confirm="MIGRATE")
+    await runner.migrate(confirm_remove=True)
+    await runner.wait()
+    assert runner.run["status"] == "timeout" and _first(plan)["state"] == "waiting_pairing"
+    assert runner.run["log"][-1]["event"] == "join_timeout"
+    steps = {s["code"]: s["status"] for s in progress(plan, runner.run)["steps"]}
+    assert steps["wait_join"] == "timeout"
+
+    backend.joins = True
+    await runner.migrate()  # "wait again": pairing is opened again (no second deletion, no confirmation)
+    await runner.wait()
+    assert _first(plan)["state"] == "restored"
+    assert backend.calls.count(("delete", "Lamp A")) == 1 and backend.calls.count(("permit", "Lamp A")) == 2
+
+    backend.joins = False
+    await runner.migrate(confirm_remove=True)
+    await runner.wait()
+    runner.skip(plan["order"][1])  # deleted from the bridge but never joined: left to check by hand
+    assert plan["items"][plan["order"][1]]["state"] == "skipped" and runner.run["status"] == "ready"
+
+
+async def test_stop_waiting() -> None:
+    plan = _plan()
+    backend = MockBackend(joins=None)
+    runner, _ = _runner(plan, backend, join_timeout=30)
+    await runner.start(dry_run=False, confirm="MIGRATE")
+    await runner.migrate(confirm_remove=True)
+    for _ in range(50):
+        await asyncio.sleep(0)
+    runner.stop()
+    await runner.wait()
+    assert runner.run["status"] == "timeout" and runner.run["wait"]["stopped"] is True
+
+
+async def test_failure_marks_the_failed_step_then_retry_goes_back_to_the_decision() -> None:
+    plan = _plan()
+    backend = MockBackend(fail_on="Lamp A")
     runner, _ = _runner(plan, backend)
-    await runner.start("auto", dry_run=False, confirm="MIGRATE")
+    await runner.start(dry_run=False, confirm="MIGRATE")
+    await runner.migrate(confirm_remove=True)
     await runner.wait()
-    b = plan["order"][1]
-    assert runner.run["status"] == "failed"
-    assert plan["items"][b]["state"] == "failed" and "bridge said no" in plan["items"][b]["error"]
-
+    item = _first(plan)
+    assert runner.run["status"] == "failed" and item["state"] == "failed" and "bridge said no" in item["error"]
+    assert item["failed_step"] == "remove_from_hue"
+    steps = {s["code"]: s["status"] for s in progress(plan, runner.run)["steps"]}
+    assert steps["check_backup"] == "done" and steps["remove_from_hue"] == "failed"
     backend.fail_on = None
-    runner.retry(b)
-    assert plan["items"][b]["state"] == "pending" and runner.run["status"] == "paused"
-    await runner.resume()
-    await runner.wait()
-    # the dimmer needs a physical reset: skip it once it is the current device
-    assert runner.run["status"] == "waiting_user"
-    runner.skip(plan["order"][2])
-    assert _states(plan) == ["restored", "restored", "skipped"]
+    runner.retry(item["id"])
+    assert item["state"] == "pending" and runner.run["status"] == "ready" and "failed_step" not in item
 
 
-async def test_pause_and_resume() -> None:
+async def test_generated_automations_are_reviewed_once_then_created() -> None:
     plan = _plan()
-    runner, _ = _runner(plan, MockBackend())
-    await runner.start("auto")
-    runner.pause()
+    backend = MockBackend()
+    proposal = {"id": "hue2zha_b1", "alias": "Hue → ZHA: Dimmer", "config": {}, "notes": []}
+    backend.rules = {"Dimmer": [proposal]}
+    runner, _ = _runner(plan, backend)
+    await runner.start(dry_run=False, confirm="MIGRATE")
+    for _ in range(2):  # the lamps: no review
+        await runner.migrate(confirm_remove=True)
+        await runner.wait()
+    await runner.migrate(confirm_remove=True)
     await runner.wait()
-    assert runner.run["status"] == "paused"
-    assert _states(plan).count("restored") < 3
-    await runner.resume()
+    dimmer = plan["items"][plan["order"][2]]
+    assert runner.run["status"] == "review" and dimmer["state"] == "configured"
+    assert runner.run["review"] == [proposal]
+    steps = {s["code"]: s for s in progress(plan, runner.run)["steps"]}
+    assert steps["rules"]["status"] == "active" and steps["rules"]["human"] == "review"
+    await runner.apply_rules()
     await runner.wait()
+    assert ("create_rules", "hue2zha_b1") in backend.calls
+    assert dimmer["state"] == "restored" and dimmer["rules"]["status"] == "created"
     assert runner.run["status"] == "done"
 
 
-async def test_idempotent_already_removed_and_restart_never_resumes_alone() -> None:
+async def test_automations_can_be_left_for_later() -> None:
+    plan = _plan()
+    set_flags(plan, plan["order"][0], excluded=True)
+    set_flags(plan, plan["order"][1], excluded=True)
+    backend = MockBackend()
+    backend.rules = {"Dimmer": [{"id": "hue2zha_b1", "alias": "x", "config": {}, "notes": []}]}
+    runner, _ = _runner(plan, backend)
+    await runner.start(dry_run=False, confirm="MIGRATE")
+    await runner.migrate(confirm_remove=True)
+    await runner.wait()
+    await runner.skip_rules()
+    await runner.wait()
+    dimmer = plan["items"][plan["order"][2]]
+    assert dimmer["state"] == "restored" and dimmer["rules"]["status"] == "later"
+    assert not any(c[0] == "create_rules" for c in backend.calls)
+
+
+async def test_human_points_for_a_light_are_only_the_migrate_click() -> None:
+    """A light (deletion resets it): one click, everything else automatic. A battery device: the same
+    click, then the gesture shown while the join is detected (still no click)."""
+    plan = _plan()
+    backend = MockBackend()
+    runner, events = _runner(plan, backend)
+    await runner.start(dry_run=False, confirm="MIGRATE")
+    for _ in range(3):
+        await runner.migrate(confirm_remove=True)
+        await runner.wait()
+    assert runner.run["status"] == "done"
+    waiting_for_user = {e["run"]["status"] for e in events} & {"ready", "timeout", "failed", "review"}
+    assert waiting_for_user == {"ready"}  # only the outer loop decision
+    gesture = [s for s in progress(plan, runner.run, plan["order"][2])["steps"] if s["human"] == "gesture"]
+    assert [s["code"] for s in gesture] == ["wait_join"]
+
+
+async def test_already_removed_and_restart_never_resumes_alone() -> None:
     plan = _plan()
     set_flags(plan, plan["order"][2], excluded=True)
     backend = MockBackend(present=False)
     runner, _ = _runner(plan, backend)
-    await runner.start("auto", dry_run=False, confirm="MIGRATE")
+    await runner.start(dry_run=False, confirm="MIGRATE")
+    await runner.migrate(confirm_remove=True)
     await runner.wait()
     assert ("delete", "Lamp A") not in backend.calls  # already gone from the bridge: no second delete
-    assert runner.run["status"] == "done"
 
-    run = new_run() | {"status": "running", "mode": "auto"}
-    restored = Runner(plan, run, lambda dry_run: backend, save=lambda: None, notify=lambda e: None)
-    assert restored.run["status"] == "paused"
-    await asyncio.sleep(0)
+    for legacy in ("running", "step_ready", "paused", "waiting_user"):
+        restored = Runner(plan, new_run() | {"status": legacy, "mode": "auto"}, lambda d: backend,
+                          save=lambda: None, notify=lambda e: None)
+        assert restored.run["status"] == "ready", legacy
+        assert restored.run["paused_reason"] == "restart" and "mode" not in restored.run
+
+
+async def test_start_preconditions() -> None:
+    plan = _plan(low_battery=True)
+    plan["backup_id"] = None
+    runner, _ = _runner(plan, MockBackend())
+    with pytest.raises(RunError, match="backup"):
+        await runner.start()
+    plan["backup_id"] = "b1"
+    with pytest.raises(RunError, match="low_battery"):
+        await runner.start()
+    plan["acks"]["low_battery"] = True
+    with pytest.raises(RunError, match="confirm"):
+        await runner.start(dry_run=False)
