@@ -181,6 +181,16 @@ def _states() -> dict:
     plan, dim = _at_dimmer("failed")
     plan["items"][dim] |= {"error": "RuntimeError: bridge said no", "failed_step": "remove_from_hue"}
     out["run_failed"] = run_state(plan, dim, status="failed", dry_run=False)
+    plan, dim = _at_dimmer("restored")
+    out["run_batch_recap"] = run_state(plan, None, status="done", dry_run=False, last_batch={
+        "total": 3, "done": 3, "stopped": False, "step_by_step": False,
+        "rules": {"created": [{"device": "Dimmer", "id": "hue2zha_b1", "alias": "Hue → ZHA: Dimmer scenes"}],
+                  "adopted": [{"device": "Dimmer", "id": "hue2zha_b2", "alias": "Hue → ZHA: Dimmer off", "existing": "my_dimmer_off"}],
+                  "left": [{"device": "Dimmer", "id": "hue2zha_b3", "alias": "Hue → ZHA: Dimmer dim", "reason": "conflict", "existing": "my_dimmer_dim"},
+                           {"device": "Dimmer", "id": "hue2zha_b4", "alias": "Hue → ZHA: Dimmer hold", "reason": "helpers_missing"}]}})
+    step = copy.deepcopy(with_backup)
+    out["run_step_paused"] = run_state(step, step["order"][1], status="ready", dry_run=False,
+                                       batch={"ids": step["order"][1:], "total": 3, "stop": False, "mode": "all", "step": True})
     plan, dim = _at_dimmer("configured")
     out["run_review"] = run_state(plan, dim, status="review", dry_run=False, review=[PROPOSAL | {"devices": [plan["items"][dim]["hue_device_id"]]}])
     # finished simulation: real plan untouched, simulated states apart, "end simulation" offered

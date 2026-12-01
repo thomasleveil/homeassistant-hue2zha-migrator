@@ -232,6 +232,16 @@ async def test_conflict_without_a_choice_writes_nothing(hass: HomeAssistant, tmp
     assert (tmp_path / "automations.yaml").read_text() == before
 
 
+async def test_keep_writes_nothing_and_reports_it(hass: HomeAssistant, tmp_path) -> None:
+    """t478u: the batch default for a hand-made automation that differs: keep it, write nothing."""
+    turn_off = _adoption_home(hass, tmp_path)
+    before = (tmp_path / "automations.yaml").read_text(), (tmp_path / "scenes.yaml").read_text()
+    out = await _backend(hass).create_rules([_remote_prop()], modes={"hue2zha_b1": "keep"})
+    assert out["kept"] == ["hue2zha_b1"] and out["created"] == [] and out["conflicts"] == [] and out["disabled"] == []
+    assert ((tmp_path / "automations.yaml").read_text(), (tmp_path / "scenes.yaml").read_text()) == before
+    assert not turn_off
+
+
 async def test_adopt_keeps_the_hand_made_automation_untouched(hass: HomeAssistant, tmp_path) -> None:
     _adoption_home(hass, tmp_path)
     before = (tmp_path / "automations.yaml").read_text(), (tmp_path / "scenes.yaml").read_text()

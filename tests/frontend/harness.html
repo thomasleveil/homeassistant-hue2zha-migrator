@@ -392,6 +392,65 @@ await test("real_start_is_the_same_single_dialog_no_typed_prompt", async () => {
   assert(!used.length, used.join(" | "));
 });
 
+// --- t478u: no human in the loop except step by step -------------------------------------------
+await test("batch_dialog_has_an_unchecked_step_by_step_option", async () => {
+  for (const [lang, label] of [["en", /Step by step/], ["fr", /Pas à pas/]]) {
+    const p = mount({ base: states.run_real_ready, lang }); await sleep(30);
+    inRun(p, '[data-act="migrate"]').click(); await sleep(30);
+    const box = p.q('.modal input[data-act="batch_step"]');
+    assert(box && !box.checked && label.test(box.closest("label").textContent), `${lang}: ${p.q(".modal").textContent}`);
+    p.q('.modal [data-act="batch_ok"][data-id="all"]').click(); await sleep(40);
+    let m = p.sent.filter((x) => x.type === "hue2zha/run/migrate").pop();
+    assert(m && m.step_by_step === false, JSON.stringify(m));
+    inRun(p, '[data-act="migrate"]').click(); await sleep(30);
+    p.q('.modal input[data-act="batch_step"]').click(); await sleep(10);
+    p.q('.modal [data-act="batch_ok"][data-id="all"]').click(); await sleep(40);
+    m = p.sent.filter((x) => x.type === "hue2zha/run/migrate").pop();
+    assert(m && m.step_by_step === true, JSON.stringify(m));
+    p.el.remove();
+  }
+});
+
+await test("batch_click_creates_the_helpers_its_automations_need_first", async () => {
+  const helper = { domain: "input_number", entity_id: "input_number.salon_index_scene", name: "Salon index scene", config: { min: 0, max: 20 }, value: null };
+  const p = mount({ base: states.run_real_ready, hassStates: {}, responses: { "hue2zha/batch/helpers": () => Promise.resolve({ helpers: [helper] }) } }); await sleep(30);
+  inRun(p, '[data-act="migrate"]').click(); await sleep(30);
+  p.q('.modal [data-act="batch_ok"][data-id="all"]').click(); await sleep(80);
+  const types = sentTypes(p);
+  const c = types.indexOf("input_number/create"), m = types.indexOf("hue2zha/run/migrate");
+  assert(c >= 0 && m > c, JSON.stringify(types));
+});
+
+await test("normal_batch_has_no_validation_point_and_step_by_step_resumes_without_dialog", async () => {
+  const p = mount({ base: states.run_batch }); await sleep(30);
+  assert(!inRun(p, 'li.step[data-step="rules"] .tag.human'), inRun(p, 'li.step[data-step="rules"]').outerHTML);
+  const q = mount({ base: states.run_step_paused }); await sleep(30);
+  inRun(q, '[data-act="migrate"]').click(); await sleep(40);
+  assert(!q.q(".modal"), "step by step: the batch was already confirmed");
+  const m = q.sent.find((x) => x.type === "hue2zha/run/migrate");
+  assert(m && !m.batch, JSON.stringify(q.sent));
+  assert(/Step by step/.test(q.q(".run-bar").textContent + inRun(q, ".device-card").textContent), "step-by-step pause not said");
+});
+
+await test("batch_recap_created_adopted_left_with_review_link_fr_en", async () => {
+  for (const [lang, re] of [["en", [/Created \(1\)/, /Adopted \(1\)/, /Left as is \(2\)/, /my_dimmer_dim/, /Review the automations/]],
+                            ["fr", [/Créées \(1\)/, /Adoptées \(1\)/, /Laissées telles quelles \(2\)/, /my_dimmer_dim/, /Réviser les automatisations/]]]) {
+    const p = mount({ base: states.run_batch_recap, lang }); await sleep(30);
+    const r = inRun(p, ".batch-recap");
+    assert(r, `${lang}: no recap`);
+    for (const x of re) assert(x.test(r.textContent), `${lang}: ${x} not in ${r.textContent}`);
+    r.querySelector('[data-act="rules_list"]').click(); await sleep(30);
+    assert(p.sent.some((m) => m.type === "hue2zha/rules/list"), JSON.stringify(sentTypes(p)));
+    for (const theme of ["light", "dark"]) {
+      const q = mount({ base: states.run_batch_recap, lang, theme }); await sleep(30);
+      const issues = contrastIssues(q);
+      assert(!issues.length, `${lang}/${theme}: ${issues.slice(0, 4).join(" | ")}`);
+      q.el.remove();
+    }
+    p.el.remove();
+  }
+});
+
 await test("batch_can_be_stopped_between_two_devices", async () => {
   const p = mount({ base: states.run_batch }); await sleep(30);
   const b = inRun(p, '[data-act="batch_stop"]');

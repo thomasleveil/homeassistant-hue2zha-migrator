@@ -69,10 +69,17 @@ class MockBackend:
 
     conflicts: tuple = ()
 
+    modes: dict | None = None
+
     async def create_rules(self, proposals, modes=None):
         self.calls.append(("create_rules", ",".join(p["id"] for p in proposals)))
-        return {"created": [p["id"] for p in proposals if p["id"] not in self.conflicts],
-                "conflicts": [p["id"] for p in proposals if p["id"] in self.conflicts]}
+        self.modes = dict(modes or {})
+        modes = self.modes
+        adopted = {p["id"]: (p.get("audit") or {}).get("automations", [{}])[0].get("id") for p in proposals if modes.get(p["id"]) == "adopt"}
+        kept = [p["id"] for p in proposals if modes.get(p["id"]) == "keep"]
+        skip = set(adopted) | set(kept)
+        return {"created": [p["id"] for p in proposals if p["id"] not in self.conflicts and p["id"] not in skip],
+                "conflicts": [p["id"] for p in proposals if p["id"] in self.conflicts], "adopted": adopted, "kept": kept}
 
     async def verify(self, item):
         self.calls.append(("verify", item["name"]))
@@ -232,11 +239,11 @@ async def test_generated_automations_are_reviewed_once_then_created() -> None:
     backend.rules = {"Dimmer": [proposal]}
     runner, _ = _runner(plan, backend)
     await runner.start(dry_run=False, confirm="MIGRATE")
-    for _ in range(2):  # the lamps: no review
-        await runner.migrate(confirm_remove=True)
-        await runner.wait()
-    await runner.migrate(confirm_remove=True)
+    await runner.migrate(confirm_remove=True, batch="all", step_by_step=True)  # review only step by step (t478u)
     await runner.wait()
+    for _ in range(2):  # the lamps: no review (step by step: a pause before each device)
+        await runner.migrate()
+        await runner.wait()
     dimmer = plan["items"][plan["order"][2]]
     assert runner.run["status"] == "review" and dimmer["state"] == "configured"
     assert runner.run["review"] == [proposal]
@@ -257,7 +264,7 @@ async def test_automations_can_be_left_for_later() -> None:
     backend.rules = {"Dimmer": [{"id": "hue2zha_b1", "alias": "x", "config": {}, "notes": []}]}
     runner, _ = _runner(plan, backend)
     await runner.start(dry_run=False, confirm="MIGRATE")
-    await runner.migrate(confirm_remove=True)
+    await runner.migrate(confirm_remove=True, batch="all", step_by_step=True)
     await runner.wait()
     await runner.skip_rules()
     await runner.wait()
@@ -462,18 +469,81 @@ async def test_stop_the_batch_between_two_devices() -> None:
     assert any(e["event"] == "batch_end" and e["detail"] == {"stopped": True, "done": 1} for e in runner.run["log"])
 
 
-async def test_the_batch_waits_for_the_review_then_goes_on() -> None:
+async def test_step_by_step_pauses_at_the_review_and_before_each_device() -> None:
+    """t478u: a human in the loop only step by step: the review, and a pause before each device."""
     plan = _plan()
     backend = MockBackend()
     backend.rules = {"Lamp A": [{"id": "hue2zha_a", "alias": "a", "config": {}, "notes": []}]}
     runner, _ = _runner(plan, backend)
     await runner.start(dry_run=False, confirm="MIGRATE")
-    await runner.migrate(confirm_remove=True, batch="all")
+    await runner.migrate(confirm_remove=True, batch="all", step_by_step=True)
     await runner.wait()
     assert runner.run["status"] == "review" and runner.run["batch"] is not None
+    steps = {s["code"]: s for s in progress(plan, runner.run)["steps"]}
+    assert steps["rules"]["human"] == "review"
     await runner.apply_rules()
     await runner.wait()
+    assert _states(plan) == ["restored", "pending", "pending"]
+    assert runner.run["status"] == "ready" and runner.run["batch"] is not None  # paused before Lamp B
+    assert controls(plan, runner.run)["migrate"]["confirm_remove"] is False  # the batch dialog confirmed it
+    await runner.migrate()
+    await runner.wait()
+    assert _states(plan) == ["restored", "restored", "pending"] and runner.run["status"] == "ready"
+    await runner.migrate()
+    await runner.wait()
     assert _states(plan) == ["restored"] * 3 and runner.run["status"] == "done"
+    assert runner.run["last_batch"]["step_by_step"] is True
+
+
+def _audited(pid: str, status: str, *, diff: bool = False, missing: tuple = (), hand: str | None = None) -> dict:
+    autos = [{"id": hand or pid, "alias": f"{pid} existing", "same_id": hand is None}] if status in ("conflict", "identical", "different") else []
+    return {"id": pid, "alias": f"Hue → ZHA: {pid}", "config": {}, "notes": [],
+            "audit": {"id": pid, "status": status, "automations": autos, "config_diff": [{"x": 1}] if diff else [],
+                      "helpers": {"present": [], "mapped": {}, "missing": list(missing)}}}
+
+
+async def test_batch_applies_the_automations_with_safe_defaults_without_pausing() -> None:
+    """t478u: no review in a normal batch. New: created; one that already matches: adopted; a hand-made
+    or edited one that differs: kept as is (never replaced, never disabled) and reported."""
+    plan = _plan()
+    backend = MockBackend()
+    backend.rules = {"Lamp A": [_audited("new", "missing"), _audited("same", "identical"),
+                                _audited("hand_same", "conflict", hand="my_button"),
+                                _audited("hand_diff", "conflict", diff=True, hand="my_remote"),
+                                _audited("edited", "different", diff=True),
+                                _audited("no_helper", "missing", missing=("input_number.x",))]}
+    runner, events = _runner(plan, backend)
+    await runner.start(dry_run=False, confirm="MIGRATE")
+    await runner.migrate(confirm_remove=True, batch="all")
+    await runner.wait()
+    assert "review" not in {e["run"]["status"] for e in events}
+    assert _states(plan) == ["restored"] * 3 and runner.run["status"] == "done"
+    assert backend.modes == {"same": "adopt", "hand_same": "adopt", "hand_diff": "keep", "edited": "keep", "no_helper": "keep"}
+    assert not {"update", "replace"} & set(backend.modes.values())
+    lamp = _first(plan)
+    assert lamp["rules"]["status"] == "conflict" and lamp["rules"]["auto"] is True
+    assert plan["adopted"] == {"same": "same", "hand_same": "my_button"}
+    recap = runner.run["last_batch"]
+    assert recap["step_by_step"] is False and recap["total"] == 3 and recap["done"] == 3
+    assert [r["id"] for r in recap["rules"]["created"]] == ["new"]
+    assert [r["id"] for r in recap["rules"]["adopted"]] == ["same", "hand_same"]
+    assert {r["id"]: r["reason"] for r in recap["rules"]["left"]} == {"hand_diff": "conflict", "edited": "different", "no_helper": "helpers_missing"}
+    assert all(r["device"] == "Lamp A" for k in ("created", "adopted", "left") for r in recap["rules"][k])
+    steps = {s["code"]: s for s in progress(plan, runner.run, plan["order"][2])["steps"]}
+    assert steps["rules"]["human"] is None and steps["wait_join"]["human"] == "gesture"  # the gesture still blocks
+
+
+async def test_a_new_batch_clears_the_previous_recap() -> None:
+    plan = _plan()
+    runner, _ = _runner(plan, MockBackend())
+    await runner.start(dry_run=False, confirm="MIGRATE")
+    await runner.migrate(confirm_remove=True, batch="one")
+    await runner.wait()
+    assert runner.run["last_batch"]["total"] == 1
+    await runner.migrate(confirm_remove=True, batch="all")
+    assert runner.run["last_batch"] is None
+    await runner.wait()
+    assert runner.run["last_batch"]["total"] == 2
 
 
 async def test_no_batch_no_stop_button() -> None:

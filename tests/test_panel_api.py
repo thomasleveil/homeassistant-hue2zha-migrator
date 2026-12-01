@@ -231,3 +231,21 @@ async def test_batch_commands_through_the_websocket(
     assert run["batch"]["mode"] == "all" and run["batch"]["total"] == len(msg["result"]["to_migrate"])
     stop = await _cmd(ws, "run/batch_stop")
     assert stop["success"] and stop["result"]["run"]["batch"]["stop"] is True
+
+
+async def test_step_by_step_and_batch_helpers_through_the_websocket(
+        hass: HomeAssistant, home: Path, fake_bridge, hass_ws_client) -> None:  # noqa: F811
+    """t478u: the batch dialog's "step by step" option, and the helpers the batch's automations need
+    (created by the panel at the batch click, so that the automations apply without a review)."""
+    ws = await hass_ws_client(hass)
+    await _cmd(ws, "backup/create")
+    await _cmd(ws, "plan/generate")
+    await _cmd(ws, "plan/ack", low_battery=True)
+    helpers = await _cmd(ws, "batch/helpers")
+    assert helpers["success"], helpers
+    assert all({"domain", "entity_id", "name", "config"} <= set(h) for h in helpers["result"]["helpers"])
+    assert len({h["entity_id"] for h in helpers["result"]["helpers"]}) == len(helpers["result"]["helpers"])
+    assert (await _cmd(ws, "run/start", dry_run=True))["success"]
+    msg = await _cmd(ws, "run/migrate", batch="all", step_by_step=True)
+    assert msg["success"], msg
+    assert msg["result"]["run"]["batch"]["step"] is True
