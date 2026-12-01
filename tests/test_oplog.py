@@ -179,6 +179,8 @@ async def test_dry_run_steps_logged_with_run_id(hass: HomeAssistant, home: Path,
         state = (await _cmd(ws, "state"))["result"]
         if state["run"]["status"] in ("done", "failed"):
             break
+        if state["controls"]["gesture_done"]["enabled"]:  # simulated gesture: the user's "done" click
+            await _cmd(ws, "run/gesture_done")
         if state["run"]["status"] in ("ready", "review"):
             await _cmd(ws, "run/migrate" if state["run"]["status"] == "ready" else "run/rules_later")
     assert state["run"]["status"] == "done"
