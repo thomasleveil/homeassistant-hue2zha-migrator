@@ -258,8 +258,8 @@ function withConfirm(answer) { const asked = []; window.confirm = (m) => { asked
 
 await test("current_card_sticky_with_next_step", async () => {
   const p = mount({ base: states.run_step_ready }); await sleep(30);
-  const card = p.q(".run-card");
-  assert(card && getComputedStyle(card).position === "sticky", "no sticky card");
+  const card = p.q(".run-bar");
+  assert(card && getComputedStyle(card).position === "sticky", "no sticky status bar");
   assert(card.textContent.includes("Lamp A"), "current device missing");
   assert(/Next step/i.test(card.textContent) && /backup/i.test(p.q(".next-step").textContent), p.q(".next-step") ? p.q(".next-step").textContent : "no next step");
   const total = states.run_step_ready.execution_order.length;
@@ -328,6 +328,51 @@ await test("errors_say_what_to_do_with_a_button", async () => {
     p.q('[data-act="generate"]').click(); await sleep(40);
     const toast = p.q(".toast.error");
     assert(toast && toast.querySelector(".help") && toast.querySelector(`[data-act="${act}"]`), `${code}: ${toast ? toast.innerHTML : "no toast"}`);
+    p.el.remove();
+  }
+});
+
+// --- structure: 1. Backup, 2. Plan, 3. Run in the flow; the sticky status bar is not a numbered section ---
+const headings = (p) => p.qa("section > h2").map((h) => h.textContent.trim());
+
+await test("sections_order_and_numbering", async () => {
+  for (const [name, lang, first] of [["default", "en", ["1. Backup", "2. Migration plan", "3. Run"]],
+                                     ["run_step_ready", "fr", ["1. Sauvegarde", "2. Plan de migration", "3. Exécution"]],
+                                     ["sim_done", "en", ["1. Backup", "2. Migration plan", "3. Run"]]]) {
+    const p = mount({ base: states[name], lang }); await sleep(30);
+    const h = headings(p);
+    assert(JSON.stringify(h.slice(0, 3)) === JSON.stringify(first), `${name}: ${JSON.stringify(h)}`);
+    assert(h.slice(3).every((x) => !/^\d+\./.test(x)), `${name}: extra numbered section ${JSON.stringify(h)}`);
+    const sections = p.qa("section");
+    const order = sections.map((x) => (x.querySelector("h2") || {}).textContent || "").filter((x) => /^\d\./.test(x)).map((x) => x[0]);
+    assert(order.join("") === "123", `${name}: DOM order ${order.join("")}`);
+    p.el.remove();
+  }
+  const empty = mount({ plan: null }); await sleep(30);
+  assert(JSON.stringify(headings(empty).slice(0, 3).map((x) => x.slice(0, 2))) === '["1.","2.","3."]', JSON.stringify(headings(empty)));
+  empty.el.remove();
+});
+
+await test("status_bar_only_when_a_run_exists", async () => {
+  const idle = mount({ base: states.run_idle }); await sleep(30);
+  assert(!idle.q(".run-bar"), "status bar shown with no run");
+  idle.el.remove();
+  for (const name of ["run_step_ready", "run_running", "sim_done"]) {
+    const p = mount({ base: states[name] }); await sleep(30);
+    const bar = p.q(".run-bar");
+    assert(bar && !bar.querySelector("h2, h3"), `${name}: bar missing or titled like a section`);
+    assert(bar.compareDocumentPosition(p.q("section")) & Node.DOCUMENT_POSITION_FOLLOWING, `${name}: bar not on top`);
+    p.el.remove();
+  }
+});
+
+await test("no_english_left_in_french", async () => {
+  for (const name of ["default", "run_step_ready", "run_failed", "sim_done", "run_real_waiting"]) {
+    const p = mount({ base: states[name], lang: "fr" }); await sleep(30);
+    const text = p.el.shadowRoot.textContent + p.qa("[title]").map((e) => e.title).join(" ");
+    const leaks = ["Backup", "Run ", "Next step", "Resume", "Pause stops", " res.", "KiB", "would do", "Download", "Retry", "Skip", "No backup", "pending"]
+      .filter((w) => text.includes(w));
+    assert(!leaks.length, `${name}: ${leaks.join(", ")}`);
     p.el.remove();
   }
 });
