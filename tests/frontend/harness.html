@@ -262,13 +262,15 @@ await test("current_card_sticky_with_next_step", async () => {
   assert(card && getComputedStyle(card).position === "sticky", "no sticky card");
   assert(card.textContent.includes("Lamp A"), "current device missing");
   assert(/Next step/i.test(card.textContent) && /backup/i.test(p.q(".next-step").textContent), p.q(".next-step") ? p.q(".next-step").textContent : "no next step");
-  assert(/0\s*\/\s*3/.test(card.textContent), "progress missing");
+  const total = states.run_step_ready.execution_order.length;
+  assert(new RegExp(`0\\s*/\\s*${total}`).test(card.textContent), "progress missing");
   assert(p.q(".mode-banner.sim") && /SIMULATION/.test(p.q(".mode-banner").textContent), "simulation banner missing");
 });
 
 await test("real_mode_banner_and_destructive_step_described", async () => {
   const p = mount({ base: states.run_real_backup_done }); await sleep(30);
   assert(p.q(".mode-banner.real") && /REAL/.test(p.q(".mode-banner").textContent), "real banner missing");
+  assert(!p.q('[data-act="dry"]').checked, "simulation box must show the mode of the run in progress");
   const next = p.q(".next-step").textContent;
   assert(/Delete/.test(next) && /Hue bridge/.test(next) && /Lamp A/.test(next), next);
 });

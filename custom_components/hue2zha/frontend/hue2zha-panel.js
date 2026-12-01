@@ -38,11 +38,93 @@ const I18N = {
       zha_not_loaded: "ZHA is configured but not loaded: backup, plan and simulation work, a real migration is impossible.",
       add_hue: "Add the Philips Hue integration", open_hue: "Open the Philips Hue integration", add_zha: "Add ZHA", open_zha: "Open ZHA",
     },
+    banner_sim: "SIMULATION — nothing is written to the Hue bridge, ZHA or Home Assistant",
+    banner_real: "REAL MODE — devices are deleted from the Hue bridge and paired to ZHA",
+    next_label: "Next step", recent: "Last actions", no_current: "No device to process right now.", show_in_plan: "Show in the plan",
+    resume_done: "Done on the device — continue", end_simulation: "End the simulation", reset_plan: "Reset the plan",
+    reset_done: "Plan reset. Click “Generate the plan” to start again from the current state.",
+    sim_tag: "simulation", sim_prefix: "Simulation (nothing will be done): ",
+    confirm_destructive: (it) => `REAL MODE\n\nDelete “${it.name}” from the Hue bridge “${it.bridge_title}” now?\n\nIt will no longer be controlled by Hue and must then be paired to ZHA (the next steps guide you).`,
+    confirm_gesture: (it, how) => `Have you done this on “${it.name}”?\n\n${how}\n\nOK = check that it joined ZHA and continue.`,
+    confirm_reset: "Reset the plan?\n\nThe plan and the run are forgotten (backups are kept). Nothing is undone on the devices: devices already removed from the Hue bridge stay removed, devices already in ZHA stay there.\n\nThen click “Generate the plan”: it starts from the current state of the bridge and of ZHA.",
+    next_steps: {
+      pending: (it) => `check that “${it.name}” is in the backup (nothing is changed).`,
+      backup_done: (it) => `delete “${it.name}” from the Hue bridge “${it.bridge_title}”. ` +
+        (it.category === "light" ? "The light resets (it may flash) and looks for a new network." : "The device leaves the Hue network."),
+      removing_from_hue: (it, p) => `open ZHA pairing (254 s) for “${it.name}”. ${p.t.steps.pairing(it.pairing)}`,
+      waiting_pairing: (it) => `wait until “${it.name}” appears in ZHA (pair it where it is used).`,
+      joined_zha: (it) => `restore the name, area and entity IDs of “${it.name}” in Home Assistant.`,
+      failed: (it) => `“${it.name}” failed (${it.error || "?"}). Retry it or Skip it.`,
+    },
+    log_events: {
+      start: (e) => `Run started (${e.detail && e.detail.dry_run ? "simulation" : "REAL"}, ${e.detail && e.detail.mode})`,
+      transition: (e) => `${e.name}: ${I18N.en.states[e.state] || e.state}`,
+      would: (e) => `${e.name}: would do`, paused: () => "Paused", done: () => "Finished",
+      user_action_required: (e) => `${e.name}: action needed on the device`, join_timeout: (e) => `${e.name}: did not join ZHA in time`,
+      blocked_by_failure: (e) => `${e.name}: blocked by a failure`,
+    },
+    run_help: {
+      idle: "Nothing has started. Check the plan, then Start (a simulation first is recommended).",
+      running: "Running automatically. Pause stops after the current action.",
+      step_ready: "Step by step mode: read the next step below, then click Next step.",
+      paused_user: "Paused by you. Resume continues automatically; Next step does a single action.",
+      paused_restart: "Paused automatically because Home Assistant restarted: nothing continues without you. Resume to continue.",
+      waiting_user: "Waiting for you: do the action shown on the device, then continue (or Skip the device).",
+      failed: "A device failed: Retry it or Skip it, then Resume.",
+      done: "Finished.",
+      done_sim: "Simulation finished: nothing was changed. End the simulation, or uncheck Simulation and Start the real migration.",
+    },
+    tips: {
+      backup: "Read every Hue bridge (GET only) and save its configuration plus the linked Home Assistant names, areas and entities to a file. Nothing is modified.",
+      download: "Download this backup file (JSON)", toast_download: "Download the backup that was just created",
+      use_backup: "Use this backup for the plan (each device is checked against it before being touched)",
+      generate: "Build the migration plan from the bridges and Home Assistant (read only)",
+      regenerate: "Rebuild the plan from the current state of the bridges and Home Assistant (your order and exclusions are lost)",
+      up: "Move this device one place earlier", down: "Move this device one place later",
+      excluded: "Exclude this device: it stays on the Hue bridge", keep_last: "Migrate it at the end (keeps the Hue mesh working longer)",
+      details: "Show or hide what will be done for this device",
+      ack: "Confirm you checked the low batteries (required before starting)",
+      mode: "Step by step: one action per click on Next step. Automatic: chains the actions and stops when you are needed.",
+      dry: "Simulation: nothing is written, the log describes what would be done. Uncheck it for the real migration.",
+      start: "Start the migration of the devices to migrate, in the plan order", start_ends_sim: "Ends the current simulation (its results are discarded) and starts a new run with the options above",
+      next: "Do exactly one action on the current device (the one described in the card)", pause: "Stop after the current action",
+      resume: "Continue the automatic run from where it stopped", resume_waiting: "You did the action asked on the device: check that it joined ZHA and continue",
+      retry: "Put this failed device back to “pending” and try its migration again", skip: "Leave this device as it is and go on with the next one (to check by hand)",
+      end_simulation: "End the simulation: its results are discarded; the real plan was never modified",
+      reset_plan: "Forget the plan and the run (backups are kept). Nothing is undone on the devices.",
+      goto_current: "Scroll to this device in the plan", close: "Close this message", sim_tag: "State reached in the simulation (the real state is on the left)",
+      pseudo: "Replace MAC/IEEE addresses, identifiers and IP addresses by tokens in the report", diagnostics: "Download a zip with the logs, the plan, the state and the versions",
+      goto_ack: "Show the low-battery confirmation",
+    },
+    why: {
+      no_hue: "no Philips Hue bridge available (see the message at the top)", no_plan: "generate the plan first",
+      not_started: "no run in progress: click Start", not_running: "only while an automatic run is running",
+      not_paused: "only after a pause (or a Home Assistant restart)", running: "a run is in progress: click Pause first",
+      step_mode: "step by step mode: use Next step", waiting_user: "waiting for your action on the device: do it, then continue (or Skip the device)",
+      failed_device: "a device failed: Retry or Skip it first", pausing: "pause requested: stops after the current action",
+      run_active: "a run is in progress: continue it (Next step / Resume), or Reset the plan", no_backup: "no backup selected: create a backup first",
+      low_battery_ack: "check the low batteries and tick the confirmation first", nothing_to_migrate: "nothing left to migrate (done, excluded or skipped)",
+      not_current: "only for the device being migrated", mid_step: "it is in the middle of a step: continue to finish it", not_failed: "only for a failed device",
+      plan_in_progress: "a real migration has started devices: finish it, or Reset the plan", no_simulation: "no simulation to end",
+      not_editable: "this device has started (see its state): it can no longer be changed", run_in_progress_edit: "a run is in progress: pause it to change the plan",
+      no_zha_real: "ZHA is not available: only the simulation is possible", run_options: "options are chosen before Start (end or finish the run to change them)",
+    },
+    err_help: {
+      plan_in_progress: "A real migration is in progress. Continue it (Next step / Resume), or reset the plan (nothing is undone on the devices).",
+      run_active: "A run is in progress. Continue it, or reset the plan.", no_backup: "Create a backup, then try again.",
+      low_battery_ack: "Tick the low-battery confirmation in the plan, then try again.", running: "Click Pause, wait for the current action to finish, then try again.",
+      failed_device: "Retry or skip the failed device.", step_mode: "Use Next step.", waiting_user: "Do the action shown on the device, then continue.",
+      not_current: "Only the current device can be skipped.", mid_step: "Continue: the device is in the middle of a step.",
+      no_zha: "Set up ZHA (Settings → Devices & services), or keep the simulation.", no_hue: "Add or repair the Philips Hue integration.",
+      bridge_unreachable: "Check that the bridge is powered and reachable, then try again.", timeout: "Home Assistant did not answer. If it happens again, export a diagnostic report.",
+      unknown_command: "Restart Home Assistant after updating hue2zha.", default: "Export a diagnostic report and attach it to a GitHub issue (or give it to an AI agent).",
+    },
+    err_actions: { reset_plan: "Reset the plan", backup: "Create a backup", diagnostics: "Export a diagnostic report", goto_current: "Show the device", goto_ack: "Show the confirmation" },
     icons_hue: "Hue icons: hass-hue-icons detected.",
     icons_mdi: "Tip: install hass-hue-icons (HACS, optional) to see Hue product icons.",
     states: { pending: "pending", backup_done: "in backup", removing_from_hue: "removed from Hue", waiting_pairing: "waiting for pairing",
               joined_zha: "joined ZHA", restored: "done", failed: "failed", skipped: "skipped" },
-    run_status: { idle: "idle", running: "running", paused: "paused", waiting_user: "waiting for you", done: "done", failed: "failed" },
+    run_status: { idle: "idle", step_ready: "ready for the next step", running: "running", paused: "paused", waiting_user: "waiting for you", done: "done", failed: "failed" },
     categories: { light: "light", plug: "plug", motion_sensor: "motion sensor", dimmer: "dimmer", button: "button", switch: "switch",
                   green_power: "Green Power switch", router_other: "mains device", sensor_other: "battery device" },
     roles: { router: "router (mains)", end_device: "battery", green_power: "no battery (Green Power)" },
@@ -103,11 +185,93 @@ const I18N = {
       zha_not_loaded: "ZHA est configurée mais n'est pas chargée : sauvegarde, plan et simulation fonctionnent, la migration réelle est impossible.",
       add_hue: "Ajouter l'intégration Philips Hue", open_hue: "Ouvrir l'intégration Philips Hue", add_zha: "Ajouter ZHA", open_zha: "Ouvrir ZHA",
     },
+    banner_sim: "SIMULATION — rien n'est écrit sur le bridge Hue, ZHA ou Home Assistant",
+    banner_real: "MODE RÉEL — les appareils sont supprimés du bridge Hue et appairés à ZHA",
+    next_label: "Prochaine étape", recent: "Dernières actions", no_current: "Aucun appareil à traiter pour l'instant.", show_in_plan: "Voir dans le plan",
+    resume_done: "C'est fait sur l'appareil — continuer", end_simulation: "Terminer la simulation", reset_plan: "Réinitialiser le plan",
+    reset_done: "Plan réinitialisé. Cliquez « Générer le plan » pour repartir de l'état actuel.",
+    sim_tag: "simulation", sim_prefix: "Simulation (rien ne sera fait) : ",
+    confirm_destructive: (it) => `MODE RÉEL\n\nSupprimer « ${it.name} » du bridge Hue « ${it.bridge_title} » maintenant ?\n\nIl ne sera plus piloté par Hue et devra ensuite être appairé à ZHA (les étapes suivantes vous guident).`,
+    confirm_gesture: (it, how) => `Avez-vous fait ceci sur « ${it.name} » ?\n\n${how}\n\nOK = vérifier qu'il a rejoint ZHA et continuer.`,
+    confirm_reset: "Réinitialiser le plan ?\n\nLe plan et l'exécution sont oubliés (les sauvegardes sont gardées). Rien n'est annulé sur les appareils : ceux déjà retirés du bridge Hue le restent, ceux déjà dans ZHA y restent.\n\nCliquez ensuite « Générer le plan » : il repart de l'état actuel du bridge et de ZHA.",
+    next_steps: {
+      pending: (it) => `vérifier que « ${it.name} » est dans la sauvegarde (rien n'est modifié).`,
+      backup_done: (it) => `supprimer « ${it.name} » du bridge Hue « ${it.bridge_title} ». ` +
+        (it.category === "light" ? "La lampe se réinitialise (elle peut clignoter) et cherche un nouveau réseau." : "L'appareil quitte le réseau Hue."),
+      removing_from_hue: (it, p) => `ouvrir l'appairage ZHA (254 s) pour « ${it.name} ». ${p.t.steps.pairing(it.pairing)}`,
+      waiting_pairing: (it) => `attendre que « ${it.name} » apparaisse dans ZHA (l'appairer sur place).`,
+      joined_zha: (it) => `reprendre le nom, la zone et les entity_id de « ${it.name} » dans Home Assistant.`,
+      failed: (it) => `« ${it.name} » a échoué (${it.error || "?"}). Réessayez-le ou ignorez-le.`,
+    },
+    log_events: {
+      start: (e) => `Exécution lancée (${e.detail && e.detail.dry_run ? "simulation" : "RÉEL"}, ${e.detail && e.detail.mode === "step" ? "pas à pas" : "automatique"})`,
+      transition: (e) => `${e.name} : ${I18N.fr.states[e.state] || e.state}`,
+      would: (e) => `${e.name} : serait fait`, paused: () => "En pause", done: () => "Terminé",
+      user_action_required: (e) => `${e.name} : action à faire sur l'appareil`, join_timeout: (e) => `${e.name} : n'a pas rejoint ZHA à temps`,
+      blocked_by_failure: (e) => `${e.name} : bloqué par un échec`,
+    },
+    run_help: {
+      idle: "Rien n'a commencé. Vérifiez le plan puis Lancer (une simulation d'abord est recommandée).",
+      running: "Exécution automatique en cours. Pause arrête après l'action en cours.",
+      step_ready: "Mode pas à pas : lisez la prochaine étape ci-dessous, puis cliquez « Étape suivante ».",
+      paused_user: "En pause à votre demande. Reprendre continue automatiquement ; « Étape suivante » fait une seule action.",
+      paused_restart: "Mise en pause automatique au redémarrage de Home Assistant : rien ne continue sans vous. Cliquez Reprendre pour continuer.",
+      waiting_user: "En attente de votre action : faites ce qui est indiqué sur l'appareil, puis continuez (ou ignorez l'appareil).",
+      failed: "Un appareil a échoué : réessayez-le ou ignorez-le, puis Reprendre.",
+      done: "Terminé.",
+      done_sim: "Simulation terminée : rien n'a été modifié. Terminez la simulation, ou décochez Simulation et lancez la migration réelle.",
+    },
+    tips: {
+      backup: "Lit chaque bridge Hue (GET seulement) et enregistre sa configuration ainsi que les noms, zones et entités Home Assistant liés. Rien n'est modifié.",
+      download: "Télécharger ce fichier de sauvegarde (JSON)", toast_download: "Télécharger la sauvegarde qui vient d'être créée",
+      use_backup: "Utiliser cette sauvegarde pour le plan (chaque appareil y est vérifié avant d'être touché)",
+      generate: "Construire le plan de migration à partir des bridges et de Home Assistant (lecture seule)",
+      regenerate: "Reconstruire le plan à partir de l'état actuel des bridges et de Home Assistant (votre ordre et vos exclusions sont perdus)",
+      up: "Avancer cet appareil d'une place", down: "Reculer cet appareil d'une place",
+      excluded: "Exclure cet appareil : il reste sur le bridge Hue", keep_last: "Le migrer à la fin (garde le maillage Hue plus longtemps)",
+      details: "Afficher ou masquer ce qui sera fait pour cet appareil",
+      ack: "Confirmer que vous avez vérifié les piles faibles (obligatoire avant de lancer)",
+      mode: "Pas à pas : une action par clic sur « Étape suivante ». Automatique : enchaîne et s'arrête quand on a besoin de vous.",
+      dry: "Simulation : rien n'est écrit, le journal décrit ce qui serait fait. Décochez pour la migration réelle.",
+      start: "Lancer la migration des appareils à migrer, dans l'ordre du plan", start_ends_sim: "Termine la simulation en cours (ses résultats sont abandonnés) et lance une nouvelle exécution avec les options ci-dessus",
+      next: "Faire exactement une action sur l'appareil en cours (celle décrite dans la carte)", pause: "Arrêter après l'action en cours",
+      resume: "Continuer l'exécution automatique là où elle s'est arrêtée", resume_waiting: "Vous avez fait l'action demandée sur l'appareil : vérifier qu'il a rejoint ZHA et continuer",
+      retry: "Remettre cet appareil en échec « à faire » et retenter sa migration", skip: "Laisser cet appareil tel quel et passer au suivant (à vérifier à la main)",
+      end_simulation: "Terminer la simulation : ses résultats sont abandonnés ; le plan réel n'a jamais été modifié",
+      reset_plan: "Oublier le plan et l'exécution (les sauvegardes sont gardées). Rien n'est annulé sur les appareils.",
+      goto_current: "Faire défiler jusqu'à cet appareil dans le plan", close: "Fermer ce message", sim_tag: "État atteint dans la simulation (l'état réel est à gauche)",
+      pseudo: "Remplacer les adresses MAC/IEEE, identifiants et adresses IP par des jetons dans le rapport", diagnostics: "Télécharger un zip avec les journaux, le plan, l'état et les versions",
+      goto_ack: "Afficher la confirmation des piles faibles",
+    },
+    why: {
+      no_hue: "aucun bridge Philips Hue disponible (voir le message en haut)", no_plan: "générez d'abord le plan",
+      not_started: "aucune exécution en cours : cliquez Lancer", not_running: "seulement pendant une exécution automatique",
+      not_paused: "seulement après une pause (ou un redémarrage de Home Assistant)", running: "une exécution est en cours : cliquez d'abord Pause",
+      step_mode: "mode pas à pas : utilisez « Étape suivante »", waiting_user: "en attente de votre action sur l'appareil : faites-la puis continuez (ou ignorez l'appareil)",
+      failed_device: "un appareil a échoué : réessayez-le ou ignorez-le d'abord", pausing: "pause demandée : arrêt après l'action en cours",
+      run_active: "une exécution est en cours : continuez-la (Étape suivante / Reprendre) ou réinitialisez le plan", no_backup: "aucune sauvegarde choisie : créez d'abord une sauvegarde",
+      low_battery_ack: "vérifiez les piles faibles et cochez d'abord la confirmation", nothing_to_migrate: "plus rien à migrer (terminé, exclu ou ignoré)",
+      not_current: "seulement pour l'appareil en cours de migration", mid_step: "il est au milieu d'une étape : continuez pour la terminer", not_failed: "seulement pour un appareil en échec",
+      plan_in_progress: "une migration réelle a commencé des appareils : terminez-la, ou réinitialisez le plan (Réinitialiser)", no_simulation: "aucune simulation à terminer",
+      not_editable: "cet appareil a commencé (voir son état) : il n'est plus modifiable", run_in_progress_edit: "une exécution est en cours : mettez en pause pour modifier le plan",
+      no_zha_real: "ZHA n'est pas disponible : seule la simulation est possible", run_options: "les options se choisissent avant Lancer (terminez l'exécution pour les changer)",
+    },
+    err_help: {
+      plan_in_progress: "Une migration réelle est en cours. Continuez-la (Étape suivante / Reprendre), ou réinitialisez le plan (rien n'est annulé sur les appareils).",
+      run_active: "Une exécution est en cours. Continuez-la, ou réinitialisez le plan.", no_backup: "Créez une sauvegarde, puis réessayez.",
+      low_battery_ack: "Cochez la confirmation des piles faibles dans le plan, puis réessayez.", running: "Cliquez Pause, attendez la fin de l'action en cours, puis réessayez.",
+      failed_device: "Réessayez ou ignorez l'appareil en échec.", step_mode: "Utilisez « Étape suivante ».", waiting_user: "Faites l'action indiquée sur l'appareil, puis continuez.",
+      not_current: "Seul l'appareil en cours peut être ignoré.", mid_step: "Continuez : l'appareil est au milieu d'une étape.",
+      no_zha: "Configurez ZHA (Paramètres → Appareils et services), ou restez en simulation.", no_hue: "Ajoutez ou réparez l'intégration Philips Hue.",
+      bridge_unreachable: "Vérifiez que le bridge est alimenté et joignable, puis réessayez.", timeout: "Home Assistant n'a pas répondu. Si cela se reproduit, exportez un rapport de diagnostic.",
+      unknown_command: "Redémarrez Home Assistant après la mise à jour de hue2zha.", default: "Exportez un rapport de diagnostic et joignez-le à une issue GitHub (ou donnez-le à un agent IA).",
+    },
+    err_actions: { reset_plan: "Réinitialiser le plan", backup: "Créer une sauvegarde", diagnostics: "Exporter un rapport de diagnostic", goto_current: "Voir l'appareil", goto_ack: "Voir la confirmation" },
     icons_hue: "Icônes Hue : hass-hue-icons détecté.",
     icons_mdi: "Astuce : installez hass-hue-icons (HACS, facultatif) pour voir les icônes des produits Hue.",
     states: { pending: "à faire", backup_done: "sauvegardé", removing_from_hue: "retiré de Hue", waiting_pairing: "attente d'appairage",
               joined_zha: "dans ZHA", restored: "terminé", failed: "échec", skipped: "ignoré" },
-    run_status: { idle: "inactif", running: "en cours", paused: "en pause", waiting_user: "attend votre action", done: "terminé", failed: "échec" },
+    run_status: { idle: "inactif", step_ready: "prêt pour l'étape suivante", running: "en cours", paused: "en pause", waiting_user: "attend votre action", done: "terminé", failed: "échec" },
     categories: { light: "lampe", plug: "prise", motion_sensor: "capteur de mouvement", dimmer: "variateur", button: "bouton", switch: "interrupteur",
                   green_power: "interrupteur Green Power", router_other: "appareil secteur", sensor_other: "appareil sur pile" },
     roles: { router: "routeur (secteur)", end_device: "sur pile", green_power: "sans pile (Green Power)" },
@@ -142,6 +306,9 @@ const iconOf = (it) => (it.icon && it.icon.hue && hueIconsLoaded() ? it.icon.hue
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 // Long operations (bridge GET, backup file) get a longer client-side timeout.
+const ERR_ACTIONS = { plan_in_progress: "reset_plan", run_active: "reset_plan", no_backup: "backup", low_battery_ack: "goto_ack",
+  failed_device: "goto_current", waiting_user: "goto_current", not_current: "goto_current", mid_step: "goto_current",
+  step_mode: "goto_current", running: "goto_current" };
 const LONG = new Set(["backup/create", "plan/generate", "run/start", "run/next", "run/resume"]);
 
 class Hue2ZhaPanel extends HTMLElement {
@@ -214,7 +381,7 @@ class Hue2ZhaPanel extends HTMLElement {
     } catch (e) {
       console.error(`hue2zha/${type} failed`, e);
       this._report(type, e);
-      if (!quiet) this._toast("error", this._errorText(e));
+      if (!quiet) this._toast("error", this._errorText(e), this._errorExtra(e));
       return undefined;
     } finally {
       if (busy) this._busy.delete(busy);
@@ -245,10 +412,18 @@ class Hue2ZhaPanel extends HTMLElement {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) {
       this._report("diagnostics", e);
-      this._toast("error", this._errorText(e));
+      this._toast("error", this._errorText(e), `<div class="help">${esc(this.t.err_help.default)}</div>`);
     } finally {
       this._busy.delete(key); this._render();
     }
+  }
+
+  // Never a dead end: every error says what to do and offers the matching button.
+  _errorExtra(e) {
+    const t = this.t, code = e && e.code;
+    const act = ERR_ACTIONS[code] || "diagnostics";
+    return `<div class="help">${esc(t.err_help[code] || t.err_help.default)}</div>`
+      + this._btn(act, t.err_actions[act], { tip: t.tips[act] || t.err_actions[act] });
   }
 
   _errorText(e) {
@@ -270,7 +445,7 @@ class Hue2ZhaPanel extends HTMLElement {
   async _backup() {
     const meta = await this._call("backup/create", {}, { busy: "backup" });
     if (!meta) return;
-    this._toast("success", this.t.backup_done(meta.id), ` <button data-act="download" data-id="${esc(meta.id)}">${this.t.download}</button>`);
+    this._toast("success", this.t.backup_done(meta.id), ` ${this._btn("download", this.t.download, { id: meta.id, tip: this.t.tips.toast_download })}`);
     await this._call("state", {}, { quiet: true });
   }
 
@@ -283,7 +458,7 @@ class Hue2ZhaPanel extends HTMLElement {
       a.href = url; a.download = `${id}.json`; a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) {
-      this._toast("error", this._errorText(e));
+      this._toast("error", this._errorText(e), this._errorExtra(e));
     }
   }
 
@@ -310,7 +485,7 @@ class Hue2ZhaPanel extends HTMLElement {
   // --- events ---------------------------------------------------------------------------------
   _onClick(ev) {
     const el = ev.target.closest && ev.target.closest("[data-act]");
-    if (!el || el.disabled || el.tagName === "INPUT" || el.tagName === "SELECT") return;
+    if (!el || el.disabled || el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "A") return;
     const { act, id } = el.dataset;
     const room = el.dataset.room === "" ? null : el.dataset.room;
     const actions = {
@@ -325,11 +500,15 @@ class Hue2ZhaPanel extends HTMLElement {
       down: () => this._call("plan/move", { item_id: id, delta: 1 }, { busy: `down:${id}` }),
       details: () => { this._open.has(id) ? this._open.delete(id) : this._open.add(id); this._render(); },
       start: () => this._start(),
-      next: () => this._call("run/next", {}, { busy: "next" }),
+      next: () => this._next(),
       pause: () => this._call("run/pause", {}, { busy: "pause" }),
-      resume: () => this._call("run/resume", {}, { busy: "resume" }),
+      resume: () => this._resume(),
       skip: () => this._call("run/skip", { item_id: id }, { busy: `skip:${id}` }),
       retry: () => this._call("run/retry", { item_id: id }, { busy: `retry:${id}` }),
+      end_simulation: () => this._call("run/end_simulation", {}, { busy: "end_simulation" }),
+      reset_plan: () => this._resetPlan(),
+      goto_current: () => this._scrollTo(this._state?.run?.current, true),
+      goto_ack: () => { const b = this.shadowRoot.querySelector('[data-act="ack"]'); if (b) { b.scrollIntoView({ block: "center" }); b.focus(); } },
     };
     actions[act]?.();
   }
@@ -359,16 +538,83 @@ class Hue2ZhaPanel extends HTMLElement {
     this._call("plan/reorder", { order });
   }
 
+  // Real mode: the destructive step (delete from the bridge) and every physical gesture are confirmed.
+  async _next() {
+    const st = this._state, cur = this._current();
+    if (st && !st.run.dry_run && cur && cur.state === "backup_done" && !confirm(this.t.confirm_destructive(cur))) return;
+    await this._call("run/next", {}, { busy: "next" });
+  }
+
+  async _resume() {
+    const st = this._state, cur = this._current();
+    if (st && st.run.status === "waiting_user" && !st.run.dry_run && cur
+        && !confirm(this.t.confirm_gesture(cur, this.t.steps.pairing(cur.pairing)))) return;
+    await this._call("run/resume", {}, { busy: "resume" });
+  }
+
+  async _resetPlan() {
+    if (!confirm(this.t.confirm_reset)) return;
+    const res = await this._call("plan/reset", { confirm: true }, { busy: "reset_plan" });
+    if (res) this._toast("success", this.t.reset_done);
+  }
+
+  _current() {
+    const st = this._state;
+    if (!st || !st.plan || !st.run.current) return null;
+    const it = st.plan.items[st.run.current];
+    if (!it) return null;
+    const sim = st.simulation && st.simulation.items[it.id];
+    return sim ? { ...it, state: sim.state, error: sim.error } : it;
+  }
+
+  _scrollTo(id, force = false) {
+    if (!id || (!force && this._lastScrolled === id)) return;
+    const row = this.shadowRoot.querySelector(`tr[data-id="${CSS.escape(id)}"]`);
+    if (!row) return;
+    this._lastScrolled = id;
+    this.dataset.scrolled = id;
+    row.scrollIntoView({ block: "center", behavior: force ? "smooth" : "auto" });
+  }
+
   // --- rendering ------------------------------------------------------------------------------
-  _btn(act, label, { id = null, room = undefined, disabled = false, title = "" } = {}) {
+  // Every control gets a tooltip (title) and an accessible name (aria-label): what it does and,
+  // when disabled, why (" — reason").
+  _tipText(tip, disabled, why) {
+    return disabled && why ? `${tip} — ${why}` : tip;
+  }
+
+  _btn(act, label, { id = null, room = undefined, disabled = false, tip = "", why = "" } = {}) {
     const key = id ? `${act}:${id}` : room !== undefined ? `${act}:room:${room}` : act;
     const busy = this._busy.has(key);
-    return `<button data-act="${act}" ${id ? `data-id="${esc(id)}"` : ""} ${room !== undefined ? `data-room="${esc(room)}"` : ""} ${title ? `title="${esc(title)}"` : ""}
+    const title = busy ? `${tip} — ${this.t.busy}` : this._tipText(tip, disabled, why);
+    const name = String(label).replace(/<[^>]*>/g, "");
+    return `<button data-act="${act}" ${id ? `data-id="${esc(id)}"` : ""} ${room !== undefined ? `data-room="${esc(room)}"` : ""}
+      title="${esc(title)}" aria-label="${esc(`${name}: ${title}`)}"
       ${disabled || busy ? "disabled" : ""} ${busy ? 'aria-busy="true"' : ""}>${busy ? '<span class="spinner"></span>' : ""}${label}</button>`;
+  }
+
+  _box(act, label, { checked = false, disabled = false, tip = "", why = "", attrs = "", extra = "" } = {}) {
+    const title = this._tipText(tip, disabled, why);
+    const name = String(label).replace(/<[^>]*>/g, "");
+    return `<label title="${esc(title)}"><input type="checkbox" data-act="${act}" ${attrs} title="${esc(title)}"
+      aria-label="${esc(`${name}: ${title}`)}" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""}>${extra}${label}</label>`;
   }
 
   get _env() {
     return this._state?.environment || { problems: [], can_backup: true, can_run: true, hue: { loaded: [], not_loaded: [] }, zha: {} };
+  }
+
+  _ctl(name) {
+    const c = this._state?.controls;
+    return (c && c[name]) || { enabled: false, reason: "no_plan" };
+  }
+
+  _why(reason) {
+    return this.t.why[reason] || reason || "";
+  }
+
+  get _runActive() {
+    return ["running", "waiting_user"].includes(this._state?.run?.status);
   }
 
   _emptySection() {
@@ -396,54 +642,68 @@ class Hue2ZhaPanel extends HTMLElement {
     const rows = (st.backups || []).map((b) => `
       <li><b>${esc(b.id)}</b> — ${esc(new Date(b.created_at).toLocaleString())}, ${esc(b.bridges.join(", "))},
         ${b.resources} res., ${(b.size / 1024).toFixed(0)} KiB
-        ${this._btn("download", t.download, { id: b.id })}
+        ${this._btn("download", t.download, { id: b.id, tip: t.tips.download })}
         ${st.plan && st.plan.backup_id === b.id ? `<span class="tag ok">${t.use_backup}</span>`
-          : st.plan ? this._btn("use_backup", t.select, { id: b.id }) : ""}
+          : st.plan ? this._btn("use_backup", t.select, { id: b.id, tip: t.tips.use_backup, disabled: this._runActive, why: this._why("run_in_progress_edit") }) : ""}
       </li>`).join("");
     return `<section><h2>${t.backup}</h2>
-      ${this._btn("backup", t.create_backup, { disabled: !this._env.can_backup })}
+      ${this._btn("backup", t.create_backup, { disabled: !this._env.can_backup, tip: t.tips.backup, why: this._why("no_hue") })}
       ${rows ? `<ul>${rows}</ul>` : `<p class="warn">${t.no_backup}</p>`}</section>`;
+  }
+
+  _generateBtn(label, tip) {
+    const env = this._env, ctl = this._state.plan ? this._ctl("generate") : { enabled: true };
+    const disabled = !env.can_backup || !ctl.enabled;
+    return this._btn("generate", label, { disabled, tip, why: !env.can_backup ? this._why("no_hue") : this._why(ctl.reason) });
   }
 
   _planSection() {
     const t = this.t, st = this._state, plan = st.plan;
-    const canGen = this._env.can_backup;
-    if (!plan) return `<section><h2>${t.plan}</h2><p>${t.no_plan}</p>${this._btn("generate", t.generate, { disabled: !canGen })}</section>`;
+    if (!plan) return `<section><h2>${t.plan}</h2><p>${t.no_plan}</p>${this._generateBtn(t.generate, t.tips.generate)}</section>`;
     const exec = new Set(st.execution_order);
     const pos = Object.fromEntries(st.execution_order.map((id, i) => [id, i + 1]));
+    const locked = this._runActive;
+    const itemCtl = (st.controls && st.controls.items) || {};
+    const started = !["idle", "done"].includes(st.run.status);
     let lastRoom;
     const rows = plan.order.map((id) => {
       const it = plan.items[id];
       const head = it.room !== lastRoom ? this._roomHeader(it.room) : "";
       lastRoom = it.room;
       const editable = it.state === "pending" || it.state === "skipped";
+      const can = editable && !locked;
+      const why = !editable ? this._why("not_editable") : this._why("run_in_progress_edit");
       const warn = it.warnings.map((w) => `<span class="tag warn">${esc(t.warnings[w] || w)}</span>`).join(" ");
       const reason = it.exclusion_reason ? `<span class="tag">${esc(t.reasons[it.exclusion_reason] || it.exclusion_reason)}</span>` : "";
       const battery = it.battery != null ? `${it.battery} %` : t.none;
-      return `${head}<tr data-id="${esc(id)}" draggable="${editable}" class="${exec.has(id) ? "" : "dim"} ${st.run.current === id ? "current" : ""}">
-        <td title="${t.drag}">${editable ? "☰ " : ""}${pos[id] || t.none}</td>
+      const sim = st.simulation && st.simulation.items[id];
+      const simTag = sim && sim.state !== it.state ? ` <span class="tag sim" title="${esc(t.tips.sim_tag)}">${t.sim_tag} : ${esc(t.states[sim.state] || sim.state)}</span>` : "";
+      const ic = itemCtl[id];
+      const runBtns = ic && (started || it.state === "failed") ? `
+          ${it.state === "failed" || started ? this._btn("retry", t.retry, { id, disabled: !ic.retry.enabled, tip: t.tips.retry, why: this._why(ic.retry.reason) }) : ""}
+          ${this._btn("skip", t.skip, { id, disabled: !ic.skip.enabled, tip: t.tips.skip, why: this._why(ic.skip.reason) })}` : "";
+      return `${head}<tr data-id="${esc(id)}" draggable="${can}" class="${exec.has(id) ? "" : "dim"} ${st.run.current === id ? "current" : ""}">
+        <td title="${esc(can ? t.drag : why)}">${can ? "☰ " : ""}${pos[id] || t.none}</td>
         <td><ha-icon class="dev" icon="${esc(iconOf(it))}"></ha-icon> <b>${esc(it.name)}</b><br><small>${esc(it.model_id)} · ${esc(it.bridge_title)}</small> ${warn} ${reason}</td>
         <td>${esc(it.room || t.none)}</td>
         <td>${esc(t.categories[it.category] || it.category)}<br><small>${esc(t.roles[it.role] || it.role)}</small></td>
         <td>${battery}</td>
-        <td><span class="state ${esc(it.state)}">${esc(t.states[it.state] || it.state)}</span>${it.error ? `<br><small class="err">${esc(it.error)}</small>` : ""}</td>
+        <td><span class="state ${esc(it.state)}">${esc(t.states[it.state] || it.state)}</span>${simTag}${it.error ? `<br><small class="err">${esc(it.error)}</small>` : ""}</td>
         <td class="actions">
-          ${this._btn("up", "▲", { id, disabled: !editable, title: t.up })}
-          ${this._btn("down", "▼", { id, disabled: !editable, title: t.down })}
-          <label><input type="checkbox" data-act="excluded" data-id="${esc(id)}" ${it.excluded ? "checked" : ""} ${editable ? "" : "disabled"}>${t.excluded}</label>
-          <label><input type="checkbox" data-act="keep_last" data-id="${esc(id)}" ${it.keep_last ? "checked" : ""} ${editable ? "" : "disabled"}>${t.keep_last}</label>
-          ${this._btn("details", t.details, { id })}
-          ${it.state === "failed" ? this._btn("retry", t.retry, { id }) : ""}
-          ${["pending", "backup_done", "waiting_pairing"].includes(it.state) && !["running", "idle"].includes(st.run.status)
-            ? this._btn("skip", t.skip, { id }) : ""}
+          ${this._btn("up", "▲", { id, disabled: !can, tip: t.tips.up, why })}
+          ${this._btn("down", "▼", { id, disabled: !can, tip: t.tips.down, why })}
+          ${this._box("excluded", t.excluded, { checked: it.excluded, disabled: !can, tip: t.tips.excluded, why, attrs: `data-id="${esc(id)}"` })}
+          ${this._box("keep_last", t.keep_last, { checked: it.keep_last, disabled: !can, tip: t.tips.keep_last, why, attrs: `data-id="${esc(id)}"` })}
+          ${this._btn("details", t.details, { id, tip: t.tips.details })}
+          ${runBtns}
         </td></tr>
         ${this._open.has(id) ? `<tr class="details"><td></td><td colspan="6"><ol>${this._steps(it)}</ol></td></tr>` : ""}`;
     }).join("");
     const excluded = plan.order.length - st.execution_order.length;
     return `<section><h2>${t.plan}</h2>
       <p>${st.execution_order.length} ${t.to_migrate}, ${excluded} ${t.skipped_n}. ${t.rooms} : ${plan.room_order.map((r) => esc(r ?? t.none)).join(" → ")}</p>
-      ${st.requires_low_battery_ack ? `<p class="warn"><label><input type="checkbox" data-act="ack" ${plan.acks.low_battery ? "checked" : ""}> ${t.ack_low}</label></p>` : ""}
-      ${this._btn("generate", t.regenerate, { disabled: !canGen })}
+      ${st.requires_low_battery_ack ? `<p class="warn">${this._box("ack", ` ${t.ack_low}`, { checked: plan.acks.low_battery, disabled: locked, tip: t.tips.ack, why: this._why("run_in_progress_edit") })}</p>` : ""}
+      ${this._generateBtn(t.regenerate, t.tips.regenerate)}
       <table><thead><tr><th>${t.col_order}</th><th>${t.col_name}</th><th>${t.col_room}</th><th>${t.col_kind}</th>
         <th>${t.col_battery}</th><th>${t.col_state}</th><th>${t.col_actions}</th></tr></thead><tbody>${rows}</tbody></table></section>`;
   }
@@ -453,65 +713,106 @@ class Hue2ZhaPanel extends HTMLElement {
   _roomHeader(room) {
     const t = this.t, key = room ?? "", info = this._roomInfo(key);
     if (!info) return "";
-    const locked = info.selection === "locked", busy = this._busy.has(`room:room:${key}`);
+    const locked = info.selection === "locked", busy = this._busy.has(`room:room:${key}`), active = this._runActive;
+    const why = locked ? t.room_locked : this._why("run_in_progress_edit");
     return `<tr class="room" data-room="${esc(key)}"><td colspan="7">
-      <label title="${esc(locked ? t.room_locked : t.room_all)}"><input type="checkbox" data-act="room" data-room="${esc(key)}"
-        ${info.selection === "all" ? "checked" : ""} ${info.selection === "mixed" ? "data-indeterminate" : ""} ${locked || busy ? "disabled" : ""}>
-        <b>${esc(room ?? t.no_room)}</b></label> ${busy ? '<span class="spinner"></span>' : ""}
+      ${this._box("room", `<b>${esc(room ?? t.no_room)}</b>`, { checked: info.selection === "all", disabled: locked || busy || active, tip: t.room_all, why,
+        attrs: `data-room="${esc(key)}" ${info.selection === "mixed" ? "data-indeterminate" : ""}` })} ${busy ? '<span class="spinner"></span>' : ""}
       <span class="tag">${info.included}/${info.total} ${t.to_migrate}</span>
-      ${this._btn("only_room", t.only_room, { room: key, disabled: locked, title: locked ? t.room_locked : t.only_room_title })}
+      ${this._btn("only_room", t.only_room, { room: key, disabled: locked || active, tip: t.only_room_title, why })}
     </td></tr>`;
   }
 
   _diagSection() {
     const t = this.t;
     return `<section class="diag"><h2>${t.diag}</h2><p class="hint">${t.diag_help}</p>
-      <label><input type="checkbox" data-act="pseudo" ${this._pseudo ? "checked" : ""}> ${t.diag_pseudo}</label><br>
-      ${this._btn("diagnostics", t.diag_export)}</section>`;
+      ${this._box("pseudo", ` ${t.diag_pseudo}`, { checked: this._pseudo, tip: t.tips.pseudo })}<br>
+      ${this._btn("diagnostics", t.diag_export, { tip: t.tips.diagnostics })}</section>`;
   }
 
+  _nextStepText(cur, dry) {
+    const t = this.t;
+    const fn = t.next_steps[cur.state];
+    if (!fn) return "";
+    const raw = fn(cur, this);
+    const text = raw.charAt(0).toUpperCase() + raw.slice(1);
+    return dry && cur.state !== "failed" ? `${t.sim_prefix}${text}` : text;
+  }
+
+  _logLine(e) {
+    const t = this.t;
+    const what = t.log_events[e.event] ? t.log_events[e.event](e) : e.event;
+    const detail = typeof e.detail === "string" ? e.detail : "";
+    return `<li><small>${esc(new Date(e.at).toLocaleTimeString())}</small> ${esc(what)}${detail && e.event !== "transition" ? ` — ${esc(detail)}` : ""}</li>`;
+  }
+
+  // Sticky card: mode, buttons, current device, what the next click does, progress, last actions.
   _runSection() {
     const t = this.t, st = this._state, plan = st.plan, run = st.run;
     if (!plan) return "";
     if (!this._env.can_run) this._dry = true;
+    const items = (id) => (st.simulation && st.simulation.items[id]) || plan.items[id];
     const total = st.execution_order.length;
-    const done = st.execution_order.filter((id) => ["restored", "skipped"].includes(plan.items[id].state)).length;
-    const cur = run.current && plan.items[run.current];
-    const last = (run.log || []).slice(-1)[0];
+    const done = st.execution_order.filter((id) => ["restored", "skipped"].includes(items(id).state)).length;
+    const cur = this._current();
+    const idle = ["idle", "done"].includes(run.status);
+    const dry = idle ? this._dry : run.dry_run;
+    const c = (n) => this._ctl(n);
+    const start = c("start");
+    const helpKey = run.status === "paused" ? (run.paused_reason === "restart" ? "paused_restart" : "paused_user")
+      : run.status === "done" && run.dry_run && st.simulation ? "done_sim" : run.status;
     let prompt = "";
     if (run.status === "waiting_user" && cur) {
+      const last = (run.log || []).slice(-1)[0];
       prompt = last && last.event === "join_timeout" ? `<p class="warn">${t.join_timeout}</p>`
-        : `<p class="warn"><b>${t.action_needed} — ${esc(cur.name)}</b><br>${esc(t.steps.pairing(cur.pairing))}</p>`;
+        : `<p class="warn gesture"><b>${t.action_needed} — ${esc(cur.name)}</b><br>${esc(t.steps.pairing(cur.pairing))}</p>`;
     }
-    const idle = ["idle", "done"].includes(run.status);
-    const stopped = ["paused", "waiting_user", "failed"].includes(run.status);
-    const log = (run.log || []).slice(-40).reverse().map((e) =>
-      `<li><small>${esc(new Date(e.at).toLocaleTimeString())}</small> ${esc(e.event)} ${esc(e.name || "")} ${esc(e.state ? t.states[e.state] || e.state : "")} ${esc(typeof e.detail === "string" ? e.detail : e.detail ? JSON.stringify(e.detail) : "")}</li>`).join("");
-    const dry = idle ? this._dry : run.dry_run;
-    return `<section><h2>${t.run}</h2>
-      <p class="${dry ? "info" : "danger"}">${dry ? t.dry_banner : t.real_banner}</p>
-      <label>${t.mode} <select data-act="mode" ${idle ? "" : "disabled"}>
-        <option value="step" ${this._mode === "step" ? "selected" : ""}>${t.step}</option>
-        <option value="auto" ${this._mode === "auto" ? "selected" : ""}>${t.auto}</option></select></label>
-      <label><input type="checkbox" data-act="dry" ${this._dry ? "checked" : ""} ${idle && this._env.can_run ? "" : "disabled"}> ${t.dry_run}</label>
-      ${this._btn("start", t.start, { disabled: !idle })}
-      ${this._btn("next", t.next, { disabled: !stopped })}
-      ${this._btn("pause", t.pause, { disabled: run.status !== "running" })}
-      ${this._btn("resume", t.resume, { disabled: !stopped })}
-      <p>${t.status} : <b>${esc(t.run_status[run.status] || run.status)}</b> · ${t.current} : ${esc(cur ? cur.name : t.none)}</p>
-      <progress max="${total || 1}" value="${done}"></progress> ${done}/${total}
+    const resumeTip = run.status === "waiting_user" ? t.tips.resume_waiting : t.tips.resume;
+    const optWhy = this._why("run_options");
+    const curBlock = cur ? `<div class="current-dev"><ha-icon class="dev" icon="${esc(iconOf(cur))}"></ha-icon>
+        <b>${esc(cur.name)}</b> · ${esc(cur.room || t.no_room)} · <small>${esc(cur.model_id || "")}</small>
+        · <span class="state ${esc(cur.state)}">${esc(t.states[cur.state] || cur.state)}</span>
+        ${this._btn("goto_current", t.show_in_plan, { tip: t.tips.goto_current })}
+        <p class="next-step"><b>${t.next_label} :</b> ${esc(this._nextStepText(cur, dry))}</p></div>`
+      : `<p class="current-dev">${t.no_current}</p>`;
+    const recent = (run.log || []).slice(-5).reverse().map((e) => this._logLine(e)).join("");
+    const full = (run.log || []).slice(-40).reverse().map((e) => this._logLine(e)).join("");
+    return `<section class="run-card ${dry ? "sim" : "real"}">
+      <div class="mode-banner ${dry ? "sim" : "real"}">${dry ? t.banner_sim : t.banner_real}</div>
+      <h2>${t.run}</h2>
+      <div class="options">
+        <label title="${esc(this._tipText(t.tips.mode, !idle, optWhy))}">${t.mode} <select data-act="mode" ${idle ? "" : "disabled"}
+          title="${esc(this._tipText(t.tips.mode, !idle, optWhy))}" aria-label="${esc(`${t.mode}: ${this._tipText(t.tips.mode, !idle, optWhy)}`)}">
+          <option value="step" ${this._mode === "step" ? "selected" : ""}>${t.step}</option>
+          <option value="auto" ${this._mode === "auto" ? "selected" : ""}>${t.auto}</option></select></label>
+        ${this._box("dry", ` ${t.dry_run}`, { checked: dry, disabled: !idle || !this._env.can_run, tip: t.tips.dry,
+          why: !this._env.can_run ? this._why("no_zha_real") : optWhy })}
+      </div>
+      <div class="buttons">
+        ${this._btn("start", t.start, { disabled: !start.enabled, tip: start.note === "ends_simulation" ? t.tips.start_ends_sim : t.tips.start, why: this._why(start.reason) })}
+        ${this._btn("next", t.next, { disabled: !c("next").enabled, tip: t.tips.next, why: this._why(c("next").reason) })}
+        ${this._btn("pause", t.pause, { disabled: !c("pause").enabled, tip: t.tips.pause, why: this._why(c("pause").reason) })}
+        ${this._btn("resume", run.status === "waiting_user" ? t.resume_done : t.resume, { disabled: !c("resume").enabled, tip: resumeTip, why: this._why(c("resume").reason) })}
+        ${c("simulation") === true ? this._btn("end_simulation", t.end_simulation, { disabled: !c("end_simulation").enabled, tip: t.tips.end_simulation, why: this._why(c("end_simulation").reason) }) : ""}
+        ${!idle || c("generate").reason === "plan_in_progress" ? this._btn("reset_plan", t.reset_plan, { disabled: !c("reset_plan").enabled, tip: t.tips.reset_plan, why: this._why(c("reset_plan").reason) }) : ""}
+      </div>
+      <p>${t.status} : <b>${esc(t.run_status[run.status] || run.status)}</b> — <span class="run-help">${esc(t.run_help[helpKey] || "")}</span></p>
+      <p><progress max="${total || 1}" value="${done}"></progress> ${done} / ${total}</p>
+      ${curBlock}
       ${prompt}
-      <h3>${t.log}</h3><ul class="log">${log}</ul></section>`;
+      ${recent ? `<h3>${t.recent}</h3><ul class="log recent">${recent}</ul>
+        <details><summary>${t.log}</summary><ul class="log">${full}</ul></details>` : ""}
+    </section>`;
   }
 
   _render() {
     if (!this._hass) return;
     const t = this.t;
     const body = this._state
-      ? this._emptySection() + this._backupSection() + this._planSection() + this._runSection() + this._diagSection()
+      ? this._emptySection() + this._backupSection() + this._runSection() + this._planSection() + this._diagSection()
       : `<p><span class="spinner"></span> ${t.busy}</p>`;
     const toasts = this._toasts.map((x) => `<div class="toast ${x.kind}" role="${x.kind === "error" ? "alert" : "status"}">
-      <span>${x.html}</span><button class="x" data-act="close_toast" data-id="${x.id}" title="${t.close}">×</button></div>`).join("");
+      <span>${x.html}</span><button class="x" data-act="close_toast" data-id="${x.id}" title="${esc(t.tips.close)}" aria-label="${esc(t.tips.close)}">×</button></div>`).join("");
     this.shadowRoot.innerHTML = `<style>
       :host { display: block; padding: 16px; font-family: var(--paper-font-body1_-_font-family, sans-serif); color: var(--primary-text-color); background: var(--primary-background-color); min-height: 100%; box-sizing: border-box; }
       section { background: var(--card-background-color, #fff); border-radius: 12px; padding: 12px 16px; margin: 12px 0; box-shadow: var(--ha-card-box-shadow, 0 1px 3px rgba(0,0,0,.2)); }
@@ -519,6 +820,14 @@ class Hue2ZhaPanel extends HTMLElement {
       a.cta { display: inline-block; margin: 0 0 8px; padding: 6px 12px; border-radius: 8px; background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); text-decoration: none; }
       table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: 6px; border-bottom: 1px solid var(--divider-color, #ddd); vertical-align: top; }
       tr.room td { background: var(--secondary-background-color, #f2f2f2); padding-top: 10px; } tr.room label { font-size: 15px; margin-right: 8px; }
+      section.run-card { position: sticky; top: 0; z-index: 5; max-height: 45vh; overflow: auto; border: 3px solid #1565c0; }
+      section.run-card.real { border-color: #c62828; }
+      .mode-banner { margin: -12px -16px 8px; padding: 8px 16px; font-weight: bold; color: #fff; background: #1565c0; border-radius: 9px 9px 0 0; letter-spacing: .02em; }
+      .mode-banner.real { background: #c62828; }
+      .current-dev { padding: 8px; border-radius: 8px; background: var(--secondary-background-color, #f5f5f5); }
+      .next-step { margin: 6px 0 0; font-size: 15px; } .gesture { font-size: 15px; } .buttons button { font-size: 14px; padding: 4px 10px; }
+      .toast .help { flex-basis: 100%; font-size: 13px; } .toast { flex-wrap: wrap; } .tag.sim { background: #e3f2fd; color: #0d47a1; }
+      tr.current td { background: #fff8e1; } ul.log.recent { max-height: none; }
       tr.dim { opacity: .55; } tr.current { outline: 2px solid var(--primary-color); } tr.details td { background: var(--secondary-background-color); }
       .tag { font-size: 11px; padding: 1px 6px; border-radius: 8px; background: var(--secondary-background-color); } .tag.warn { background: #ffe0b2; color: #6d4c00; } .tag.ok { background: #c8e6c9; color: #1b5e20; }
       .warn { color: var(--warning-color, #b26a00); } .err { color: var(--error-color, #b00020); }
@@ -539,6 +848,9 @@ class Hue2ZhaPanel extends HTMLElement {
     <div class="toasts">${toasts}</div>`;
     // `indeterminate` is a property only (no HTML attribute).
     this.shadowRoot.querySelectorAll("input[data-indeterminate]").forEach((b) => { b.indeterminate = true; });
+    // Follow the device being processed: scroll to its row once each time it changes.
+    const run = this._state?.run;
+    if (run && run.current && !["idle", "done"].includes(run.status)) this._scrollTo(run.current);
   }
 }
 

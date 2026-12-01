@@ -28,6 +28,32 @@ HA, sans hypothèse sur les appareils. Conception détaillée : [docs/design.md]
    Le mode réel demande de décocher la simulation et de taper `MIGRATE`. Il n'a jamais été
    essayé sur du vrai matériel (voir TODO.md).
 
+**Exécution en confiance.** La carte « 3. Exécution » reste collée en haut de l'écran : bandeau
+SIMULATION (bleu) ou MODE RÉEL (rouge), boutons, statut expliqué, progression x/N, appareil en cours
+(icône, nom, pièce, état) et **prochaine étape décrite avant de cliquer** (« Supprimer « Bureau » du
+bridge Hue — la lampe se réinitialise… »), dernières actions en clair. La ligne en cours est surlignée
+et la page la suit. En mode réel, la suppression du bridge et chaque geste physique demandé
+(reset d'un capteur…) sont confirmés.
+
+Chaque bouton n'est actif que dans l'état où il a un sens, et son infobulle dit ce qu'il fait et,
+s'il est grisé, pourquoi :
+
+| État | Actifs | Explication |
+|---|---|---|
+| inactif / terminé | Lancer | rien n'est en cours |
+| en cours (auto) | Pause | s'arrête après l'action en cours |
+| prêt pour l'étape suivante (pas à pas) | Étape suivante | une action par clic ; Reprendre ne sert qu'après une pause |
+| en pause (par vous, ou au redémarrage de HA) | Reprendre, Étape suivante | rien ne repart seul après un redémarrage |
+| attend votre action | « C'est fait — continuer », Ignorer | geste physique sur l'appareil |
+| échec | Réessayer, Ignorer (appareil en échec) | puis Reprendre |
+
+**Simulation séparée.** Une simulation travaille sur une copie du plan : le plan réel n'est jamais
+marqué « commencé ». « Terminer la simulation » l'abandonne ; décocher Simulation puis Lancer la
+termine et lance la vraie migration ; Régénérer reste possible. Seul un vrai run commencé bloque
+Régénérer : « Réinitialiser le plan » (avec confirmation) oublie le plan et l'exécution sans rien
+annuler sur les appareils, puis on régénère depuis l'état réel. Chaque message d'erreur dit quoi
+faire et propose le bouton correspondant.
+
 **Migrer une seule pièce.** Le tableau du plan est regroupé par pièce (dans l'ordre du plan).
 Chaque en-tête de pièce a un compteur (`3/5 à migrer`), une case « tout inclure / tout exclure »
 (à trois états : cochée, décochée, ou mixte quand la pièce est partiellement sélectionnée) et un
