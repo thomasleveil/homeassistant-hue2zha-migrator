@@ -407,3 +407,76 @@ async def test_an_automation_already_on_the_remote_is_a_conflict_left_to_the_use
     assert dimmer["state"] == "restored"
     assert dimmer["rules"] == {"status": "conflict", "ids": ["hue2zha_b1"], "conflicts": ["hue2zha_b1"]}
     assert any(e["event"] == "rules_conflict" for e in runner.run["log"])
+
+
+# --- batches: one confirmation for N devices, then they chain (Thomas: 50 devices = 50 confirmations) -----
+
+async def test_real_batch_chains_every_device_after_a_single_confirmation() -> None:
+    plan = _plan()
+    backend = MockBackend()
+    runner, _ = _runner(plan, backend)
+    await runner.start(dry_run=False, confirm="MIGRATE")
+    await runner.migrate(confirm_remove=True, batch="all")
+    assert runner.run["batch"]["ids"] == plan["order"] and runner.run["batch"]["total"] == 3
+    await runner.wait()
+    assert _states(plan) == ["restored"] * 3 and runner.run["status"] == "done"
+    assert [c[1] for c in backend.calls if c[0] == "delete"] == ["Lamp A", "Lamp B", "Dimmer"]
+    assert runner.run["batch"] is None
+    assert [e["event"] for e in runner.run["log"] if e["event"].startswith("batch")] == ["batch_start", "batch_next", "batch_next", "batch_end"]
+
+
+async def test_a_batch_needs_the_deletion_confirmed_once() -> None:
+    plan = _plan()
+    runner, _ = _runner(plan, MockBackend())
+    await runner.start(dry_run=False, confirm="MIGRATE")
+    with pytest.raises(RunError) as err:
+        await runner.migrate(batch="all")
+    assert err.value.code == "confirm_remove_required"
+
+
+async def test_a_single_device_is_a_batch_of_one() -> None:
+    plan = _plan()
+    runner, _ = _runner(plan, MockBackend())
+    await runner.start(dry_run=False, confirm="MIGRATE")
+    await runner.migrate(confirm_remove=True, batch="one")
+    await runner.wait()
+    assert _states(plan) == ["restored", "pending", "pending"] and runner.run["status"] == "ready"
+    assert runner.run["batch"] is None
+
+
+async def test_stop_the_batch_between_two_devices() -> None:
+    plan = _plan()
+    backend = MockBackend(joins=None)  # the first device waits for its join: time to click Stop
+    runner, _ = _runner(plan, backend, join_timeout=5)
+    await runner.start(dry_run=False, confirm="MIGRATE")
+    await runner.migrate(confirm_remove=True, batch="all")
+    for _ in range(50):
+        await asyncio.sleep(0)
+    assert controls(plan, runner.run)["batch_stop"]["enabled"] is True
+    runner.stop_batch()
+    assert runner.run["batch"]["stop"] is True and controls(plan, runner.run)["batch_stop"]["reason"] == "batch_stopping"
+    backend.joined.set()
+    await runner.wait()
+    assert _states(plan) == ["restored", "pending", "pending"]  # the current device is finished, never cut
+    assert runner.run["status"] == "ready" and runner.run["batch"] is None
+    assert any(e["event"] == "batch_end" and e["detail"] == {"stopped": True, "done": 1} for e in runner.run["log"])
+
+
+async def test_the_batch_waits_for_the_review_then_goes_on() -> None:
+    plan = _plan()
+    backend = MockBackend()
+    backend.rules = {"Lamp A": [{"id": "hue2zha_a", "alias": "a", "config": {}, "notes": []}]}
+    runner, _ = _runner(plan, backend)
+    await runner.start(dry_run=False, confirm="MIGRATE")
+    await runner.migrate(confirm_remove=True, batch="all")
+    await runner.wait()
+    assert runner.run["status"] == "review" and runner.run["batch"] is not None
+    await runner.apply_rules()
+    await runner.wait()
+    assert _states(plan) == ["restored"] * 3 and runner.run["status"] == "done"
+
+
+async def test_no_batch_no_stop_button() -> None:
+    plan = _plan()
+    runner, _ = _runner(plan, MockBackend())
+    assert controls(plan, runner.run)["batch_stop"] == {"enabled": False, "reason": "no_batch"}
