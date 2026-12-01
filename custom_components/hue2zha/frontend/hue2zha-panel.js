@@ -270,6 +270,7 @@ const RUN_I18N = {
     ready_sim: "Simulation: one click runs every step; the pairing is simulated after a few seconds.",
     review_title: (n) => `${n} automation(s) to recreate`, review_intro: "Generated from the Hue rules of this device. Check, then create them (or later: they stay available below).",
     review_zha: "triggered by the ZHA device", review_hue: "the source stays on Hue (hue_event): only the migrated lights are driven",
+    review_helpers: (n) => `${n} helper(s) created if missing (cycle index, windows in seconds — adjustable in Settings > Helpers)`,
     review_devices: "Devices", review_scenes: (n) => `${n} scene(s) generated`, review_notes: "To know",
     yaml: "YAML (automation and scenes)",
     notes: { smart_scene_approx: "Hue smart scene: replaced by the scene of the current time slot.", dynamic_scene_static: "Dynamic scene: recreated as a static scene.",
@@ -311,8 +312,8 @@ const RUN_I18N = {
       reapply: "Write the settings saved in the backup again on the migrated devices", rules_list: "Show the automations generated for the devices migrated so far" },
     why: { not_waiting: "only while waiting for the pairing", no_review: "no automation to validate", review: "validate the automations first (Create or Later)",
       confirm_remove_required: "the deletion from the Hue bridge must be confirmed", running: "a device is being migrated: wait for it",
-      not_started: "click Start first", failed_device: "a device failed: Retry or Skip it first" },
-    err_help: { confirm_remove_required: "Click “Migrate this device” and confirm the deletion.", running: "Wait for the current device.", review: "Create the automations or click Later." },
+      helpers_missing: "the helpers of the automation are missing", not_started: "click Start first", failed_device: "a device failed: Retry or Skip it first" },
+    err_help: { helpers_missing: "Click Create again: the panel creates the missing helpers first.", confirm_remove_required: "Click “Migrate this device” and confirm the deletion.", running: "Wait for the current device.", review: "Create the automations or click Later." },
     states: { configured: "settings restored" },
   },
   fr: {
@@ -337,6 +338,7 @@ const RUN_I18N = {
     ready_sim: "Simulation : un clic enchaîne toutes les étapes ; l'appairage est simulé après quelques secondes.",
     review_title: (n) => `${n} automatisation(s) à recréer`, review_intro: "Générées depuis les règles Hue de cet appareil. Vérifiez, puis créez-les (ou plus tard : elles restent disponibles plus bas).",
     review_zha: "déclenchée par l'appareil ZHA", review_hue: "la source reste sur Hue (hue_event) : seules les lampes migrées sont pilotées",
+    review_helpers: (n) => `${n} entrée(s) d'aide créée(s) si absentes (index du cycle, fenêtres en secondes — réglables dans Paramètres > Entrées)`,
     review_devices: "Appareils", review_scenes: (n) => `${n} scène(s) générée(s)`, review_notes: "À savoir",
     yaml: "YAML (automatisation et scènes)",
     notes: { smart_scene_approx: "Scène intelligente Hue : remplacée par la scène de la plage horaire en cours.", dynamic_scene_static: "Scène dynamique : recréée en scène fixe.",
@@ -378,8 +380,8 @@ const RUN_I18N = {
       reapply: "Réécrit sur les appareils migrés les réglages enregistrés dans la sauvegarde", rules_list: "Affiche les automatisations générées pour les appareils déjà migrés" },
     why: { not_waiting: "seulement pendant l'attente de l'appairage", no_review: "aucune automatisation à valider", review: "validez d'abord les automatisations (Créer ou Plus tard)",
       confirm_remove_required: "la suppression du bridge Hue doit être confirmée", running: "un appareil est en cours de migration : attendez-le",
-      not_started: "cliquez d'abord Lancer", failed_device: "un appareil a échoué : réessayez-le ou passez-le" },
-    err_help: { confirm_remove_required: "Cliquez « Migrer cet appareil » et confirmez la suppression.", running: "Attendez la fin de l'appareil en cours.", review: "Créez les automatisations ou cliquez Plus tard." },
+      helpers_missing: "les entrées d'aide de l'automatisation manquent", not_started: "cliquez d'abord Lancer", failed_device: "un appareil a échoué : réessayez-le ou passez-le" },
+    err_help: { helpers_missing: "Cliquez à nouveau Créer : le panneau crée d'abord les entrées d'aide manquantes.", confirm_remove_required: "Cliquez « Migrer cet appareil » et confirmez la suppression.", running: "Attendez la fin de l'appareil en cours.", review: "Créez les automatisations ou cliquez Plus tard." },
     states: { configured: "réglages repris" },
   },
 };
@@ -601,7 +603,7 @@ class Hue2ZhaPanel extends HTMLElement {
       start: () => this._start(),
       migrate: () => this._migrate(),
       stop: () => this._call("run/stop", {}, { busy: "stop" }),
-      rules_apply: () => this._call("run/rules_apply", {}, { busy: "rules_apply" }),
+      rules_apply: () => this._applyRules(),
       rules_later: () => this._call("run/rules_later", {}, { busy: "rules_later" }),
       rules_list: () => this._loadRules(),
       rules_create: () => this._createRules([id]),
@@ -649,6 +651,31 @@ class Hue2ZhaPanel extends HTMLElement {
     await this._call("run/migrate", { confirm_remove: Boolean(mig.confirm_remove) }, { busy: "migrate" });
   }
 
+  // Helpers (input_number / input_datetime / input_boolean) used by the automations: created with the
+  // standard helper API (as in Settings > Helpers), only when missing, never with an initial value.
+  async _ensureHelpers(props) {
+    const states = this._hass.states || {};
+    const todo = [...new Map(props.flatMap((p) => p.helpers || []).map((h) => [h.entity_id, h])).values()].filter((h) => !states[h.entity_id]);
+    for (const h of todo) {
+      await this._withTimeout(this._hass.connection.sendMessagePromise({ type: `${h.domain}/create`, name: h.name, ...h.config }), this.timeouts.default);
+      if (h.value !== null && h.value !== undefined && this._hass.callService) await this._hass.callService(h.domain, "set_value", { entity_id: h.entity_id, value: h.value });
+    }
+    return todo.length;
+  }
+
+  async _withHelpers(props, busy) {
+    if (this._state?.run?.dry_run && busy === "rules_apply") return true;
+    this._busy.add(busy); this._render();
+    try { await this._ensureHelpers(props); return true; } catch (e) {
+      this._report("helpers/create", e); this._toast("error", this._errorText(e), this._errorExtra(e)); return false;
+    } finally { this._busy.delete(busy); this._render(); }
+  }
+
+  async _applyRules() {
+    if (!(await this._withHelpers(this._state?.run?.review || [], "rules_apply"))) return;
+    await this._call("run/rules_apply", {}, { busy: "rules_apply" });
+  }
+
   async _reapply() {
     if (!confirm(this.t.confirm_reapply)) return;
     const res = await this._call("device/settings", {}, { busy: "reapply" });
@@ -663,6 +690,7 @@ class Hue2ZhaPanel extends HTMLElement {
   async _createRules(ids) {
     const names = (this._rulesList || []).filter((p) => ids.includes(p.id)).map((p) => p.config.alias);
     if (!confirm(this.t.confirm_rules(names))) return;
+    if (!(await this._withHelpers((this._rulesList || []).filter((p) => ids.includes(p.id)), `rules_create:${ids[0]}`))) return;
     const res = await this._call("rules/create", { ids }, { busy: `rules_create:${ids[0]}` });
     if (res) { this._toast("success", esc(this.t.rules_done(ids.length))); await this._loadRules(); }
   }
@@ -1008,6 +1036,7 @@ class Hue2ZhaPanel extends HTMLElement {
         <b>${esc(p.config.alias)}</b> — <small>${esc(p.source_on_hue ? t.review_hue : t.review_zha)}</small>
         <div><small>${t.review_devices}${t.colon} ${esc(p.devices.map((d) => names[d] || d).join(", "))}
           · ${esc(t.review_scenes(p.scenes.length))}${p.scenes.length ? `${this.t.colon} ${esc(p.scenes.map((s) => s.name).join(", "))}` : ""}</small></div>
+        ${(p.helpers || []).length ? `<div><small>${esc(t.review_helpers((p.helpers || []).length))}</small></div>` : ""}
         ${p.notes.length ? `<ul class="notes">${p.notes.map((n) => `<li>${esc(this._noteText(n))}</li>`).join("")}</ul>` : ""}
         <details><summary>${t.yaml}</summary><pre>${esc(p.yaml)}</pre></details></div>`).join("");
     return `<div class="review"><h3>${esc(t.review_title(props.length))}</h3><p class="hint">${t.review_intro}</p>${cards}

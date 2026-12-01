@@ -106,7 +106,7 @@ async def test_create_rules_refuses_while_helpers_are_missing(hass: HomeAssistan
     prop = {"id": "hue2zha_x", "helpers": [helper], "config": {"id": "hue2zha_x", "alias": "x", "triggers": [], "actions": []}}
     with pytest.raises(RunError) as err:
         await _backend(hass).create_rules([prop])
-    assert err.value.reason == "helpers_missing" and not (tmp_path / "automations.yaml").exists()
+    assert err.value.code == "helpers_missing" and not (tmp_path / "automations.yaml").exists()
     hass.states.async_set("input_boolean.hue2zha_b_variation_montante", "off")
     assert (await _backend(hass).create_rules([prop]))["created"] == ["hue2zha_x"]
 
@@ -142,3 +142,17 @@ async def test_restore_renames_battery_and_secondary_entities(hass: HomeAssistan
     assert ids == {"sensor.bouton_bureau_battery", "sensor.bouton_bureau_rssi", "sensor.bouton_bureau_lqi"}
     assert set(result["hue_only"]) == {"event.bouton_bureau_button_1", "sensor.bouton_bureau_zigbee_connectivity"}
     assert result["manual"] == []
+
+
+async def test_rules_use_the_current_entity_ids_of_lights_left_on_hue(hass: HomeAssistant) -> None:
+    """Scenes target the final entity ids: a Hue light renamed since the backup keeps working."""
+    hue = MockConfigEntry(domain="hue", title="Hue")
+    hue.add_to_hass(hass)
+    er.async_get(hass).async_get_or_create("light", "hue", "light-k", config_entry=hue, suggested_object_id="cuisine_renamed")
+    backup = {"bridges": [{"entry_id": "e", "resources": [
+        {"id": "light-k", "type": "light", "owner": {"rid": "dev-k", "rtype": "device"}}]}],
+        "ha": {"devices": {"dev-k": {"device_id": "hd", "entities": [
+            {"platform": "hue", "unique_id": "light-k", "entity_id": "light.cuisine"}]}}}}
+    b = HABackend(hass, bridges={}, backup=backup)
+    ctx = b.rules_context(set(), {"items": {}})
+    assert ctx["light_entities"]["light-k"] == "light.cuisine_renamed"

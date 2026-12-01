@@ -180,6 +180,10 @@ class HABackend:
 
         ctx = context_from_backup(self.backup or {}, migrated)
         ent_reg = er.async_get(self.hass)
+        for uid in list(ctx["light_entities"]):  # lights still on Hue: their current id (renamed since the backup?)
+            current = ent_reg.async_get_entity_id("light", "hue", uid)
+            if current:
+                ctx["light_entities"][uid] = current
         for item in plan["items"].values():
             if item["hue_device_id"] not in migrated or not item.get("mac"):
                 continue
@@ -220,7 +224,12 @@ class HABackend:
         """Scenes to scenes.yaml, automations to automations.yaml (same id: replaced, never duplicated),
         then reload both. Same files and reloads as the Home Assistant scene/automation editors."""
         from .rules import slug
+        from .runner import RunError
 
+        missing = sorted({h["entity_id"] for p in proposals for h in p.get("helpers") or []
+                          if self.hass.states.get(h["entity_id"]) is None})
+        if missing:  # created first by the panel (Settings > Helpers API); without them the automation half-works
+            raise RunError(f"helpers missing: {', '.join(missing)}", "helpers_missing")
         scenes = list({sc["id"]: sc for p in proposals for sc in p.get("scenes") or []}.values())
         configs = [p["config"] for p in proposals]
         if scenes:

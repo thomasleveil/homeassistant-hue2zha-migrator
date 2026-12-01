@@ -29,12 +29,17 @@ ZHA_SUBTYPES = {
 # Hue behavior event -> (ZHA device trigger type, hue_event type)
 EVENTS = {
     "on_initial_press": ("remote_button_short_press", "initial_press"),
-    "on_short_release": ("remote_button_short_release", "short_release"),
+    # the Philips quirk fires remote_button_short_press for a short click (validated on a RDM005); short_release
+    # is not used as well, or each click would run twice
+    "on_short_release": ("remote_button_short_press", "short_release"),
     "on_long_press": ("remote_button_long_press", "long_press"),
     "on_repeat": ("remote_button_long_press", "repeat"),  # ZHA repeats the long press while held
     "on_long_release": ("remote_button_long_release", "long_release"),
 }
 DIM_STEP = 15
+MIN_LEVEL = 3  # lowest ZHA level sent: level 1 is the ZCL MinLevel, invisible on most Hue lamps
+CYCLE_WINDOW = 8  # s: short presses closer than this cycle through the time slots (Hue time_based_extended)
+DIM_WINDOW = 10  # s: without a long press for this long, dimming starts downwards again
 
 
 def _index(resources: list[dict]) -> dict[str, dict]:
@@ -48,6 +53,7 @@ class _Gen:
         self.migrated: set[str] = set(ctx.get("migrated") or ())
         self.light_owner = {r["id"]: (r.get("owner") or {}).get("rid") for r in resources if r.get("type") == "light"}
         self.scenes: dict[str, dict] = {}  # HA scenes needed by the current behavior
+        self.helpers: dict[str, dict] = {}  # HA helpers (input_*) needed by the current behavior
 
     # --- references ---------------------------------------------------------------------------------
     def name(self, rid: str | None) -> str:
@@ -82,13 +88,19 @@ class _Gen:
         return [e for e in (self.entity(lid) for lid in lights) if e]
 
     # --- actions ------------------------------------------------------------------------------------
-    def scene_steps(self, ref: dict, allowed: set[str], notes: set[str], start: str | None = None) -> list[dict]:
+    def floor(self, light_rid: str) -> int:
+        """Hue 0 % is the lamp's own minimum (min_dim_level, in %): never send ZHA level 1 (off-looking)."""
+        mdl = ((self.r.get(light_rid) or {}).get("dimming") or {}).get("min_dim_level") or 0
+        return max(MIN_LEVEL, round(mdl * 2.54))
+
+    def scene_entities(self, ref: dict, allowed: set[str], notes: set[str]) -> tuple[dict, bool, dict]:
+        """Light-by-light states of a Hue scene (or the current-slot scene of a smart scene)."""
         res = self.r.get(ref.get("rid", "")) or {}
         if ref.get("rtype") == "smart_scene":
             notes.add("smart_scene_approx")
             slots = ((res.get("week_timeslots") or [{}])[0]).get("timeslots") or []
             target = slots[0]["target"] if slots else None
-            return self.scene_steps(target, allowed, notes) if target else []
+            return self.scene_entities(target, allowed, notes) if target else ({}, False, res)
         if (res.get("palette") or {}).get("color") and len(res["palette"]["color"]) > 1:
             notes.add("dynamic_scene_static")
         entities: dict[str, dict] = {}
@@ -110,29 +122,57 @@ class _Gen:
                 continue
             st: dict[str, Any] = {"state": "on"}
             if (a.get("dimming") or {}).get("brightness") is not None:
-                st["brightness"] = max(1, min(254, round(a["dimming"]["brightness"] * 254 / 100)))
+                st["brightness"] = max(self.floor(lid), min(254, round(a["dimming"]["brightness"] * 2.54)))
             if (a.get("color_temperature") or {}).get("mirek"):
                 st["color_temp_kelvin"] = round(1_000_000 / a["color_temperature"]["mirek"])
             elif (a.get("color") or {}).get("xy"):
                 xy = a["color"]["xy"]
                 st["xy_color"] = [round(xy["x"], 4), round(xy["y"], 4)]
             entities[ent] = st
+        return entities, partial, res
+
+    def scene_for(self, refs: list[dict], allowed: set[str], notes: set[str]) -> str | None:
+        """One Home Assistant scene for the Hue scenes recalled together (e.g. the same slot in several
+        rooms): "hue2zha – Séjour+Cuisine Lecture" -> scene.hue2zha_sejour_cuisine_lecture."""
+        entities: dict[str, dict] = {}
+        groups: list[str] = []
+        names: list[str] = []
+        partial = False
+        for ref in refs:
+            ents, part, res = self.scene_entities(ref, allowed, notes)
+            if not ents:
+                partial = partial or part
+                continue
+            entities.update(ents)
+            partial = partial or part
+            group = self.name((res.get("group") or {}).get("rid"))
+            if group not in groups:
+                groups.append(group)
+            if self.name(res.get("id")) not in names:
+                names.append(self.name(res.get("id")))
         if not entities:
-            return []
-        group = res.get("group") or {}
-        name = f"{self.name(group.get('rid'))} {self.name(res.get('id'))}" + (" (ZHA)" if partial else "")
-        sid = f"hue2zha_{res['id']}" + ("_zha" if partial else "")
+            return None
+        name = f"hue2zha – {'+'.join(groups)} {' / '.join(names)}" + (" (ZHA)" if partial else "")
+        sid = slug(name)
         self.scenes[sid] = {"id": sid, "name": name, "icon": "mdi:palette", "entities": entities}
-        return [{"action": "scene.turn_on", "target": {"entity_id": f"scene.{slug(name)}"}}]
+        return f"scene.{sid}"
+
+    def scene_steps(self, ref: dict, allowed: set[str], notes: set[str]) -> list[dict]:
+        eid = self.scene_for([ref], allowed, notes)
+        return [{"action": "scene.turn_on", "target": {"entity_id": eid}, "data": {"transition": 0.4}}] if eid else []
 
     def recall_steps(self, actions: list, lights: list[str], allowed: set[str], notes: set[str]) -> list[dict]:
         steps: list[dict] = []
+        refs: list[dict] = []
         for item in actions or []:
             act = item.get("action", item) if isinstance(item, dict) else item
             if isinstance(act, dict) and "recall" in act:
-                steps += self.scene_steps(act["recall"], allowed, notes)
+                refs.append(act["recall"])
             elif act == "all_off":
                 steps += self.off(lights)
+        eid = self.scene_for(refs, allowed, notes) if refs else None
+        if eid:
+            steps.append({"action": "scene.turn_on", "target": {"entity_id": eid}, "data": {"transition": 0.4}})
         return steps
 
     def off(self, lights: list[str]) -> list[dict]:
@@ -200,7 +240,12 @@ class _Gen:
         return list(dict.fromkeys(self.light_owner[lid] for lid in lights if self.light_owner.get(lid)))
 
     def button(self, b: dict) -> dict | None:
+        """Hue button rule -> one automation. Behaviour reproduced as validated on a real RDM005 (01/12/2026):
+        short press (ZHA remote_button_short_press only) = toggle with the scene of the current time slot,
+        further short presses within a window cycle through the slots; long press = dimming, first down,
+        alternating at each release, back to down after a short press or a pause."""
         self.scenes = {}
+        self.helpers = {}
         cfg = b.get("configuration") or {}
         dev_id = (cfg.get("device") or {}).get("rid")
         dev = self.r.get(dev_id or "") or {}
@@ -210,30 +255,45 @@ class _Gen:
         triggers: list[dict] = []
         branches: list[dict] = []
         all_lights: list[str] = []
-        for bid, bcfg in (cfg.get("buttons") or {}).items():
+        buttons = cfg.get("buttons") or {}
+        for bid, bcfg in buttons.items():
             cid = ((self.r.get(bid) or {}).get("metadata") or {}).get("control_id") or 1
             lights = self.where_lights(bcfg.get("where") or cfg.get("where"))
             allowed = set(lights) if src_migrated else {lid for lid in lights if self.light_owner.get(lid) in self.migrated}
             if not allowed:
                 continue
             all_lights += [lid for lid in lights if lid not in all_lights]
-            for event, ev in sorted(bcfg.items()):
-                if event == "where" or event not in EVENTS:
-                    continue
-                steps = self.event_steps(ev, lights, allowed, notes)
+            targets = [lid for lid in lights if lid in allowed]
+            base = f"hue2zha {self.name(dev_id)}" + (f" b{cid}" if len(buttons) > 1 else "")
+            short_ev = bcfg.get("on_short_release") or bcfg.get("on_initial_press")
+            hold_ev = bcfg.get("on_repeat") or bcfg.get("on_long_press")
+            alternate = (hold_ev or {}).get("action") == "dim_alternate"
+            handlers: list[tuple[str, str, list[dict]]] = []
+            if short_ev:
+                steps = self.short_steps(short_ev, targets, allowed, notes, base)
+                if alternate and steps:
+                    steps.append({"action": "input_boolean.turn_off", "target": {"entity_id": self.direction(base)}})
+                handlers.append(("short", "on_short_release" if bcfg.get("on_short_release") else "on_initial_press", steps))
+            if hold_ev:
+                steps = self.dim_alternate(targets, base) if alternate else self.event_steps(hold_ev, lights, allowed, notes)
+                handlers.append(("hold", "on_repeat" if bcfg.get("on_repeat") else "on_long_press", steps))
+            release = self.event_steps(bcfg["on_long_release"], lights, allowed, notes) if bcfg.get("on_long_release") else []
+            if alternate:
+                release = [{"action": "input_boolean.toggle", "target": {"entity_id": self.direction(base)}},
+                           self.stamp(self.helper(base, "dernier appui long", "input_datetime", {"has_date": True, "has_time": True}))] + release
+            if release:
+                handlers.append(("release", "on_long_release", release))
+            for key, event, steps in handlers:
                 if not steps:
                     continue
                 zha_type, hue_type = EVENTS[event]
-                tid = f"b{cid}_{event[3:]}"
+                tid = f"b{cid}_{key}"
                 if src_migrated:
                     names = ZHA_SUBTYPES.get(model.upper())
                     if names is None or model.upper() == "RWL022":
                         notes.add("zha_trigger_to_check")
-                    if event == "on_long_press":
-                        notes.add("long_press_repeats_in_zha")
-                    trig = {"trigger": "device", "domain": "zha", "id": tid,
-                            "device_id": self._device_id(dev_id, zha=True, notes=notes),
-                            "type": zha_type, "subtype": (names or {}).get(cid, f"button_{cid}")}
+                    trig = {"trigger": "device", "domain": "zha", "device_id": self._device_id(dev_id, zha=True, notes=notes),
+                            "type": zha_type, "subtype": (names or {}).get(cid, f"button_{cid}"), "id": tid}
                 else:
                     trig = {"trigger": "event", "event_type": "hue_event", "id": tid,
                             "event_data": {"device_id": self._device_id(dev_id, zha=False, notes=notes),
@@ -245,8 +305,94 @@ class _Gen:
         involved = [dev_id] + [o for o in self.owners(all_lights) if o != dev_id]
         return self._proposal(b, dev_id, involved, triggers, branches, notes, src_migrated, mode="queued")
 
+    # --- helpers (created by the panel with the standard helper API, never with `initial`) -----------
+    def helper(self, base: str, label: str, domain: str, config: dict, value: Any = None) -> str:
+        name = f"{base} {label}"
+        eid = f"{domain}.{slug(name)}"
+        self.helpers[eid] = {"domain": domain, "name": name, "entity_id": eid, "config": config, "value": value}
+        return eid
+
+    def direction(self, base: str) -> str:
+        return self.helper(base, "variation montante", "input_boolean", {"icon": "mdi:arrow-up-down"})
+
+    @staticmethod
+    def stamp(eid: str) -> dict:
+        return {"action": "input_datetime.set_datetime", "target": {"entity_id": eid}, "data": {"timestamp": "{{ now().timestamp() }}"}}
+
+    @staticmethod
+    def since(eid: str) -> str:
+        return f"now().timestamp() - (state_attr('{eid}', 'timestamp') | float(0))"
+
+    def short_steps(self, ev: dict, targets: list[str], allowed: set[str], notes: set[str], base: str) -> list[dict]:
+        kind = next((k for k in ev if k.startswith("time_based")), None)
+        value = ev.get(kind) if kind else None
+        if not isinstance(value, dict) or not value.get("slots"):
+            return self.event_steps(ev, targets, allowed, notes)
+        slots = []
+        for sl in value["slots"]:
+            refs = [a["action"]["recall"] for a in sl.get("actions", [])
+                    if isinstance(a, dict) and isinstance(a.get("action"), dict) and "recall" in a["action"]]
+            eid = self.scene_for(refs, allowed, notes)
+            if eid:
+                t = (sl.get("start_time") or {}).get("time", sl.get("start_time") or {})
+                slots.append((t.get("hour", 0) * 60 + t.get("minute", 0), eid))
+        if not slots:
+            return []
+        slots.sort()
+        n = len(slots)
+        expr = " else ".join(f"{i} if {slots[i][0]} <= m < {slots[i + 1][0]}" for i in range(n - 1))
+        slot_tpl = "{% set m = now().hour * 60 + now().minute %}{{ " + (f"{expr} else {n - 1}" if n > 1 else "0") + " }}"
+        with_off = (value.get("with_off") or {}).get("enabled")
+        cycle = kind == "time_based_extended" and n > 1
+        variables: dict[str, Any] = {"lights": self.entities(targets), "scenes": [e for _, e in slots], "slot": slot_tpl,
+                                     "lit": "{{ lights | select('is_state', 'on') | list | count > 0 }}"}
+        recall_slot = [{"action": "scene.turn_on", "target": {"entity_id": "{{ scenes[slot | int] }}"}, "data": {"transition": 0.4}}]
+        branches = []
+        tail: list[dict] = []
+        if cycle:
+            index = self.helper(base, "index scene", "input_number", {"min": 0, "max": n - 1, "step": 1, "mode": "box", "icon": "mdi:palette"})
+            window = self.helper(base, "fenetre cycle", "input_number",
+                                 {"min": 1, "max": 60, "step": 1, "mode": "box", "unit_of_measurement": "s", "icon": "mdi:timer-outline"}, CYCLE_WINDOW)
+            last = self.helper(base, "dernier appui court", "input_datetime", {"has_date": True, "has_time": True})
+            variables |= {"window": f"{{{{ states('{window}') | float({CYCLE_WINDOW}) }}}}", "since": f"{{{{ {self.since(last)} }}}}",
+                          "next": f"{{{{ (states('{index}') | float(0) | int + 1) % {n} }}}}"}
+            branches.append({"conditions": [{"condition": "template", "value_template": "{{ lit and since < window }}"}],
+                             "sequence": [{"action": "scene.turn_on", "target": {"entity_id": "{{ scenes[next | int] }}"},
+                                           "data": {"transition": 0.4}},
+                                          {"action": "input_number.set_value", "target": {"entity_id": index}, "data": {"value": "{{ next }}"}}]})
+            recall_slot = recall_slot + [{"action": "input_number.set_value", "target": {"entity_id": index}, "data": {"value": "{{ slot }}"}}]
+            tail = [self.stamp(last)]
+        if with_off:
+            branches.append({"conditions": [{"condition": "template", "value_template": "{{ lit }}"}],
+                             "sequence": [{"action": "light.turn_off", "target": {"entity_id": "{{ lights }}"}, "data": {"transition": 0.4}}]})
+        body = [{"choose": branches, "default": recall_slot}] if branches else recall_slot
+        return [{"variables": variables}, *body, *tail]
+
+    def dim_alternate(self, targets: list[str], base: str) -> list[dict]:
+        direction = self.direction(base)
+        window = self.helper(base, "fenetre variation", "input_number",
+                             {"min": 1, "max": 60, "step": 1, "mode": "box", "unit_of_measurement": "s", "icon": "mdi:timer-outline"}, DIM_WINDOW)
+        last = self.helper(base, "dernier appui long", "input_datetime", {"has_date": True, "has_time": True})
+        down = round(DIM_STEP * 2.54)
+        return [
+            {"variables": {"lights": self.entities(targets)}},
+            {"if": [{"condition": "template", "value_template": f"{{{{ {self.since(last)} > (states('{window}') | float({DIM_WINDOW})) }}}}"}],
+             "then": [{"action": "input_boolean.turn_off", "target": {"entity_id": direction}}]},
+            {"if": [{"condition": "template", "value_template": "{{ lights | select('is_state', 'on') | list | count == 0 }}"}],
+             "then": [{"action": "input_boolean.turn_on", "target": {"entity_id": direction}}]},
+            {"if": [{"condition": "state", "entity_id": direction, "state": "on"}],
+             "then": [{"action": "light.turn_on", "target": {"entity_id": "{{ (lights | select('is_state', 'on') | list) or lights }}"},
+                       "data": {"brightness_step_pct": DIM_STEP, "transition": 0.8}}],
+             "else": [{"repeat": {"for_each": "{{ lights | select('is_state', 'on') | list }}", "sequence": [
+                 {"action": "light.turn_on", "target": {"entity_id": "{{ repeat.item }}"},
+                  "data": {"brightness": f"{{{{ [{MIN_LEVEL}, (state_attr(repeat.item, 'brightness') | int(0)) - {down}] | max }}}}",
+                           "transition": 0.8}}]}}]},
+            self.stamp(last),
+        ]
+
     def motion(self, b: dict) -> dict | None:
         self.scenes = {}
+        self.helpers = {}
         cfg = b.get("configuration") or {}
         motion = cfg.get("motion") or cfg
         daylight = (cfg.get("settings") or {}).get("daylight_sensitivity") or (
@@ -310,17 +456,23 @@ class _Gen:
         pid = f"hue2zha_{b['id']}"
         config = {"id": pid, "alias": f"Hue → ZHA: {name}",
                   "description": f"Generated by hue2zha from the Hue behavior “{name}”.",
-                  "mode": mode, "max": 10, "triggers": triggers, "conditions": [],
+                  "mode": mode, "max": 20, "max_exceeded": "silent", "triggers": triggers, "conditions": [],
                   "actions": [{"choose": branches}]}
         if mode != "queued":
             config.pop("max")
+            config.pop("max_exceeded")
+        helpers = list(self.helpers.values())
         scenes = list(self.scenes.values())
         text = yaml.safe_dump([config], allow_unicode=True, sort_keys=False, width=120)
         if scenes:
             text = ("# scenes.yaml\n" + yaml.safe_dump(scenes, allow_unicode=True, sort_keys=False, width=120)
                     + "\n# automations.yaml\n" + text)
+        if helpers:
+            text = ("# helpers (created through Settings > Helpers, no initial value)\n"
+                    + yaml.safe_dump(helpers, allow_unicode=True, sort_keys=False, width=120) + "\n" + text)
         return {"id": pid, "behavior": name, "behavior_id": b["id"], "source": source, "source_on_hue": not src_migrated,
                 "devices": [d for d in involved if d], "notes": sorted(notes), "config": config, "scenes": scenes,
+                "helpers": helpers,
                 "yaml": text}
 
 

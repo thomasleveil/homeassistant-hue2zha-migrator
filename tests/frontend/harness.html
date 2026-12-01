@@ -9,16 +9,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = {};
 
 function mount({ responses = {}, base = state, env = base.environment, plan = base.plan, lang = "en",
-                 fetchStatus = 200 } = {}) {
-  const sent = [], fetched = [];
+                 fetchStatus = 200, hassStates = undefined } = {}) {
+  const sent = [], fetched = [], services = [];
   const st = { ...base, environment: env, plan };
   const el = document.createElement("hue2zha-panel");
   el.timeouts = { default: 300, long: 300 };
   document.body.appendChild(el);
-  el.hass = { language: lang, fetchWithAuth: async (url) => { fetched.push(url); return new Response("PK", { status: fetchStatus }); }, connection: {
+  el.hass = { language: lang, states: hassStates, callService: async (d, s, data) => { services.push([d, s, data]); }, fetchWithAuth: async (url) => { fetched.push(url); return new Response("PK", { status: fetchStatus }); }, connection: {
     subscribeMessage: async () => () => {},
     sendMessagePromise: (m) => { sent.push(m); const r = responses[m.type]; return r ? r(m) : Promise.resolve(st); } } };
-  return { el, sent, fetched, q: (s) => el.shadowRoot.querySelector(s), qa: (s) => [...el.shadowRoot.querySelectorAll(s)] };
+  return { el, sent, fetched, services, q: (s) => el.shadowRoot.querySelector(s), qa: (s) => [...el.shadowRoot.querySelectorAll(s)] };
 }
 
 async function test(name, fn) {
@@ -305,6 +305,17 @@ await test("review_summary_yaml_create_or_later", async () => {
   r.querySelector('[data-act="rules_apply"]').click(); await sleep(30);
   inRun(p, '.review [data-act="rules_later"]').click(); await sleep(30);
   assert(sentTypes(p).includes("hue2zha/run/rules_apply") && sentTypes(p).includes("hue2zha/run/rules_later"), JSON.stringify(sentTypes(p)));
+});
+
+await test("create_rules_creates_missing_helpers_first", async () => {
+  const p = mount({ base: states.run_review, hassStates: { "input_boolean.hue2zha_dimmer_variation_montante": { state: "off" } } }); await sleep(30);
+  assert(/2 helper/.test(inRun(p, ".review").textContent), "helpers not announced");
+  inRun(p, '.review [data-act="rules_apply"]').click(); await sleep(50);
+  const types = sentTypes(p);
+  assert(JSON.stringify(types.filter((t) => t !== "hue2zha/state")) === '["input_number/create","hue2zha/run/rules_apply"]', JSON.stringify(types));
+  const create = p.sent.find((m) => m.type === "input_number/create");
+  assert(create.name === "hue2zha dimmer fenetre cycle" && create.min === 1 && !("initial" in create), JSON.stringify(create));
+  assert(JSON.stringify(p.services) === '[["input_number","set_value",{"entity_id":"input_number.hue2zha_dimmer_fenetre_cycle","value":8}]]', JSON.stringify(p.services));
 });
 
 await test("queue_shows_done_and_next", async () => {

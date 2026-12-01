@@ -114,8 +114,8 @@ def test_migrated_button_toggles_cycles_time_slots_and_dims_like_hue() -> None:
 
 def test_brightness_zero_is_the_lamp_floor_never_1() -> None:
     h, d = _home()
-    h.svc(d["a"], "light")[0]["dimming"]["min_dim_level"] = 5.0
-    h.svc(d["b"], "light")[0]["dimming"]["min_dim_level"] = 0.04
+    h.svc(d["a"], "light")[0].setdefault("dimming", {})["min_dim_level"] = 5.0
+    h.svc(d["b"], "light")[0].setdefault("dimming", {})["min_dim_level"] = 0.04
     low = h.scene("Veilleuse", "Séjour", [(d["a"], {"brightness": 0.0, "mirek": 454}), (d["b"], {"brightness": 0.2, "mirek": 454})])
     h.button_behavior("Low", d["btn"], [h.room("Séjour")], slots=[(0, 0, [low])], with_off=False, repeat=None)
     p = next(p for p in generate(h.resources, _ctx(h, d, ["a", "b", "btn"])) if p["behavior"] == "Low")

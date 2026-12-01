@@ -91,7 +91,11 @@ def _wait(stopped: bool | None = None) -> dict:
 PROPOSAL = {"id": "hue2zha_b1", "behavior": "Smart button", "behavior_id": "b1", "source": None, "source_on_hue": False,
             "devices": [], "notes": ["dim_alternate_approx", "event_unsupported:weird"],
             "config": {"id": "hue2zha_b1", "alias": "Hue → ZHA: Smart button"},
-            "scenes": [{"id": "hue2zha_s1", "name": "Salon Day"}], "yaml": "alias: 'Hue → ZHA: Smart button'\nmode: queued\n"}
+            "scenes": [{"id": "hue2zha_s1", "name": "Salon Day"}],
+            "helpers": [{"domain": "input_number", "name": "hue2zha dimmer fenetre cycle", "entity_id": "input_number.hue2zha_dimmer_fenetre_cycle",
+                         "config": {"min": 1, "max": 60, "step": 1}, "value": 8},
+                        {"domain": "input_boolean", "name": "hue2zha dimmer variation montante",
+                         "entity_id": "input_boolean.hue2zha_dimmer_variation_montante", "config": {}, "value": None}], "yaml": "alias: 'Hue → ZHA: Smart button'\nmode: queued\n"}
 
 
 def _states() -> dict:
