@@ -27,6 +27,7 @@ from custom_components.hue2zha.plan import (
     requires_low_battery_ack,
     room_summary,
     set_flags,
+    to_migrate,
     transition,
 )
 from custom_components.hue2zha.runner import controls, new_run, progress
@@ -59,6 +60,7 @@ def _state(plan: dict, run: dict | None = None, sim_states: dict | None = None, 
         target["items"][i]["state"] = st
     ctl = controls(target, run) | {"simulation": False, "generate": YES, "reset_plan": YES, "end_simulation": NO_SIM}
     return {"plan": plan, "run": run, "controls": ctl | extra_controls, "simulation": None, "backups": [], "execution_order": execution_order(plan),
+            "to_migrate": to_migrate(plan),
             "requires_low_battery_ack": requires_low_battery_ack(plan), "rooms": room_summary(plan),
             "progress": progress(target, run), "leftovers": None,
             "environment": {"hue": {"loaded": [{"entry_id": "e", "title": "Hue"}], "not_loaded": [], "api_v1": []},
@@ -159,6 +161,12 @@ def _states() -> dict:
     out["run_wait"] = run_state(plan, dim, status="running", dry_run=False, phase="wait_join", wait=_wait() | {"needs_gesture": True})
     out["run_wait"]["controls"]["generate"] = {"enabled": False, "reason": "plan_in_progress"}
     plan, dim = _at_dimmer("waiting_pairing")
+    batch = _plan()
+    batch["backup_id"] = "b1"
+    first = batch["order"][0]
+    transition(batch["items"][first], "backup_done")
+    out["run_batch"] = run_state(batch, first, status="running", dry_run=False, phase="remove_from_hue",
+                                 batch={"ids": batch["order"][:3], "total": 3, "stop": False, "mode": "all"})
     out["run_sim_wait"] = run_state(plan, dim, status="running", dry_run=True, phase="wait_join", wait=_wait() | {"needs_gesture": True})
     plan, dim = _at_dimmer("waiting_pairing")
     out["run_timeout"] = run_state(plan, dim, status="timeout", dry_run=False, wait=_wait(stopped=False))
