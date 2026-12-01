@@ -255,20 +255,36 @@ await test("stepper_one_icon_per_step_and_states", async () => {
   assert(steps[3].querySelector(".spinner"), "no spinner on the active step");
   assert(steps[4].querySelector("ha-icon").getAttribute("icon") === "mdi:rename-box", "todo step without its own icon");
   const human = p.qa("section#run .tag.human").map((e) => e.closest("li").dataset.step);
-  assert(JSON.stringify(human) === '["remove_from_hue","wait_join","rules"]', JSON.stringify(human));
+  assert(JSON.stringify(human) === '["wait_join","rules"]', JSON.stringify(human));
+  // the deletion goes through the bridge API after the Migrate click: never shown as a manual step
+  assert(inRun(p, '[data-step="remove_from_hue"] .tag.auto'), "deletion not shown as automatic");
 });
 
-await test("pairing_wait_countdown_gesture_and_no_click", async () => {
+await test("pairing_wait_countdown_gesture_call_to_action", async () => {
   const p = mount({ base: states.run_wait }); await sleep(30);
   const cd = inRun(p, ".countdown");
   assert(cd && /\d:\d\d left/.test(cd.textContent), cd ? cd.textContent : "no countdown");
   const before = cd.textContent; await sleep(1200);
   assert(inRun(p, ".countdown").textContent !== before, "countdown does not tick");
-  assert(/reset/i.test(inRun(p, ".gesture").textContent), "gesture instruction missing");
-  assert(/Nothing to click/.test(inRun(p, ".stepper").textContent), "automatic detection not said");
-  assert(!p.qa("section#run button").some((b) => /done|continue/i.test(b.textContent)), "a 'done' button asks a click for the gesture");
+  const cta = inRun(p, ".cta");
+  assert(cta && /Action required/.test(cta.textContent) && /reset/i.test(cta.textContent), cta ? cta.textContent : "no call to action");
+  assert(/detected automatically/i.test(cta.textContent) && cta.querySelector(".spinner"), "automatic detection not said");
+  const done = inRun(p, '[data-act="gesture_done"]');
+  assert(done && !done.disabled && /open pairing again/i.test(done.textContent), done ? done.textContent : "no done button");
+  assert(inRun(p, '[data-step="wait_join"]').dataset.status === "active", "gesture step not waiting");
+  done.click(); await sleep(30);
+  assert(sentTypes(p).includes("hue2zha/run/gesture_done"), JSON.stringify(sentTypes(p)));
   inRun(p, '[data-act="stop"]').click(); await sleep(30);
   assert(sentTypes(p).includes("hue2zha/run/stop"), JSON.stringify(sentTypes(p)));
+});
+
+await test("simulated_gesture_waits_for_the_done_click", async () => {
+  const p = mount({ base: states.run_sim_wait }); await sleep(30);
+  const done = inRun(p, '[data-act="gesture_done"]');
+  assert(done && /simulated/i.test(done.textContent), done ? done.textContent : "no done button");
+  assert(inRun(p, '[data-step="wait_join"]').dataset.status === "active", "simulated gesture step not waiting");
+  const sim = p.qa('section#run li.step[data-status="done"]');
+  assert(sim.length && sim.every((li) => li.classList.contains("sim") && !li.querySelector('ha-icon[icon="mdi:check-circle"]')), "simulated steps shown as really done");
 });
 
 await test("real_migrate_click_confirms_the_deletion", async () => {

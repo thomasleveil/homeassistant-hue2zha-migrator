@@ -11,7 +11,7 @@ import pytest
 
 from custom_components.hue2zha.normalize import normalize
 from custom_components.hue2zha.plan import build_plan, set_flags
-from custom_components.hue2zha.runner import DryRunBackend, RunError, Runner, new_run, progress
+from custom_components.hue2zha.runner import DryRunBackend, RunError, Runner, controls, new_run, progress
 
 from .hue_factory import HueHome
 
@@ -140,6 +140,9 @@ async def test_simulation_runs_the_same_chain_and_simulates_the_join() -> None:
     await runner.start()  # simulation by default; no confirmation needed
     for _ in range(3):
         await runner.migrate()
+        await _settle()
+        if runner.run.get("wait"):  # the Dimmer: the simulated gesture is the user's "done" click
+            runner.gesture_done()
         await runner.wait()
     assert runner.run["status"] == "done" and _states(plan) == ["restored"] * 3
     would = [e["detail"] for e in runner.run["log"] if e["event"] == "would"]
@@ -292,6 +295,80 @@ async def test_already_removed_and_restart_never_resumes_alone() -> None:
                           save=lambda: None, notify=lambda e: None)
         assert restored.run["status"] == "ready", legacy
         assert restored.run["paused_reason"] == "restart" and "mode" not in restored.run
+
+
+async def _settle() -> None:
+    for _ in range(50):
+        await asyncio.sleep(0)
+
+
+def _only_dimmer() -> dict:
+    plan = _plan()
+    set_flags(plan, plan["order"][0], excluded=True)
+    set_flags(plan, plan["order"][1], excluded=True)
+    return plan
+
+
+async def test_deletion_is_automatic_never_shown_as_a_manual_step() -> None:
+    plan = _only_dimmer()
+    runner, _ = _runner(plan, MockBackend(joins=None), join_timeout=5)
+    await runner.start(dry_run=False, confirm="MIGRATE")
+    await runner.migrate(confirm_remove=True)
+    await _settle()
+    steps = {s["code"]: s for s in progress(plan, runner.run)["steps"]}
+    assert steps["remove_from_hue"]["human"] is None and steps["remove_from_hue"]["auto"] == "api"
+    assert steps["wait_join"]["human"] == "gesture"
+    runner.halt()
+
+
+async def test_simulated_gesture_stops_until_the_user_says_it_is_done() -> None:
+    """Simulation: the step needing a gesture never turns green by itself (it used to after 3 s)."""
+    plan = _only_dimmer()
+    runner, _ = _runner(plan, MockBackend(), join_timeout=5)
+    await runner.start()
+    await runner.migrate()
+    await _settle()
+    await asyncio.sleep(0.05)  # longer than the simulated join delay
+    assert runner.run["status"] == "running" and runner.run["phase"] == "wait_join"
+    assert runner.run["wait"]["needs_gesture"] is True
+    steps = {s["code"]: s["status"] for s in progress(plan, runner.run)["steps"]}
+    assert steps["wait_join"] == "active" and steps["restore"] == "todo"
+    assert controls(plan, runner.run)["gesture_done"]["enabled"]
+    runner.gesture_done()
+    await runner.wait()
+    dimmer = plan["items"][plan["order"][2]]
+    assert dimmer["state"] == "restored"
+    steps = {s["code"]: s for s in progress(plan, runner.run, dimmer["id"])["steps"]}
+    assert steps["wait_join"]["proof"] == "simulated"  # shown apart, never as a real detection
+
+
+async def test_real_gesture_is_proven_by_the_join_only() -> None:
+    """Real mode: "done" opens the pairing again, the step stays active until ZHA sees the device."""
+    plan = _only_dimmer()
+    backend = MockBackend(joins=None)
+    runner, _ = _runner(plan, backend, join_timeout=5)
+    await runner.start(dry_run=False, confirm="MIGRATE")
+    await runner.migrate(confirm_remove=True)
+    await _settle()
+    runner.gesture_done()
+    await _settle()
+    dimmer = plan["items"][plan["order"][2]]
+    assert dimmer["state"] == "waiting_pairing" and runner.run["status"] == "running"
+    assert backend.calls.count(("permit", "Dimmer")) == 2 and runner.run["wait"]["gesture_reported"] is True
+    backend.joined.set()
+    await runner.wait()
+    assert dimmer["state"] == "restored"
+    steps = {s["code"]: s for s in progress(plan, runner.run, dimmer["id"])["steps"]}
+    assert steps["wait_join"]["proof"] == "detected"
+
+
+async def test_gesture_done_refused_without_a_gesture_to_wait_for() -> None:
+    plan = _plan()
+    runner, _ = _runner(plan, MockBackend())
+    await runner.start(dry_run=False, confirm="MIGRATE")
+    with pytest.raises(RunError) as err:
+        runner.gesture_done()
+    assert err.value.code == "no_gesture"
 
 
 async def test_start_preconditions() -> None:

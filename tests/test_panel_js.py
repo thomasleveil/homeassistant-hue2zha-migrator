@@ -119,8 +119,10 @@ def _states() -> dict:
     out["run_restart"] = run_state(copy.deepcopy(with_backup), with_backup["order"][0], status="ready", dry_run=False,
                                    paused_reason="restart")
     plan, dim = _at_dimmer("waiting_pairing")
-    out["run_wait"] = run_state(plan, dim, status="running", dry_run=False, phase="wait_join", wait=_wait())
+    out["run_wait"] = run_state(plan, dim, status="running", dry_run=False, phase="wait_join", wait=_wait() | {"needs_gesture": True})
     out["run_wait"]["controls"]["generate"] = {"enabled": False, "reason": "plan_in_progress"}
+    plan, dim = _at_dimmer("waiting_pairing")
+    out["run_sim_wait"] = run_state(plan, dim, status="running", dry_run=True, phase="wait_join", wait=_wait() | {"needs_gesture": True})
     plan, dim = _at_dimmer("waiting_pairing")
     out["run_timeout"] = run_state(plan, dim, status="timeout", dry_run=False, wait=_wait(stopped=False))
     plan, dim = _at_dimmer("failed")
@@ -166,7 +168,7 @@ def test_panel_in_headless_chrome(tmp_path, socket_enabled) -> None:
     assert match, out[-2000:]
     results = json.loads(match.group(1).replace("&quot;", '"'))
     failures = {k: v for k, v in results.items() if v != "ok"}
-    assert len(results) >= 41 and not failures, failures
+    assert len(results) >= 43 and not failures, failures
 
 
 class _Quiet(SimpleHTTPRequestHandler):
