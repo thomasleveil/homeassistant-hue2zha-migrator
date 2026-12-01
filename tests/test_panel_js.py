@@ -5,12 +5,14 @@ Skipped when no Chrome/Chromium is found (set CHROME=/path/to/chrome to force on
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import re
 import shutil
 import subprocess
 import threading
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -26,7 +28,7 @@ from custom_components.hue2zha.plan import (
     set_flags,
     transition,
 )
-from custom_components.hue2zha.runner import controls, new_run
+from custom_components.hue2zha.runner import controls, new_run, progress
 
 from .hue_factory import HueHome
 
@@ -49,56 +51,92 @@ def _plan() -> dict:
 YES, NO_SIM = {"enabled": True, "reason": None}, {"enabled": False, "reason": "no_simulation"}
 
 
-def _state(plan: dict, run: dict | None = None, **extra_controls) -> dict:
+def _state(plan: dict, run: dict | None = None, sim_states: dict | None = None, **extra_controls) -> dict:
     run = run or new_run()
-    ctl = controls(plan, run) | {"simulation": False, "generate": YES, "reset_plan": YES, "end_simulation": NO_SIM}
+    target = copy.deepcopy(plan)
+    for i, st in (sim_states or {}).items():
+        target["items"][i]["state"] = st
+    ctl = controls(target, run) | {"simulation": False, "generate": YES, "reset_plan": YES, "end_simulation": NO_SIM}
     return {"plan": plan, "run": run, "controls": ctl | extra_controls, "simulation": None, "backups": [], "execution_order": execution_order(plan),
             "requires_low_battery_ack": requires_low_battery_ack(plan), "rooms": room_summary(plan),
+            "progress": progress(target, run), "leftovers": None,
             "environment": {"hue": {"loaded": [{"entry_id": "e", "title": "Hue"}], "not_loaded": [], "api_v1": []},
                             "zha": {"loaded": True, "configured": True}, "problems": [],
                             "can_backup": True, "can_run": True}}
 
 
+def _named(plan: dict, name: str) -> str:
+    return next(i for i, it in plan["items"].items() if it["name"] == name)
+
+
+def _at_dimmer(state: str) -> tuple[dict, str]:
+    """Real plan where the lamps are done or skipped and the Dimmer (manual pairing) is at `state`."""
+    plan = _plan()
+    plan["backup_id"] = "b1"
+    for name, st in (("Lamp A", "restored"), ("Lamp B", "skipped"), ("Lamp C", "restored")):
+        plan["items"][_named(plan, name)]["state"] = st
+    dim = _named(plan, "Dimmer")
+    plan["items"][dim]["state"] = state
+    plan["order"].remove(dim)
+    plan["order"].insert(3, dim)
+    return plan, dim
+
+
+def _wait(stopped: bool | None = None) -> dict:
+    start = datetime.now(UTC)
+    wait = {"started_at": start.isoformat(), "timeout": 300, "deadline": (start + timedelta(seconds=120)).isoformat()}
+    return wait | ({"stopped": stopped} if stopped is not None else {})
+
+
+PROPOSAL = {"id": "hue2zha_b1", "behavior": "Smart button", "behavior_id": "b1", "source": None, "source_on_hue": False,
+            "devices": [], "notes": ["dim_alternate_approx", "event_unsupported:weird"],
+            "config": {"id": "hue2zha_b1", "alias": "Hue → ZHA: Smart button"},
+            "scenes": [{"id": "hue2zha_s1", "name": "Salon Day"}], "yaml": "alias: 'Hue → ZHA: Smart button'\nmode: queued\n"}
+
+
 def _states() -> dict:
-    """Panel states served to the harness: default, one room mixed, one room locked (device started)."""
+    """Panel states served to the harness."""
     mixed, locked = _plan(), _plan()
-    set_flags(mixed, next(i for i, it in mixed["items"].items() if it["name"] == "Lamp B"), excluded=True)
-    transition(next(it for it in locked["items"].values() if it["name"] == "Lamp C"), "backup_done")
-    failed = _plan()
-    transition(failed["items"][failed["order"][0]], "failed", error="RuntimeError: bridge said no")
+    set_flags(mixed, _named(mixed, "Lamp B"), excluded=True)
+    transition(locked["items"][_named(locked, "Lamp C")], "backup_done")
     with_backup = _plan()
     with_backup["backup_id"] = "b1"
-    runs = {
-        "run_idle": (with_backup, {}),
-        "run_running": (_plan(), {"status": "running", "mode": "auto"}),
-        "run_step_ready": (_plan(), {"status": "step_ready", "mode": "step"}),
-        "run_paused_restart": (_plan(), {"status": "paused", "mode": "auto", "paused_reason": "restart"}),
-        "run_waiting": (_plan(), {"status": "waiting_user", "mode": "auto"}),
-        "run_failed": (failed, {"status": "failed", "mode": "auto"}),
-    }
-    real = _plan()
-    real["backup_id"] = "b1"
-    transition(real["items"][real["order"][0]], "backup_done")
-    runs["run_real_backup_done"] = (real, {"status": "step_ready", "mode": "step", "dry_run": False})
-    waiting = _plan()
-    for st in ("backup_done", "removing_from_hue", "waiting_pairing"):
-        transition(waiting["items"][waiting["order"][0]], st)
-    runs["run_real_waiting"] = (waiting, {"status": "waiting_user", "mode": "auto", "dry_run": False})
-    out = {"default": _state(_plan()), "mixed": _state(mixed), "locked": _state(locked)}
-    for name, (plan, run) in runs.items():
-        out[name] = _state(plan, new_run() | run)
-        out[name]["run"]["current"] = plan["order"][0] if run else None
-    # real run in progress: regenerate refused, reset offered
-    out["run_real_waiting"]["controls"]["generate"] = {"enabled": False, "reason": "plan_in_progress"}
+    out = {"default": _state(_plan()), "mixed": _state(mixed), "locked": _state(locked),
+           "run_idle": _state(with_backup)}
+
+    def run_state(plan, cur, **run):
+        r = new_run() | run | {"current": cur}
+        return _state(plan, r)
+
+    sim = copy.deepcopy(with_backup)
+    out["run_ready"] = run_state(sim, sim["order"][0], status="ready", dry_run=True)
+    real = copy.deepcopy(with_backup)
+    out["run_real_ready"] = run_state(real, real["order"][0], status="ready", dry_run=False)
+    out["run_restart"] = run_state(copy.deepcopy(with_backup), with_backup["order"][0], status="ready", dry_run=False,
+                                   paused_reason="restart")
+    plan, dim = _at_dimmer("waiting_pairing")
+    out["run_wait"] = run_state(plan, dim, status="running", dry_run=False, phase="wait_join", wait=_wait())
+    out["run_wait"]["controls"]["generate"] = {"enabled": False, "reason": "plan_in_progress"}
+    plan, dim = _at_dimmer("waiting_pairing")
+    out["run_timeout"] = run_state(plan, dim, status="timeout", dry_run=False, wait=_wait(stopped=False))
+    plan, dim = _at_dimmer("failed")
+    plan["items"][dim] |= {"error": "RuntimeError: bridge said no", "failed_step": "remove_from_hue"}
+    out["run_failed"] = run_state(plan, dim, status="failed", dry_run=False)
+    plan, dim = _at_dimmer("configured")
+    out["run_review"] = run_state(plan, dim, status="review", dry_run=False, review=[PROPOSAL | {"devices": [plan["items"][dim]["hue_device_id"]]}])
     # finished simulation: real plan untouched, simulated states apart, "end simulation" offered
-    sim_plan = _plan()
-    sim_plan["backup_id"] = "b1"
-    done = _state(sim_plan, new_run() | {"status": "done", "mode": "auto", "dry_run": True},
-                  simulation=True, end_simulation=YES)
+    sim_plan = copy.deepcopy(with_backup)
+    sim_states = {i: "restored" if not it["excluded"] else "skipped" for i, it in sim_plan["items"].items()}
+    done = _state(sim_plan, new_run() | {"status": "done", "dry_run": True}, sim_states, simulation=True, end_simulation=YES)
     done["controls"]["start"] = {"enabled": True, "reason": None, "note": "ends_simulation"}
-    done["simulation"] = {"items": {i: {"state": "restored" if not it["excluded"] else "skipped", "error": None}
-                                    for i, it in sim_plan["items"].items()}}
+    done["simulation"] = {"items": {i: {"state": st, "error": None} for i, st in sim_states.items()}}
     out["sim_done"] = done
+    # real plan with migrated devices, no run: settings again, automations, Hue leftovers
+    migrated = copy.deepcopy(with_backup)
+    migrated["items"][_named(migrated, "Lamp A")]["state"] = "restored"
+    out["migrated"] = _state(migrated)
+    out["migrated"]["leftovers"] = {"empty_groups": [{"type": "room", "name": "Salon"}],
+                                    "orphan_scenes": [{"name": "Day", "group": "Salon"}], "behaviors": []}
     return out
 
 
@@ -123,7 +161,7 @@ def test_panel_in_headless_chrome(tmp_path, socket_enabled) -> None:
     assert match, out[-2000:]
     results = json.loads(match.group(1).replace("&quot;", '"'))
     failures = {k: v for k, v in results.items() if v != "ok"}
-    assert len(results) >= 36 and not failures, failures
+    assert len(results) >= 40 and not failures, failures
 
 
 class _Quiet(SimpleHTTPRequestHandler):

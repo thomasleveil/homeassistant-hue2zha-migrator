@@ -196,54 +196,133 @@ await test("client_errors_sent_to_server_log", async () => {
 });
 
 // --- run buttons strictly follow the run state; every control explains itself ---
-const RUN_BTNS = ["start", "next", "pause", "resume"];
-const EXPECTED = { run_idle: ["start"], run_running: ["pause"], run_step_ready: ["next"],
-                   run_paused_restart: ["next", "resume"], run_waiting: ["resume"], run_failed: [] };
+// --- 3. Run: outer loop (device card N/M, queue), inner loop (stepper), human points only ---
+function withConfirm(answer) { const asked = []; window.confirm = (m) => { asked.push(m); return answer; }; return asked; }
+const RUN_ACTS = ["start", "migrate", "stop", "retry", "skip", "rules_apply", "rules_later"];
+const EXPECTED = { run_idle: ["start"], run_ready: ["migrate", "skip"], run_real_ready: ["migrate", "skip"], run_wait: ["stop"],
+                   run_timeout: ["migrate", "skip"], run_failed: ["retry", "skip"], run_review: ["rules_apply", "rules_later"] };
+const inRun = (p, s) => p.el.shadowRoot.querySelector(`section#run ${s}`);
+const sentTypes = (p) => p.sent.map((m) => m.type);
 
 await test("run_buttons_follow_state_table", async () => {
   for (const [name, enabled] of Object.entries(EXPECTED)) {
     const p = mount({ base: states[name] }); await sleep(30);
-    const got = RUN_BTNS.filter((b) => !p.q(`[data-act="${b}"]`).disabled);
+    const got = RUN_ACTS.filter((b) => { const el = inRun(p, `[data-act="${b}"]`); return el && !el.disabled; });
     assert(JSON.stringify(got) === JSON.stringify(enabled), `${name}: ${JSON.stringify(got)}`);
-    for (const b of RUN_BTNS) {
-      const el = p.q(`[data-act="${b}"]`);
-      assert(el.title && el.getAttribute("aria-label"), `${name}/${b}: no tooltip`);
-      if (el.disabled) assert(el.title.includes(" — "), `${name}/${b}: disabled without reason: ${el.title}`);
+    for (const el of p.qa("section#run button")) {
+      assert(el.title && el.getAttribute("aria-label"), `${name}/${el.dataset.act}: no tooltip`);
+      if (el.disabled && !el.getAttribute("aria-busy")) assert(el.title.includes(" — "), `${name}/${el.dataset.act}: disabled without reason: ${el.title}`);
     }
+    assert(!p.q('[data-act="next"], [data-act="pause"], [data-act="resume"], select[data-act="mode"]'), `${name}: step-by-step controls left`);
     p.el.remove();
   }
 });
 
-await test("resume_disabled_in_step_mode_and_explained", async () => {
-  const p = mount({ base: states.run_step_ready }); await sleep(30);
-  const resume = p.q('[data-act="resume"]');
-  assert(resume.disabled && /Next step/.test(resume.title), resume.title);
-  resume.click(); await sleep(30);
-  assert(!p.sent.some((m) => m.type === "hue2zha/run/resume"), "resume sent while disabled");
-  p.q('[data-act="next"]').click(); await sleep(30);
-  assert(p.sent.some((m) => m.type === "hue2zha/run/next"), "next not sent");
-  assert(/step by step/i.test(p.q(".run-help").textContent), p.q(".run-help").textContent);
+await test("device_card_n_of_m_with_icon_name_room_type_method", async () => {
+  const p = mount({ base: states.run_ready }); await sleep(30);
+  const card = inRun(p, ".device-card");
+  const total = states.run_ready.progress.total;
+  assert(card && new RegExp(`Device 1 / ${total}`).test(card.querySelector(".dc-n").textContent), card ? card.innerHTML.slice(0, 300) : "no card");
+  assert(card.querySelector("ha-icon.dc-icon").getAttribute("icon").startsWith("mdi:"), "no icon");
+  const text = card.textContent;
+  assert(/Lamp A/.test(text) && /Salon/.test(text) && /light/.test(text) && /automatic/.test(text), text);
+  assert(/one click runs every step/i.test(text), "simulation intro missing");
 });
 
-await test("paused_after_restart_explained", async () => {
-  const p = mount({ base: states.run_paused_restart, lang: "fr" }); await sleep(30);
-  assert(/redémarrage/.test(p.q(".run-help").textContent), p.q(".run-help").textContent);
-  assert(!p.q('[data-act="resume"]').disabled, "resume should be enabled after a restart");
+await test("stepper_one_icon_per_step_and_states", async () => {
+  const p = mount({ base: states.run_wait }); await sleep(30);
+  const steps = p.qa("section#run ol.stepper li.step");
+  assert(steps.length === 8, `${steps.length} steps`);
+  const st = Object.fromEntries(steps.map((s) => [s.dataset.step, s.dataset.status]));
+  assert(st.check_backup === "done" && st.remove_from_hue === "done" && st.permit_join === "done" && st.wait_join === "active" && st.restore === "todo", JSON.stringify(st));
+  assert(steps[0].querySelector('ha-icon[icon="mdi:check-circle"]'), "no green check on a done step");
+  assert(steps[3].querySelector(".spinner"), "no spinner on the active step");
+  assert(steps[4].querySelector("ha-icon").getAttribute("icon") === "mdi:rename-box", "todo step without its own icon");
+  const human = p.qa("section#run .tag.human").map((e) => e.closest("li").dataset.step);
+  assert(JSON.stringify(human) === '["remove_from_hue","wait_join","rules"]', JSON.stringify(human));
 });
 
-await test("failed_device_retry_and_skip", async () => {
-  const p = mount({ base: states.run_failed }); await sleep(30);
-  const id = states.run_failed.plan.order[0];
-  const retry = p.q(`[data-act="retry"][data-id="${id}"]`), skip = p.q(`[data-act="skip"][data-id="${id}"]`);
-  assert(retry && !retry.disabled && retry.title, "retry missing");
-  assert(skip && !skip.disabled && skip.title, "skip missing");
-  assert(p.q('[data-act="resume"]').disabled && /Retry|Skip/.test(p.q('[data-act="resume"]').title), p.q('[data-act="resume"]').title);
-  skip.click(); await sleep(30);
+await test("pairing_wait_countdown_gesture_and_no_click", async () => {
+  const p = mount({ base: states.run_wait }); await sleep(30);
+  const cd = inRun(p, ".countdown");
+  assert(cd && /\d:\d\d left/.test(cd.textContent), cd ? cd.textContent : "no countdown");
+  const before = cd.textContent; await sleep(1200);
+  assert(inRun(p, ".countdown").textContent !== before, "countdown does not tick");
+  assert(/reset/i.test(inRun(p, ".gesture").textContent), "gesture instruction missing");
+  assert(/Nothing to click/.test(inRun(p, ".stepper").textContent), "automatic detection not said");
+  assert(!p.qa("section#run button").some((b) => /done|continue/i.test(b.textContent)), "a 'done' button asks a click for the gesture");
+  inRun(p, '[data-act="stop"]').click(); await sleep(30);
+  assert(sentTypes(p).includes("hue2zha/run/stop"), JSON.stringify(sentTypes(p)));
+});
+
+await test("real_migrate_click_confirms_the_deletion", async () => {
+  const p = mount({ base: states.run_real_ready }); await sleep(30);
+  let asked = withConfirm(false);
+  inRun(p, '[data-act="migrate"]').click(); await sleep(30);
+  assert(asked.length === 1 && /Lamp A/.test(asked[0]) && /DELETE on the bridge/.test(asked[0]) && /removes its Home Assistant device and entities/.test(asked[0]), JSON.stringify(asked));
+  assert(!sentTypes(p).includes("hue2zha/run/migrate"), "sent although refused");
+  asked = withConfirm(true);
+  inRun(p, '[data-act="migrate"]').click(); await sleep(30);
+  assert(p.sent.some((m) => m.type === "hue2zha/run/migrate" && m.confirm_remove === true), JSON.stringify(p.sent));
+});
+
+await test("simulation_migrate_without_dialog", async () => {
+  const p = mount({ base: states.run_ready }); await sleep(30);
+  const asked = withConfirm(false);
+  inRun(p, '[data-act="migrate"]').click(); await sleep(30);
+  assert(!asked.length, "dialog in simulation");
+  assert(p.sent.some((m) => m.type === "hue2zha/run/migrate" && m.confirm_remove === false), JSON.stringify(p.sent));
+});
+
+await test("timeout_wait_again_or_skip", async () => {
+  const p = mount({ base: states.run_timeout }); await sleep(30);
+  assert(inRun(p, 'li.step.timeout[data-step="wait_join"]'), "timeout not shown on the step");
+  assert(/Wait again/.test(inRun(p, '[data-act="migrate"]').textContent), inRun(p, '[data-act="migrate"]').textContent);
+  assert(/nothing is deleted again/.test(inRun(p, ".stepper").textContent), "no explanation");
+  const asked = withConfirm(true);
+  inRun(p, '[data-act="migrate"]').click(); await sleep(30);
+  assert(!asked.length && p.sent.some((m) => m.type === "hue2zha/run/migrate"), JSON.stringify(p.sent));
+  const id = states.run_timeout.run.current;
+  inRun(p, '[data-act="skip"]').click(); await sleep(30);
   assert(p.sent.some((m) => m.type === "hue2zha/run/skip" && m.item_id === id), JSON.stringify(p.sent));
 });
 
+await test("failed_step_red_cross_retry_skip", async () => {
+  const p = mount({ base: states.run_failed }); await sleep(30);
+  const step = inRun(p, 'li.step.failed[data-step="remove_from_hue"]');
+  assert(step && step.querySelector('ha-icon[icon="mdi:close-circle"]') && /bridge said no/.test(step.textContent), step ? step.innerHTML : "no failed step");
+  const id = states.run_failed.run.current;
+  inRun(p, `[data-act="retry"][data-id="${id}"]`).click(); await sleep(30);
+  assert(p.sent.some((m) => m.type === "hue2zha/run/retry" && m.item_id === id), JSON.stringify(p.sent));
+});
+
+await test("review_summary_yaml_create_or_later", async () => {
+  const p = mount({ base: states.run_review }); await sleep(30);
+  const r = inRun(p, ".review");
+  assert(r && /Smart button/.test(r.textContent) && /Salon Day/.test(r.textContent) && /Dimmer/.test(r.textContent), r ? r.textContent : "no review");
+  assert(/dims up or down/.test(r.textContent) && /Not reproduced: event_unsupported:weird/.test(r.textContent), "notes not explained");
+  assert(r.querySelector("details pre") && /mode: queued/.test(r.querySelector("details pre").textContent), "no YAML");
+  r.querySelector('[data-act="rules_apply"]').click(); await sleep(30);
+  inRun(p, '.review [data-act="rules_later"]').click(); await sleep(30);
+  assert(sentTypes(p).includes("hue2zha/run/rules_apply") && sentTypes(p).includes("hue2zha/run/rules_later"), JSON.stringify(sentTypes(p)));
+});
+
+await test("queue_shows_done_and_next", async () => {
+  const p = mount({ base: states.run_wait }); await sleep(30);
+  assert(p.qa("section#run .queue .chip.done").length === 3, "done devices not listed");
+  assert(p.qa("section#run .queue .chip.done.skipped").length === 1, "skipped not marked");
+  const ready = mount({ base: states.run_ready }); await sleep(30);
+  assert(ready.qa("section#run .queue .chip.next").some((c) => /Lamp B/.test(c.textContent)), "next devices not listed");
+});
+
+await test("restart_explained", async () => {
+  const p = mount({ base: states.run_restart, lang: "fr" }); await sleep(30);
+  assert(/redémarré/.test(p.q(".run-help").textContent), p.q(".run-help").textContent);
+  assert(!inRun(p, '[data-act="migrate"]').disabled, "cannot continue after a restart");
+});
+
 await test("every_control_has_a_tooltip", async () => {
-  for (const [name, lang] of [["default", "en"], ["run_failed", "fr"], ["run_idle", "fr"], ["mixed", "en"]]) {
+  for (const [name, lang] of [["default", "en"], ["run_failed", "fr"], ["run_idle", "fr"], ["mixed", "en"], ["run_review", "fr"], ["run_wait", "en"], ["migrated", "fr"]]) {
     const p = mount({ base: states[name], lang, responses: { "hue2zha/backup/create": () => Promise.reject({ code: "x" }) } }); await sleep(30);
     p.q('[data-act="backup"]').click(); await sleep(40);  // also renders an error toast and its close button
     const missing = p.qa("button, input, select").filter((e) => !e.title || !e.getAttribute("aria-label"))
@@ -253,50 +332,19 @@ await test("every_control_has_a_tooltip", async () => {
   }
 });
 
-// --- confidence UX: sticky current-step card, next step said before clicking, confirmations ---
-function withConfirm(answer) { const asked = []; window.confirm = (m) => { asked.push(m); return answer; }; return asked; }
-
-await test("current_card_sticky_with_next_step", async () => {
-  const p = mount({ base: states.run_step_ready }); await sleep(30);
-  const card = p.q(".run-bar");
-  assert(card && getComputedStyle(card).position === "sticky", "no sticky status bar");
-  assert(card.textContent.includes("Lamp A"), "current device missing");
-  assert(/Next step/i.test(card.textContent) && /backup/i.test(p.q(".next-step").textContent), p.q(".next-step") ? p.q(".next-step").textContent : "no next step");
-  const total = states.run_step_ready.execution_order.length;
-  assert(new RegExp(`0\\s*/\\s*${total}`).test(card.textContent), "progress missing");
-  assert(p.q(".mode-banner.sim") && /SIMULATION/.test(p.q(".mode-banner").textContent), "simulation banner missing");
-});
-
-await test("real_mode_banner_and_destructive_step_described", async () => {
-  const p = mount({ base: states.run_real_backup_done }); await sleep(30);
+await test("status_bar_sticky_with_device_mini_stepper_and_countdown", async () => {
+  const p = mount({ base: states.run_wait }); await sleep(30);
+  const bar = p.q(".run-bar");
+  assert(bar && getComputedStyle(bar).position === "sticky", "no sticky status bar");
+  assert(/Dimmer/.test(bar.textContent) && bar.querySelectorAll(".minis .mini").length === 8, "device or mini stepper missing");
+  assert(bar.querySelector(".countdown") && bar.querySelector('[data-act="stop"]'), "countdown/stop missing in the bar");
+  assert(new RegExp(`3\\s*/\\s*${states.run_wait.progress.total}`).test(bar.textContent), `progress: ${bar.textContent}`);
   assert(p.q(".mode-banner.real") && /REAL/.test(p.q(".mode-banner").textContent), "real banner missing");
-  assert(!p.q('[data-act="dry"]').checked, "simulation box must show the mode of the run in progress");
-  const next = p.q(".next-step").textContent;
-  assert(/Delete/.test(next) && /Hue bridge/.test(next) && /Lamp A/.test(next), next);
-});
-
-await test("real_destructive_next_asks_confirmation", async () => {
-  const p = mount({ base: states.run_real_backup_done }); await sleep(30);
-  let asked = withConfirm(false);
-  p.q('[data-act="next"]').click(); await sleep(30);
-  assert(asked.length === 1 && /Lamp A/.test(asked[0]), JSON.stringify(asked));
-  assert(!p.sent.some((m) => m.type === "hue2zha/run/next"), "sent although refused");
-  asked = withConfirm(true);
-  p.q('[data-act="next"]').click(); await sleep(30);
-  assert(p.sent.some((m) => m.type === "hue2zha/run/next"), "not sent after confirmation");
-});
-
-await test("physical_gesture_confirmed_before_resume", async () => {
-  const p = mount({ base: states.run_real_waiting }); await sleep(30);
-  const asked = withConfirm(true);
-  p.q('[data-act="resume"]').click(); await sleep(30);
-  assert(asked.length === 1 && /reset/i.test(asked[0]), JSON.stringify(asked));
-  assert(p.sent.some((m) => m.type === "hue2zha/run/resume"), "resume not sent");
 });
 
 await test("current_row_highlighted_and_scrolled", async () => {
-  const p = mount({ base: states.run_step_ready }); await sleep(30);
-  const id = states.run_step_ready.plan.order[0];
+  const p = mount({ base: states.run_ready }); await sleep(30);
+  const id = states.run_ready.run.current;
   assert(p.q(`tr.current[data-id="${id}"]`), "row not highlighted");
   assert(p.el.dataset.scrolled === id, `scrolled to ${p.el.dataset.scrolled}`);
 });
@@ -307,12 +355,36 @@ await test("finished_simulation_end_and_states_apart", async () => {
   assert(end && !end.disabled && end.title, "no end-simulation button");
   assert(/simulation/i.test(p.q('[data-act="start"]').title), p.q('[data-act="start"]').title);
   assert(p.qa(".tag.sim").length >= 1, "simulated states not shown apart");
+  assert(/nothing was changed/.test(inRun(p, ".ok-msg").textContent), "no end message");
   end.click(); await sleep(30);
-  assert(p.sent.some((m) => m.type === "hue2zha/run/end_simulation"), "end_simulation not sent");
+  assert(sentTypes(p).includes("hue2zha/run/end_simulation"), "end_simulation not sent");
+});
+
+await test("migrated_devices_settings_and_automations", async () => {
+  const rules = [{ id: "hue2zha_b1", config: { alias: "Hue → ZHA: Smart button" }, notes: [], yaml: "alias: x", created: false }];
+  const p = mount({ base: states.migrated, responses: { "hue2zha/rules/list": () => Promise.resolve({ rules }),
+    "hue2zha/rules/create": () => Promise.resolve({ result: {}, state: states.migrated }),
+    "hue2zha/device/settings": () => Promise.resolve({ result: { a: {} }, state: states.migrated }) } }); await sleep(30);
+  let asked = withConfirm(true);
+  inRun(p, '[data-act="reapply"]').click(); await sleep(30);
+  assert(asked.length === 1 && p.sent.some((m) => m.type === "hue2zha/device/settings"), JSON.stringify(sentTypes(p)));
+  inRun(p, '[data-act="rules_list"]').click(); await sleep(30);
+  const item = inRun(p, ".rules-list li");
+  assert(item && /Smart button/.test(item.textContent), "rules not listed");
+  asked = withConfirm(true);
+  item.querySelector('[data-act="rules_create"]').click(); await sleep(50);
+  assert(asked.length === 1 && /Smart button/.test(asked[0]), JSON.stringify(asked));
+  assert(p.sent.some((m) => m.type === "hue2zha/rules/create" && m.ids[0] === "hue2zha_b1"), JSON.stringify(p.sent));
+});
+
+await test("hue_leftovers_listed", async () => {
+  const p = mount({ base: states.migrated }); await sleep(30);
+  const lo = inRun(p, ".leftovers");
+  assert(lo && /Empty rooms/.test(lo.textContent) && /Salon \/ Day/.test(lo.textContent), lo ? lo.textContent : "no leftovers");
 });
 
 await test("real_run_in_progress_regenerate_explained_and_reset_confirmed", async () => {
-  const p = mount({ base: states.run_real_waiting }); await sleep(30);
+  const p = mount({ base: states.run_wait }); await sleep(30);
   const regen = p.q('[data-act="generate"]');
   assert(regen.disabled && /Reset/i.test(regen.title), regen.title);
   const asked = withConfirm(true);
@@ -337,14 +409,13 @@ const headings = (p) => p.qa("section > h2").map((h) => h.textContent.trim());
 
 await test("sections_order_and_numbering", async () => {
   for (const [name, lang, first] of [["default", "en", ["1. Backup", "2. Migration plan", "3. Run"]],
-                                     ["run_step_ready", "fr", ["1. Sauvegarde", "2. Plan de migration", "3. Exécution"]],
+                                     ["run_ready", "fr", ["1. Sauvegarde", "2. Plan de migration", "3. Exécution"]],
                                      ["sim_done", "en", ["1. Backup", "2. Migration plan", "3. Run"]]]) {
     const p = mount({ base: states[name], lang }); await sleep(30);
     const h = headings(p);
     assert(JSON.stringify(h.slice(0, 3)) === JSON.stringify(first), `${name}: ${JSON.stringify(h)}`);
     assert(h.slice(3).every((x) => !/^\d+\./.test(x)), `${name}: extra numbered section ${JSON.stringify(h)}`);
-    const sections = p.qa("section");
-    const order = sections.map((x) => (x.querySelector("h2") || {}).textContent || "").filter((x) => /^\d\./.test(x)).map((x) => x[0]);
+    const order = p.qa("section").map((x) => (x.querySelector("h2") || {}).textContent || "").filter((x) => /^\d\./.test(x)).map((x) => x[0]);
     assert(order.join("") === "123", `${name}: DOM order ${order.join("")}`);
     p.el.remove();
   }
@@ -357,7 +428,7 @@ await test("status_bar_only_when_a_run_exists", async () => {
   const idle = mount({ base: states.run_idle }); await sleep(30);
   assert(!idle.q(".run-bar"), "status bar shown with no run");
   idle.el.remove();
-  for (const name of ["run_step_ready", "run_running", "sim_done"]) {
+  for (const name of ["run_ready", "run_wait", "sim_done"]) {
     const p = mount({ base: states[name] }); await sleep(30);
     const bar = p.q(".run-bar");
     assert(bar && !bar.querySelector("h2, h3"), `${name}: bar missing or titled like a section`);
@@ -367,23 +438,25 @@ await test("status_bar_only_when_a_run_exists", async () => {
 });
 
 await test("no_english_left_in_french", async () => {
-  for (const name of ["default", "run_step_ready", "run_failed", "sim_done", "run_real_waiting"]) {
+  for (const name of ["default", "run_ready", "run_failed", "sim_done", "run_wait", "run_timeout", "run_review", "migrated"]) {
     const p = mount({ base: states[name], lang: "fr" }); await sleep(30);
-    const text = p.el.shadowRoot.textContent + p.qa("[title]").map((e) => e.title).join(" ");
-    const leaks = ["Backup", "Run ", "Next step", "Resume", "Pause stops", " res.", "KiB", "would do", "Download", "Retry", "Skip", "No backup", "pending"]
+    const text = p.el.shadowRoot.textContent.replace(/alias: [^\n]*|mode: queued/g, "") + p.qa("[title]").map((e) => e.title).join(" ");
+    const leaks = ["Backup", "Run ", "Next step", "Resume", "Pause", " res.", "KiB", "would do", "Download", "Retry", "Skip", "No backup",
+                   "pending", "Device ", "Wait again", "Later", "Migrate this", "to do", "in progress", "automatic (", "Not reproduced"]
       .filter((w) => text.includes(w));
+    if (/\d:\d\d left/.test(text)) leaks.push("N:NN left");
     assert(!leaks.length, `${name}: ${leaks.join(", ")}`);
     p.el.remove();
   }
 });
 
-await test("english_typography_and_waiting_gesture_in_bar", async () => {
-  const p = mount({ base: states.run_real_waiting }); await sleep(30);
-  const text = [...p.el.shadowRoot.children].filter((e) => e.tagName !== "STYLE").map((e) => e.textContent).join(" ");
-  assert(!/[A-Za-z] :/.test(text), `French-style colon in English: ${(text.match(/.{20}[A-Za-z] :.{10}/) || [""])[0]}`);
-  assert(/reset/i.test(p.q(".run-bar .gesture").textContent), "gesture instruction missing from the bar");
-  const id = states.run_real_waiting.plan.order[0];
-  assert(!p.q(`[data-act="retry"][data-id="${id}"]`), "retry shown for a device that did not fail");
+await test("english_typography", async () => {
+  for (const name of ["run_wait", "run_review", "migrated"]) {
+    const p = mount({ base: states[name] }); await sleep(30);
+    const text = [...p.el.shadowRoot.children].filter((e) => e.tagName !== "STYLE").map((e) => e.textContent).join(" ");
+    assert(!/[A-Za-z] :/.test(text), `${name}: French-style colon in English: ${(text.match(/.{20}[A-Za-z] :.{10}/) || [""])[0]}`);
+    p.el.remove();
+  }
 });
 
 document.getElementById("result").textContent = JSON.stringify(results);
