@@ -62,6 +62,8 @@ class _Gen:
         self.helpers: dict[str, dict] = {}  # HA helpers (input_*) needed by the current behavior
         self._shared = "hue2zha"  # helpers shared by the remotes of the same lights (current button)
         self._src_migrated = False
+        self._remote_slots: list[tuple[int, str]] = []
+        self._dev_base = "hue2zha"
 
     # --- references ---------------------------------------------------------------------------------
     def name(self, rid: str | None) -> str:
@@ -191,7 +193,7 @@ class _Gen:
             steps.append({"action": "scene.turn_on", "target": {"entity_id": eid}, "data": {"transition": 0.4}})
         return steps
 
-    def smart_scene_steps(self, ref: dict, allowed: set[str], notes: set[str]) -> list[dict]:
+    def smart_scene_steps(self, ref: dict, allowed: set[str], notes: set[str], transition: float = 0.4) -> list[dict]:
         """A Hue smart scene recalls the scene of its own current time slot (sunset included)."""
         res = self.r.get(ref.get("rid", "")) or {}
         weeks = res.get("week_timeslots") or []
@@ -207,12 +209,12 @@ class _Gen:
         if not eids:
             return []
         if len(eids) == 1:
-            return [{"action": "scene.turn_on", "target": {"entity_id": eids[0]}, "data": {"transition": 0.4}}]
+            return [{"action": "scene.turn_on", "target": {"entity_id": eids[0]}, "data": {"transition": transition}}]
         if "sunset" in starts:
             notes.add("sunset_needs_sun")
         return [{"variables": {"smart_slot": slot_template(starts)}},
                 {"choose": [{"conditions": [{"condition": "template", "value_template": f"{{{{ smart_slot | int == {i} }}}}"}],
-                             "sequence": [{"action": "scene.turn_on", "target": {"entity_id": eid}, "data": {"transition": 0.4}}]}
+                             "sequence": [{"action": "scene.turn_on", "target": {"entity_id": eid}, "data": {"transition": transition}}]}
                             for i, eid in enumerate(eids)]}]
 
     def off(self, lights: list[str]) -> list[dict]:
@@ -297,7 +299,10 @@ class _Gen:
         if not scenes:
             return []
         notes.add("scene_cycle_restart_approx")
-        index = self.index_helper()
+        # the shared index only when the list is the time slots of this remote, in the same order
+        shared = scenes == [e for _, e in self._remote_slots]
+        index = self.index_helper() if shared else self.helper(self._dev_base, "index cycle", "input_number",
+                                                               {"min": 0, "max": INDEX_MAX, "step": 1, "mode": "box", "icon": "mdi:palette"})
         n = len(scenes)
         variables = {"lights": self.entities(targets), "scenes": scenes,
                      "lit": "{{ lights | select('is_state', 'on') | list | count > 0 }}",
@@ -341,6 +346,7 @@ class _Gen:
         buttons = cfg.get("buttons") or {}
         single = len(buttons) == 1
         dev_base = f"hue2zha {self.name(dev_id)}"
+        self._dev_base = dev_base
         names = ZHA_SUBTYPES.get(model)
         # the time slots of this remote (On button), also used by the RWL Off toggle
         remote_slots: dict[str, list] = {}
@@ -360,6 +366,7 @@ class _Gen:
             if not allowed:
                 continue
             self._shared = self.group_base(where)
+            self._remote_slots = remote_slots.get(self._shared) or []
             all_lights += [lid for lid in lights if lid not in all_lights]
             targets = [lid for lid in lights if lid in allowed]
             sub = (names or {}).get(cid)
@@ -616,6 +623,23 @@ class _Gen:
                 {"condition": "template", "value_template": f"{{{{ slot | int in {idxs} }}}}"},
                 *off,
                 {"action": "input_boolean.turn_off", "target": {"entity_id": owner}}]})
+        # Hue smart scene recalled by the sensor: it moves to its next slot with a slow transition
+        # (transition_duration) while it stays active, i.e. while the lights the sensor switched on stay on
+        for ref, idxs in self.smart_refs(timeslots).items():
+            res = self.r.get(ref) or {}
+            fade = round((res.get("transition_duration") or 0) / 1000, 1)
+            steps = self.smart_scene_steps({"rid": ref, "rtype": "smart_scene"}, allowed, notes, transition=fade or 0.4)
+            ts_list = ((res.get("week_timeslots") or [{}])[0]).get("timeslots") or []
+            if not steps or len(ts_list) < 2:
+                continue
+            for st in dict.fromkeys(_start(ts.get("start_time")) for ts in ts_list):
+                triggers.append({"trigger": "sun", "event": "sunset", "id": "smart_slot"} if st == "sunset" else
+                                {"trigger": "time", "at": f"{st // 60:02d}:{st % 60:02d}:00", "id": "smart_slot"})
+            branches.append({"conditions": [{"condition": "trigger", "id": "smart_slot"}], "sequence": [
+                slot_var,
+                {"condition": "state", "entity_id": owner, "state": "on"},
+                {"condition": "template", "value_template": f"{{{{ slot | int in {idxs} }}}}"},
+                self.any_on(targets), *steps]})
         if ents:  # switched off by hand: the next motion may switch them on again
             triggers.append({"trigger": "state", "entity_id": ents, "to": "off", "id": "lights_off"})
             branches.append({"conditions": [{"condition": "trigger", "id": "lights_off"}, all_off],
@@ -623,6 +647,17 @@ class _Gen:
         involved = sources + [o for o in self.owners(lights) if o not in sources]
         return self._proposal(b, sources[0] if sources else None, involved, triggers, branches, notes, src_migrated,
                               mode="queued")
+
+    @staticmethod
+    def smart_refs(timeslots: list[dict]) -> dict[str, list[int]]:
+        out: dict[str, list[int]] = {}
+        for i, ts in enumerate(timeslots):
+            for item in (ts.get("on_motion") or {}).get("recall_single") or []:
+                act = item.get("action") if isinstance(item, dict) else None
+                rec = act.get("recall") if isinstance(act, dict) else None
+                if rec and rec.get("rtype") == "smart_scene":
+                    out.setdefault(rec["rid"], []).append(i)
+        return out
 
     def wake_up(self, b: dict) -> dict | None:
         """Hue wake-up: lights from the minimum to end_brightness over fade_in_duration, at a time on some days."""
