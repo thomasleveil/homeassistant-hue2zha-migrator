@@ -115,8 +115,26 @@ def test_green_power_tap_stays_on_hue_toggle_last_on_and_scene_cycle() -> None:
     assert "light.turn_off" in toggle and "scene.hue2zha_chambre_lecture" in toggle
     cycle = _branch(cfg, "b4_short")
     assert cycle[0]["variables"]["scenes"] == ["scene.hue2zha_chambre_lecture", "scene.hue2zha_chambre_attenue"]
-    assert "input_number.hue2zha_chambre_index_scene" in str(cycle)
+    # lights off -> back to the first scene (Thomas, 01/12/2026: "je crois que ça reprend à la première")
+    assert cycle[0]["variables"]["pick"] == "{{ (next | int) if lit else 0 }}"
+    # its own position: the order of the list is not the order of the time slots
+    assert "input_number.hue2zha_tap_chambre_index_cycle" in str(cycle) and "index_scene" not in str(cycle)
     assert "scene_cycle_restart_approx" in p["notes"]
+
+
+def test_scene_cycle_shares_the_index_when_it_lists_the_time_slot_scenes_in_order() -> None:
+    h = HueHome()
+    c1 = h.light("C1", "Chambre")
+    tap = h.tap("Tap chambre", "Chambre")
+    a = h.scene("Lecture", "Chambre", [(c1, {"brightness": 80.0})])
+    b = h.scene("Atténué", "Chambre", [(c1, {"brightness": 30.0})])
+    room = h.where(h.room("Chambre"))
+    h.accessory("Tap chambre", tap, {
+        1: {"on_short_release": {TBE: {"slots": h.slots((7, 0, [a]), (20, 0, [b])), "with_off": {"enabled": False}}}, "where": room},
+        2: {"on_short_release": {"scene_cycle_extended": {"slots": [[h.recall(a)], [h.recall(b)]], "with_off": {"enabled": False}}}, "where": room},
+    })
+    p = generate(h.resources, _ctx(h, [c1], [c1], hue={tap["id"]: "hue-tap"}))[0]
+    assert "input_number.hue2zha_chambre_index_scene" in str(_branch(p["config"], "b2_short"))
 
 
 def test_long_press_home_off_switches_every_light_of_the_home() -> None:
@@ -173,6 +191,13 @@ def test_motion_sensor_darkness_slots_smart_scene_delays_and_manual_lights() -> 
     # the smart scene follows its own time slots, sunset included
     assert "sun.sun" in text and "scene.hue2zha_toilette_stimulation" in text and "scene.hue2zha_toilette_lecture" in text
     assert "smart_scene_approx" not in p["notes"]
+    # the smart scene's slow change from one of its slots to the next (transition_duration 60 s), while the
+    # sensor keeps the lights on
+    slot_change = [t for t in cfg["triggers"] if t["id"] == "smart_slot"]
+    assert {t.get("at") or t.get("event") for t in slot_change} == {"07:00:00", "sunset", "00:00:00"}
+    change = str(_branch(cfg, "smart_slot"))
+    assert owner in change and "'transition': 60" in change and "scene.hue2zha_toilette_lecture" in change
+    assert "{{ slot | int in [0] }}" in change  # only in the sensor slots that recall the smart scene
 
 
 def test_grouped_motion_sensors_always_dark() -> None:

@@ -183,14 +183,15 @@ class HueHome:
         self.resources.append(b)
         return b
 
-    def smart_scene(self, name: str, room: str, slots: list[tuple[str | int, int, dict]]) -> dict:
+    def smart_scene(self, name: str, room: str, slots: list[tuple[str | int, int, dict]], transition_ms: int = 60000) -> dict:
         """slots: [(hour or "sunset", minute, scene)]"""
         ts = [{"start_time": {"kind": "sunset", "time": {"hour": 0, "minute": 0, "second": 0}} if h == "sunset"
                else {"kind": "time", "time": {"hour": h, "minute": m, "second": 0}},
                "target": {"rid": sc["id"], "rtype": "scene"}} for h, m, sc in slots]
         s = {"id": self._id(), "type": "smart_scene", "metadata": {"name": name},
              "group": {"rid": self.room(room)["id"], "rtype": "room"},
-             "week_timeslots": [{"timeslots": ts, "recurrence": ["monday"]}], "state": "inactive"}
+             "week_timeslots": [{"timeslots": ts, "recurrence": ["monday"]}], "transition_duration": transition_ms,
+             "state": "inactive"}
         self.resources.append(s)
         return s
 
