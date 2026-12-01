@@ -97,7 +97,8 @@ def test_progress_steps_and_human_points() -> None:
     assert codes == ["check_backup", "remove_from_hue", "permit_join", "wait_join", "restore", "settings",
                      "rules", "verify"]
     human = {s["code"]: s["human"] for s in p["steps"]}
-    assert human["remove_from_hue"] == "confirm" and human["rules"] == "review"
+    assert human["remove_from_hue"] is None and human["rules"] == "review"  # deletion: bridge API, automatic
+    assert next(s for s in p["steps"] if s["code"] == "remove_from_hue")["auto"] == "api"
     assert human["wait_join"] is None  # a light: deleting it resets it, no gesture
     button = plan["order"][2]
     human = {s["code"]: s["human"] for s in progress(plan, new_run(), button)["steps"]}

@@ -280,6 +280,8 @@ class Hue2ZhaManager:
             await r.migrate(confirm_remove=kw.get("confirm_remove", False))
         elif op == "stop":
             r.stop()
+        elif op == "gesture_done":
+            r.gesture_done()
         elif op == "rules_apply":
             await r.apply_rules()
         elif op == "rules_later":

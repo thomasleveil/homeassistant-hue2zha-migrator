@@ -163,6 +163,7 @@ def controls(plan: dict, run: dict) -> dict:
         migrate = _no({"running": "running", "failed": "failed_device", "review": "review"}.get(status, "not_started"),
                       **flags)
     stop = _yes() if status == "running" and run.get("wait") else _no("not_waiting")
+    gesture = _yes() if status == "running" and (run.get("wait") or {}).get("needs_gesture") else _no("no_gesture")
     rules = _yes() if status == "review" else _no("no_review")
 
     items: dict[str, dict] = {}
@@ -181,7 +182,7 @@ def controls(plan: dict, run: dict) -> dict:
         else:
             skip = _yes()
         items[item_id] = {"retry": retry, "skip": skip}
-    return {"start": start, "migrate": migrate, "stop": stop, "rules": rules, "items": items}
+    return {"start": start, "migrate": migrate, "stop": stop, "gesture_done": gesture, "rules": rules, "items": items}
 
 
 def progress(plan: dict, run: dict, item_id: str | None = None) -> dict:
@@ -220,9 +221,12 @@ def progress(plan: dict, run: dict, item_id: str | None = None) -> dict:
                 status = "todo"
             if code == "rules" and status == "done" and rules.get("status") in (None, "none"):
                 status = "skipped"
-            human = {"remove_from_hue": "confirm", "rules": "review",
-                     "wait_join": "gesture" if item.get("needs_user_action") else None}.get(code)
-            steps.append({"code": code, "status": status, "human": human})
+            # remove_from_hue is a DELETE through the bridge API (confirmed by the Migrate click): automatic
+            human = {"rules": "review", "wait_join": "gesture" if item.get("needs_user_action") else None}.get(code)
+            entry = {"code": code, "status": status, "human": human, "auto": "api" if code == "remove_from_hue" else None}
+            if code == "wait_join" and status == "done":
+                entry["proof"] = item.get("join_proof") or "detected"
+            steps.append(entry)
     return {"item": item_id, "index": order.index(item_id) + 1 if item_id in order else None, "total": len(order),
             "done": done, "next": nxt, "steps": steps}
 
@@ -253,6 +257,7 @@ class Runner:
         self.join_timeout = join_timeout
         self._task: asyncio.Task | None = None
         self._stop = asyncio.Event()
+        self._gesture = asyncio.Event()
         self._lock = asyncio.Lock()
 
     # --- helpers ----------------------------------------------------------------------------------
@@ -331,6 +336,12 @@ class Runner:
         """Stop waiting for the join (the device stays deleted from the bridge: wait again, or skip)."""
         self._require("stop")
         self._stop.set()
+
+    def gesture_done(self) -> None:
+        """The user says the gesture is done. Simulation: stands for the join. Real: opens the pairing again;
+        only ZHA seeing the device ends the step (no green without proof)."""
+        self._require("gesture_done")
+        self._gesture.set()
 
     def halt(self) -> None:
         """Home Assistant is stopping: stop now, whatever the state (no check)."""
@@ -490,24 +501,52 @@ class Runner:
         else:
             self.run["status"] = "ready"
 
+    async def _simulated_gesture(self) -> bool:
+        try:
+            await asyncio.wait_for(self._gesture.wait(), self.join_timeout)
+        except TimeoutError:
+            return False
+        return True
+
     async def _wait_join(self, item: dict, backend: Backend) -> bool:
         self.run["phase"] = "wait_join"
         started = datetime.now(UTC)
+        needs = bool(item.get("needs_user_action"))
+        self._gesture = asyncio.Event()
         self.run["wait"] = {"started_at": started.isoformat(), "timeout": self.join_timeout,
-                            "deadline": (started + timedelta(seconds=self.join_timeout)).isoformat()}
+                            "deadline": (started + timedelta(seconds=self.join_timeout)).isoformat(),
+                            "needs_gesture": needs, "gesture_reported": False}
         self._emit(item)
         if backend.dry_run:
             self._log("would", item, f"wait until {item['name']} joins ZHA (detected automatically)")
-        waiter = asyncio.ensure_future(backend.wait_joined(item, self.join_timeout))
+        if backend.dry_run and needs:  # simulated gesture: the user's "done" click stands for the join
+            waiter = asyncio.ensure_future(self._simulated_gesture())
+        else:
+            waiter = asyncio.ensure_future(backend.wait_joined(item, self.join_timeout))
         stopper = asyncio.ensure_future(self._stop.wait())
+        gesture: asyncio.Future | None = None
         try:
-            done, _ = await asyncio.wait({waiter, stopper}, return_when=asyncio.FIRST_COMPLETED)
+            while True:
+                watch = {waiter, stopper}
+                if needs and not backend.dry_run:
+                    gesture = asyncio.ensure_future(self._gesture.wait())
+                    watch.add(gesture)
+                done, _ = await asyncio.wait(watch, return_when=asyncio.FIRST_COMPLETED)
+                if gesture is not None and gesture in done and not ({waiter, stopper} & done):
+                    self._gesture.clear()  # real: still waiting for the proof; pairing opened again
+                    self.run["wait"]["gesture_reported"] = True
+                    self._log("gesture_reported", item)
+                    await backend.permit_join(item)
+                    self._emit(item)
+                    continue
+                break
         finally:
-            for t in (waiter, stopper):
-                if not t.done():
+            for t in (waiter, stopper, gesture):
+                if t is not None and not t.done():
                     t.cancel()
         if waiter in done and waiter.result():
             self.run["wait"] = None
+            item["join_proof"] = "simulated" if backend.dry_run else "detected"
             self._log("joined", item)
             return True
         stopped = stopper in done and waiter not in done

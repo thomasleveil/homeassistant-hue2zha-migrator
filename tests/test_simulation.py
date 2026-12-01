@@ -15,6 +15,8 @@ async def _until_stopped(ws) -> dict:
         state = (await _cmd(ws, "state"))["result"]
         if state["run"]["status"] not in ("running",):
             return state
+        if state["controls"]["gesture_done"]["enabled"] and state["run"]["dry_run"]:
+            await _cmd(ws, "run/gesture_done")  # the simulated gesture: the user's "done" click
     raise AssertionError("run never stopped")
 
 

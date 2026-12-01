@@ -97,9 +97,12 @@ async def test_plan_edit_and_auto_dry_run(hass: HomeAssistant, home: Path, fake_
     events: list[dict] = []
     assert (await _cmd(ws, "run/start", events))["success"]
     for _ in range(40):  # outer loop: one "Migrate" per device; inner steps chained automatically
-        status = (await _cmd(ws, "state"))["result"]["run"]["status"]
+        state = (await _cmd(ws, "state"))["result"]
+        status = state["run"]["status"]
         if status == "done":
             break
+        if state["controls"]["gesture_done"]["enabled"]:  # simulated gesture of a battery device: "done"
+            await _cmd(ws, "run/gesture_done")
         if status in ("ready", "review"):
             await _cmd(ws, "run/migrate" if status == "ready" else "run/rules_later", events)
         await hass.async_block_till_done()

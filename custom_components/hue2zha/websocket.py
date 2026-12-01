@@ -144,6 +144,7 @@ COMMANDS = [
       vol.Optional("confirm"): str}, _run("start")),
     ({vol.Required("type"): f"{DOMAIN}/run/migrate", vol.Optional("confirm_remove", default=False): bool}, _run("migrate")),
     ({vol.Required("type"): f"{DOMAIN}/run/stop"}, _run("stop")),
+    ({vol.Required("type"): f"{DOMAIN}/run/gesture_done"}, _run("gesture_done")),
     ({vol.Required("type"): f"{DOMAIN}/run/rules_apply"}, _run("rules_apply")),
     ({vol.Required("type"): f"{DOMAIN}/run/rules_later"}, _run("rules_later")),
     ({vol.Required("type"): f"{DOMAIN}/rules/list"}, _rules_list),
