@@ -288,7 +288,9 @@ class Hue2ZhaManager:
             self._drop_simulation("ended by user")
             self._save()
         elif op == "migrate":
-            await r.migrate(confirm_remove=kw.get("confirm_remove", False))
+            await r.migrate(confirm_remove=kw.get("confirm_remove", False), batch=kw.get("batch"))
+        elif op == "batch_stop":
+            r.stop_batch()
         elif op == "stop":
             r.stop()
         elif op == "gesture_done":

@@ -23,7 +23,7 @@ from typing import Any, Protocol
 
 from .errors import Hue2ZhaError
 from .oplog import device_ref
-from .plan import TERMINAL, execution_order, requires_low_battery_ack, transition
+from .plan import TERMINAL, execution_order, requires_low_battery_ack, to_migrate, transition
 
 CONFIRM_REAL = "MIGRATE"
 LOG_MAX = 500
@@ -114,7 +114,7 @@ class DryRunBackend:
 
 
 def new_run() -> dict:
-    return {"status": "idle", "dry_run": True, "current": None, "log": [], "phase": None, "wait": None,
+    return {"status": "idle", "dry_run": True, "current": None, "log": [], "phase": None, "wait": None, "batch": None,
             "review": None}
 
 
@@ -165,6 +165,9 @@ def controls(plan: dict, run: dict) -> dict:
     stop = _yes() if status == "running" and run.get("wait") else _no("not_waiting")
     gesture = _yes() if status == "running" and (run.get("wait") or {}).get("needs_gesture") else _no("no_gesture")
     rules = _yes() if status == "review" else _no("no_review")
+    batch = run.get("batch")
+    batch_stop = (_no("no_batch") if not batch else _no("batch_stopping") if batch.get("stop")
+                  else _yes() if status in ("running", "review") else _no("not_running"))
 
     items: dict[str, dict] = {}
     for item_id in [i for i in plan["order"] if plan["items"][i]["state"] == "failed"] + ([cur] if cur else []):
@@ -182,7 +185,8 @@ def controls(plan: dict, run: dict) -> dict:
         else:
             skip = _yes()
         items[item_id] = {"retry": retry, "skip": skip}
-    return {"start": start, "migrate": migrate, "stop": stop, "gesture_done": gesture, "rules": rules, "items": items}
+    return {"start": start, "migrate": migrate, "stop": stop, "gesture_done": gesture, "rules": rules, "batch_stop": batch_stop,
+            "items": items}
 
 
 def progress(plan: dict, run: dict, item_id: str | None = None) -> dict:
@@ -322,13 +326,24 @@ class Runner:
         self._log("start", detail={"dry_run": dry_run})
         self._emit()
 
-    async def migrate(self, *, confirm_remove: bool = False) -> None:
-        """Migrate the current device (or continue it: wait again after a timeout, after a restart)."""
+    async def migrate(self, *, confirm_remove: bool = False, batch: str | None = None) -> None:
+        """Migrate the current device (or continue it: wait again after a timeout, after a restart).
+
+        batch "all": every device left in the queue, confirmed once (confirm_remove covers the deletion of
+        each of them from the bridge), then chained without asking again; only the physical gestures and
+        the reviews of automations stop it; "stop_batch" ends it after the current device. "one": a batch
+        of one. None: keep the current batch (wait again, resume)."""
         self._require("migrate")
         flags = controls(self.plan, self.run)["migrate"]
         if flags["confirm_remove"] and not confirm_remove:
             raise RunError("deleting the device from the Hue bridge needs confirm_remove=true", "confirm_remove_required")
-        item = self.plan["items"][current_item(self.plan)]
+        cur = current_item(self.plan)
+        item = self.plan["items"][cur]
+        if batch in ("all", "one"):
+            ids = to_migrate(self.plan) if batch == "all" else [cur]
+            ids = ids[ids.index(cur):] if cur in ids else [cur]
+            self.run["batch"] = {"ids": ids, "total": len(ids), "stop": False, "mode": batch}
+            self._log("batch_start", item, {"mode": batch, "total": len(ids)})
         self._log("device_start", item, {"resume": flags["resume"]})
         self._spawn(self._chain(item))
 
@@ -336,6 +351,39 @@ class Runner:
         """Stop waiting for the join (the device stays deleted from the bridge: wait again, or skip)."""
         self._require("stop")
         self._stop.set()
+
+    def stop_batch(self) -> None:
+        """Stop the batch after the current device (never in the middle of a device)."""
+        self._require("batch_stop")
+        self.run["batch"]["stop"] = True
+        self._log("batch_stop_requested")
+        self._emit()
+
+    def _end_batch(self) -> None:
+        b = self.run.get("batch")
+        if not b:
+            return
+        done = sum(1 for i in b["ids"] if self.plan["items"][i]["state"] in TERMINAL)
+        self.run["batch"] = None
+        self._log("batch_end", detail={"stopped": bool(b["stop"]), "done": done})
+
+    async def _continue_batch(self) -> None:
+        """Next device of the batch, without asking again, while the previous one ended normally."""
+        while self.run["status"] == "ready" and self.run.get("batch"):
+            b, cur = self.run["batch"], current_item(self.plan)
+            if b["stop"] or cur not in b["ids"]:
+                self._end_batch()
+                self._emit()
+                return
+            item = self.plan["items"][cur]
+            self._stop = asyncio.Event()
+            self.run.update(status="running", paused_reason=None)
+            self._log("batch_next", item)
+            self._emit(item)
+            await self._chain(item)
+        if self.run["status"] == "done":
+            self._end_batch()
+            self._emit()
 
     def gesture_done(self) -> None:
         """The user says the gesture is done. Simulation: stands for the join. Real: opens the pairing again;
@@ -398,11 +446,13 @@ class Runner:
             item = self.plan["items"].get(self.run.get("current") or "")
             try:
                 await coro
-            except asyncio.CancelledError:
-                self.run.update(status="ready", phase=None, wait=None, paused_reason="restart")
+                await self._continue_batch()
+            except asyncio.CancelledError:  # a restart ends the batch: it is confirmed again
+                self.run.update(status="ready", phase=None, wait=None, paused_reason="restart", batch=None)
                 self._save()
                 raise
             except Exception as err:  # noqa: BLE001 - any backend error fails the device, not HA
+                item = self.plan["items"].get(self.run.get("current") or "") or item
                 if item is not None and item["state"] != "failed":
                     item["failed_step"] = self.run.get("phase") or STEPS[NEXT_STEP.get(item["state"], 0)]
                     self._set(item, "failed", error=f"{type(err).__name__}: {err}")
