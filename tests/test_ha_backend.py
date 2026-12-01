@@ -316,3 +316,34 @@ async def test_audit_of_a_backup_without_any_hue_bridge(hass: HomeAssistant, tmp
     rules = {r["behavior"]: r for r in audit["rules"]}
     assert rules["Smart button"]["audit"]["status"] == "missing"
     assert audit["summary"]["rules"] == {"missing": 1}
+
+
+# --- t480u: on/off, brightness and colour read on the Hue entity before the DELETE, put back on the ZHA one ----
+
+async def test_light_state_is_read_on_the_hue_entity(hass: HomeAssistant) -> None:
+    hass.states.async_set("light.couloir_nuit", "on", {"brightness": 140, "color_mode": "color_temp", "color_temp_kelvin": 2700,
+                                                       "xy_color": [0.46, 0.41]})
+    hass.states.async_set("light.toilettes", "off", {"brightness": None})
+    hass.states.async_set("light.lost", "unavailable", {})
+    b = _backend(hass)
+    item = lambda eid: {"mac": MAC, "ha": {"entity_ids": ["sensor.x_zigbee_connectivity", eid]}}  # noqa: E731
+    assert await b.light_state(item("light.couloir_nuit")) == {"on": True, "brightness": 140, "color_temp_kelvin": 2700}
+    assert await b.light_state(item("light.toilettes")) == {"on": False}
+    assert await b.light_state(item("light.lost")) is None
+    assert await b.light_state({"mac": MAC, "ha": {"entity_ids": ["binary_sensor.capteur_motion"]}}) is None
+    hass.states.async_set("light.hs", "on", {"brightness": 90, "color_mode": "xy", "xy_color": [0.56, 0.4]})
+    assert await b.light_state(item("light.hs")) == {"on": True, "brightness": 90, "xy_color": [0.56, 0.4]}
+
+
+async def test_light_state_is_put_back_on_the_zha_light(hass: HomeAssistant) -> None:
+    entry = _zha(hass)
+    _join(hass, entry)
+    eid = er.async_get(hass).async_get_entity_id("light", "zha", f"{MAC}-light")
+    on, off = async_mock_service(hass, "light", "turn_on"), async_mock_service(hass, "light", "turn_off")
+    b = _backend(hass)
+    out = await b.restore_light({"mac": MAC, "pre_state": {"on": False}})
+    assert [c.data["entity_id"] for c in off] == [eid] and not on and out == {"entity_id": eid, "applied": {"on": False}}
+    await b.restore_light({"mac": MAC, "pre_state": {"on": True, "brightness": 140, "color_temp_kelvin": 2700}})
+    assert on[-1].data == {"entity_id": eid, "brightness": 140, "color_temp_kelvin": 2700}
+    assert (await b.restore_light({"mac": MAC, "pre_state": None})) == {"skipped": "state_unknown"}
+    assert (await b.restore_light({"mac": "00:00:00:00:00:00:00:09", "pre_state": {"on": True}})) == {"skipped": "no_zha_light"}

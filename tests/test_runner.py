@@ -60,6 +60,16 @@ class MockBackend:
         self.calls.append(("restore", item["name"]))
         return {"renamed": []}
 
+    light_states: dict | None = None
+
+    async def light_state(self, item):
+        self.calls.append(("light_state", item["name"]))
+        return (self.light_states or {}).get(item["name"])
+
+    async def restore_light(self, item):
+        self.calls.append(("restore_light", item["name"]))
+        return {"restored": item.get("pre_state")}
+
     async def apply_settings(self, item):
         self.calls.append(("settings", item["name"]))
         return {"powerup": "ok"}
@@ -587,3 +597,40 @@ async def test_after_a_one_room_batch_another_room_can_be_started(low_battery: b
     assert controls(plan, runner.run)["start"]["enabled"] is True
     await runner.start(dry_run=False, confirm="MIGRATE")
     assert runner.run["status"] == "ready" and runner.run["current"] in {i for i, it in plan["items"].items() if it["room"] == "Cuisine"}
+
+
+# --- t480u: a reset Hue bulb comes back on when it joins ZHA: put back the state it had before the DELETE ------
+
+async def test_the_light_state_before_the_deletion_is_put_back_after_the_join() -> None:
+    plan = _plan()
+    backend = MockBackend()
+    backend.light_states = {"Lamp A": {"on": False}, "Lamp B": {"on": True, "brightness": 128, "color_temp_kelvin": 2700}}
+    runner, _ = _runner(plan, backend)
+    await runner.start(dry_run=False, confirm="MIGRATE")
+    await runner.migrate(confirm_remove=True, batch="all")
+    await runner.wait()
+    a, b = (plan["items"][i] for i in plan["order"][:2])
+    assert a["pre_state"] == {"on": False} and b["pre_state"]["brightness"] == 128
+    names = [c for c in backend.calls if c[1] == "Lamp A"]
+    assert names.index(("light_state", "Lamp A")) < names.index(("delete", "Lamp A"))  # read before the DELETE
+    assert names.index(("restore", "Lamp A")) < names.index(("restore_light", "Lamp A")) < names.index(("settings", "Lamp A"))
+    assert a["light_restore"] == {"restored": {"on": False}}
+
+
+async def test_a_resumed_device_keeps_the_state_read_before_its_deletion() -> None:
+    plan = _plan()
+    set_flags(plan, plan["order"][1], excluded=True)
+    set_flags(plan, plan["order"][2], excluded=True)
+    backend = MockBackend(joins=False)
+    backend.light_states = {"Lamp A": {"on": False}}
+    runner, _ = _runner(plan, backend, join_timeout=0.05)
+    await runner.start(dry_run=False, confirm="MIGRATE")
+    await runner.migrate(confirm_remove=True)
+    await runner.wait()
+    assert runner.run["status"] == "timeout"
+    backend.light_states = {"Lamp A": {"on": True}}  # the reset bulb is on now: never read again
+    backend.joins = True
+    await runner.migrate()
+    await runner.wait()
+    assert _first(plan)["pre_state"] == {"on": False}
+    assert [c for c in backend.calls if c[0] == "light_state"] == [("light_state", "Lamp A")]
