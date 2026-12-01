@@ -185,3 +185,30 @@ async def test_config_flow_single_instance(hass: HomeAssistant, tmp_path) -> Non
     await hass.async_block_till_done()
     again = await hass.config_entries.flow.async_init("hue2zha", context={"source": "user"})
     assert again["type"] == "abort" and again["reason"] == "single_instance_allowed"
+
+
+async def test_reuse_an_old_backup_import_audit_and_plan_without_the_bridge(  # noqa: F811
+        hass: HomeAssistant, home: Path, fake_bridge, hass_ws_client) -> None:
+    ws = await hass_ws_client(hass)
+    meta = (await _cmd(ws, "backup/create"))["result"]
+    raw = (home / "backups" / f"{meta['id']}.json").read_text()
+    bad = await _cmd(ws, "backup/import", content='{"bridges": "nope"}')
+    assert not bad["success"] and bad["error"]["code"] == "invalid_backup"
+    imported = await _cmd(ws, "backup/import", content=raw.replace(FAKE_API_KEY, ""), filename="old.json")
+    assert imported["success"], imported
+    new_id = imported["result"]["id"]
+    assert new_id != meta["id"] and imported["result"]["imported"] is True
+    state = (await _cmd(ws, "state"))["result"]
+    assert new_id in [b["id"] for b in state["backups"]]
+    with patch("custom_components.hue2zha.manager.fetch_bridge", AsyncMock(side_effect=AssertionError("bridge read"))):
+        audit = await _cmd(ws, "audit/run", backup_id=new_id)
+        assert audit["success"], audit
+        rows = {d["mac"]: d for d in audit["result"]["devices"]}
+        assert rows[MAC_LAMP_SALON]["where"] == "zha"
+        assert audit["result"]["backup_id"] == new_id and "rules" in audit["result"] and "extra" in audit["result"]
+        plan = await _cmd(ws, "plan/generate", backup_id=new_id)
+        assert plan["success"], plan
+        assert plan["result"]["backup_id"] == new_id and plan["result"]["source"] == "backup"
+        assert _by_name(plan["result"])  # the devices of the backup, the bridge never read
+    unknown = await _cmd(ws, "audit/run", backup_id="hue2zha_backup_20000101T000000Z")
+    assert not unknown["success"] and unknown["error"]["code"] == "unknown_backup"

@@ -8,6 +8,7 @@ import asyncio
 import pytest
 import yaml
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry, async_mock_service
@@ -176,3 +177,132 @@ async def test_rules_find_the_hue_device_of_a_tap_without_entities(hass: HomeAss
     backup = {"bridges": [{"entry_id": "e", "resources": [{"id": "dev-tap", "type": "device", "services": []}]}], "ha": {"devices": {}}}
     ctx = HABackend(hass, bridges={}, backup=backup).rules_context(set(), {"items": {}})
     assert ctx["hue_device_ids"]["dev-tap"] == dev.id
+
+
+# --- adoption: never a second automation on a remote that already has one ------------------------------
+
+ZHA_REMOTE = "zha-remote-1"
+HAND_MADE = """- id: hue2zha_bouton_bureau
+  alias: bouton bureau (à la main)
+  triggers:
+  - trigger: device
+    domain: zha
+    device_id: zha-remote-1
+    type: remote_button_short_press
+  actions:
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.hue2zha_bouton_bureau_index_scene
+    data:
+      value: 1
+"""
+SCENES = """- id: hue2zha_sejour_lecture
+  name: hue2zha – Séjour Lecture
+  entities:
+    light.canape: {state: 'on', brightness: 200}
+    light.corner: {state: 'on', brightness: 120}
+"""
+
+
+def _remote_prop() -> dict:
+    return {"id": "hue2zha_b1", "devices": ["hue-b"],
+            "helpers": [{"entity_id": "input_number.hue2zha_sejour_index_scene"}],
+            "scenes": [{"id": "hue2zha_sejour_lecture", "name": "hue2zha – Séjour Lecture",
+                        "entities": {"light.canape": {"state": "on", "brightness": 200}}}],
+            "config": {"id": "hue2zha_b1", "alias": "Hue → ZHA: bouton",
+                       "triggers": [{"trigger": "device", "domain": "zha", "device_id": ZHA_REMOTE, "type": "remote_button_short_press"}],
+                       "actions": [{"action": "input_number.set_value", "target": {"entity_id": "input_number.hue2zha_sejour_index_scene"}, "data": {"value": 1}}]}}
+
+
+def _adoption_home(hass, tmp_path):
+    hass.config.config_dir = str(tmp_path)
+    (tmp_path / "automations.yaml").write_text(HAND_MADE)
+    (tmp_path / "scenes.yaml").write_text(SCENES)
+    hass.states.async_set("input_number.hue2zha_bouton_bureau_index_scene", "0")
+    async_mock_service(hass, "automation", "reload")
+    async_mock_service(hass, "scene", "reload")
+    return async_mock_service(hass, "automation", "turn_off")
+
+
+async def test_conflict_without_a_choice_writes_nothing(hass: HomeAssistant, tmp_path) -> None:
+    _adoption_home(hass, tmp_path)
+    before = (tmp_path / "automations.yaml").read_text()
+    out = await _backend(hass).create_rules([_remote_prop()])
+    assert out["created"] == [] and out["conflicts"] == ["hue2zha_b1"]
+    assert (tmp_path / "automations.yaml").read_text() == before
+
+
+async def test_adopt_keeps_the_hand_made_automation_untouched(hass: HomeAssistant, tmp_path) -> None:
+    _adoption_home(hass, tmp_path)
+    before = (tmp_path / "automations.yaml").read_text(), (tmp_path / "scenes.yaml").read_text()
+    out = await _backend(hass).create_rules([_remote_prop()], modes={"hue2zha_b1": "adopt"})
+    assert out["adopted"] == {"hue2zha_b1": "hue2zha_bouton_bureau"} and out["created"] == []
+    assert ((tmp_path / "automations.yaml").read_text(), (tmp_path / "scenes.yaml").read_text()) == before
+
+
+async def test_update_rewrites_the_hand_made_one_with_its_helpers_and_keeps_the_corner(hass: HomeAssistant, tmp_path) -> None:
+    _adoption_home(hass, tmp_path)
+    out = await _backend(hass).create_rules([_remote_prop()], modes={"hue2zha_b1": "update"})
+    autos = yaml.safe_load((tmp_path / "automations.yaml").read_text())
+    assert [a["id"] for a in autos] == ["hue2zha_bouton_bureau"] and out["created"] == ["hue2zha_bouton_bureau"]
+    assert autos[0]["actions"][0]["target"]["entity_id"] == "input_number.hue2zha_bouton_bureau_index_scene"
+    scenes = yaml.safe_load((tmp_path / "scenes.yaml").read_text())
+    assert set(scenes[0]["entities"]) == {"light.canape", "light.corner"}
+    again = await _backend(hass).create_rules([_remote_prop()], modes={"hue2zha_b1": "update"})
+    assert yaml.safe_load((tmp_path / "automations.yaml").read_text()) == autos  # idempotent
+    assert again["created"] == ["hue2zha_bouton_bureau"]
+
+
+async def test_replace_disables_the_hand_made_one(hass: HomeAssistant, tmp_path) -> None:
+    turn_off = _adoption_home(hass, tmp_path)
+    hass.states.async_set("input_number.hue2zha_sejour_index_scene", "0")
+    out = await _backend(hass).create_rules([_remote_prop()], modes={"hue2zha_b1": "replace"})
+    autos = yaml.safe_load((tmp_path / "automations.yaml").read_text())
+    assert [a["id"] for a in autos] == ["hue2zha_bouton_bureau", "hue2zha_b1"]
+    assert out["disabled"] == ["automation.hue2zha_bouton_bureau"]
+    assert [c.data["entity_id"] for c in turn_off] == ["automation.hue2zha_bouton_bureau"]
+    assert set(yaml.safe_load((tmp_path / "scenes.yaml").read_text())[0]["entities"]) == {"light.canape"}
+
+
+async def test_audit_of_a_backup_without_any_hue_bridge(hass: HomeAssistant, tmp_path) -> None:
+    """Backup as the only source: devices found in ZHA (name, area, start-up settings read from the ZHA
+    config entities, no Zigbee read), automations to create."""
+    from .hue_factory import HueHome
+
+    hass.config.config_dir = str(tmp_path)
+    h = HueHome()
+    lamp = h.light("Lamp A", "Séjour")
+    btn = h.button("Button", "Séjour")
+    day = h.scene("Day", "Séjour", [(lamp, {"brightness": 100.0, "mirek": 250})])
+    h.button_behavior("Smart button", btn, [h.room("Séjour")], slots=[(7, 0, [day])])
+    mac_lamp, mac_btn = (h.svc(d, "zigbee_connectivity")[0]["mac_address"] for d in (lamp, btn))
+    backup = {"meta": {"format": "hue2zha-backup/1", "created_at": "2026-01-01T00:00:00+00:00"},
+              "bridges": [{"entry_id": "gone", "title": "Hue", "resources": h.resources}],
+              "ha": {"devices": {mac_lamp: {"device_id": "old", "name": "Lamp A", "area": "Séjour", "entity_ids": ["light.lamp_a"]},
+                                 mac_btn: {"device_id": "old2", "name": "Button", "area": "Séjour", "entity_ids": []}},
+                     "areas": ["Séjour"]}}
+    entry = _zha(hass)
+    salon = ar.async_get(hass).async_create("Salon")
+    dev = _join(hass, entry, mac_lamp, entities=(("light", "light", None), ("select", "suo", "start_up_on_off"),
+                                                 ("number", "sucl", "start_up_current_level"),
+                                                 ("number", "suct", "start_up_color_temperature")))
+    dr.async_get(hass).async_update_device(dev.id, name_by_user="Lamp A", area_id=salon.id)
+    ent = {e.translation_key: e.entity_id for e in er.async_entries_for_device(er.async_get(hass), dev.id)}
+    hass.states.async_set(ent["start_up_on_off"], "On")
+    hass.states.async_set(ent["start_up_current_level"], "254")
+    hass.states.async_set(ent["start_up_color_temperature"], "300")
+    _join(hass, entry, mac_btn, entities=(("sensor", "battery", None),))
+    audit = await HABackend(hass, bridges={}, backup=backup).audit_backup()
+    rows = {d["mac"]: d for d in audit["devices"]}
+    row = rows[mac_lamp]
+    assert row["where"] == "zha" and row["name"]["status"] == "identical"
+    assert row["area"] == {"backup": "Séjour", "ha": "Salon", "status": "different"}
+    settings = {s["name"]: s for s in row["settings"]}
+    assert settings["start_up_on_off"]["status"] == "identical"
+    assert settings["start_up_current_level"]["status"] == "identical"
+    assert settings["start_up_color_temperature"] == {"name": "start_up_color_temperature", "backup": 366, "ha": 300,
+                                                      "status": "different", "entity_id": ent["start_up_color_temperature"]}
+    assert row["status"] == "different" and rows[mac_btn]["where"] == "zha"
+    rules = {r["behavior"]: r for r in audit["rules"]}
+    assert rules["Smart button"]["audit"]["status"] == "missing"
+    assert audit["summary"]["rules"] == {"missing": 1}
