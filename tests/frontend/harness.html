@@ -388,10 +388,20 @@ await test("migrated_devices_settings_and_automations", async () => {
   assert(p.sent.some((m) => m.type === "hue2zha/rules/create" && m.ids[0] === "hue2zha_b1"), JSON.stringify(p.sent));
 });
 
+await test("rule_disabled_on_hue_listed_without_create", async () => {
+  const rules = [{ id: "hue2zha_w", config: { alias: "Hue → ZHA: Réveil" }, notes: ["hue_rule_disabled"], yaml: "alias: x", created: false, disabled: true }];
+  const p = mount({ base: states.migrated, responses: { "hue2zha/rules/list": () => Promise.resolve({ rules }) } }); await sleep(30);
+  inRun(p, '[data-act="rules_list"]').click(); await sleep(30);
+  const item = inRun(p, ".rules-list li");
+  assert(item && /disabled on Hue/.test(item.textContent) && /never created/.test(item.textContent), item ? item.textContent : "not listed");
+  assert(!item.querySelector('[data-act="rules_create"]'), "a disabled Hue rule can be created");
+});
+
 await test("hue_leftovers_listed", async () => {
   const p = mount({ base: states.migrated }); await sleep(30);
   const lo = inRun(p, ".leftovers");
   assert(lo && /Empty rooms/.test(lo.textContent) && /Salon \/ Day/.test(lo.textContent), lo ? lo.textContent : "no leftovers");
+  assert(/Quitter le domicile \(leaving home/.test(lo.textContent), "unsupported Hue automation not listed: " + lo.textContent);
 });
 
 await test("real_run_in_progress_regenerate_explained_and_reset_confirmed", async () => {

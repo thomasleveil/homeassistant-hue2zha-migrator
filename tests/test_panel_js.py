@@ -140,7 +140,8 @@ def _states() -> dict:
     migrated["items"][_named(migrated, "Lamp A")]["state"] = "restored"
     out["migrated"] = _state(migrated)
     out["migrated"]["leftovers"] = {"empty_groups": [{"type": "room", "name": "Salon"}],
-                                    "orphan_scenes": [{"name": "Day", "group": "Salon"}], "behaviors": []}
+                                    "orphan_scenes": [{"name": "Day", "group": "Salon"}],
+                                    "behaviors": [{"name": "Quitter le domicile", "reason": "leaving_home_unsupported", "enabled": False}]}
     return out
 
 
@@ -165,7 +166,7 @@ def test_panel_in_headless_chrome(tmp_path, socket_enabled) -> None:
     assert match, out[-2000:]
     results = json.loads(match.group(1).replace("&quot;", '"'))
     failures = {k: v for k, v in results.items() if v != "ok"}
-    assert len(results) >= 40 and not failures, failures
+    assert len(results) >= 41 and not failures, failures
 
 
 class _Quiet(SimpleHTTPRequestHandler):

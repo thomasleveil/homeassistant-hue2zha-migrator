@@ -278,14 +278,23 @@ const RUN_I18N = {
       dim_alternate_approx: "Long press: dims up or down depending on the current brightness (approximation of Hue alternating).",
       scene_cycle_first_only: "Scene cycle: only the first scene is recalled.", zha_trigger_to_check: "Button trigger to check in the automation editor.",
       long_press_repeats_in_zha: "Long press repeats while held, as on Hue.", device_id_placeholder: "A device is not known yet: replace the placeholder before enabling.",
-      motion_entity_unknown: "The motion entity is unknown: to fix by hand.", daylight_offset_ignored: "Sunrise/sunset offset ignored (fixed times used).",
+      motion_entity_unknown: "The motion entity is unknown: to fix by hand.", daylight_offset_ignored: "Hue daylight margin (offset) ignored: only the darkness threshold is used.",
+      scene_cycle_restart_approx: "Scene cycle: lights on → next scene, lights off → first scene (Hue behaviour assumed, not checked).",
+      sunset_needs_sun: "A time slot starts at sunset: needs the Sun integration (sun.sun).",
+      smart_scene_weekdays_approx: "Smart scene with per-day schedules: only the first schedule is used.",
+      wake_up_sunrise_approx: "Sunrise wake-up: brightness fade only, without the sunrise colours.",
+      hue_rule_disabled: "Disabled in the Hue app: listed only, never created.",
+      motion_manual_lights: "Lights already on (switched on by hand) are neither changed nor switched off by the sensor, as on Hue (assumed).",
+      illuminance_entity_unknown: "Light level entity unknown: the darkness condition is left out.",
+      rwl_off_toggle: "Off: switches off, or back on with the last scene (as observed on the real remote).",
       powerup_color_xy_unsupported: "Power-on colour (xy) cannot be set in ZHA: the previous colour is kept." },
     note_unsupported: (code) => `Not reproduced: ${code}`,
     done_real: "Every device of the plan is processed.", done_sim: "Simulation finished: nothing was changed.",
     leftovers_title: "Left on the Hue bridge", leftovers_help: "Hue rooms/zones without devices and scenes of those groups: delete them in the Hue app when you no longer need them.",
     empty_groups: "Empty rooms / zones", orphan_scenes: "Orphan scenes",
     migrated_title: "Devices already migrated", reapply_settings: "Re-apply the Hue settings", rules_list: "Automations of the migrated devices",
-    rules_created: "created", rules_create_one: "Create", rules_none: "No Hue rule to recreate.",
+    rules_created: "created", rules_disabled: "disabled on Hue", rules_create_one: "Create",
+    behaviors_unsupported: "Hue automations not recreated", behavior_reasons: { leaving_home_unsupported: "leaving home: needs presence detection, to redo by hand", behavior_unsupported: "kind not supported" }, rules_none: "No Hue rule to recreate.",
     confirm_reapply: "Write the Hue settings from the backup (power-on behaviour, motion sensitivity) on every migrated device?",
     confirm_rules: (names) => `Create these automations and scenes in Home Assistant?\n\n${names.join("\n")}\n\nAn automation with the same id is replaced.`,
     reapplied: (n) => `Settings written on ${n} device(s)`, rules_done: (n) => `${n} automation(s) created`,
@@ -346,14 +355,23 @@ const RUN_I18N = {
       dim_alternate_approx: "Appui long : monte ou baisse selon la luminosité actuelle (approximation de l'alternance Hue).",
       scene_cycle_first_only: "Cycle de scènes : seule la première scène est rappelée.", zha_trigger_to_check: "Déclencheur du bouton à vérifier dans l'éditeur d'automatisations.",
       long_press_repeats_in_zha: "L'appui long se répète tant qu'on maintient, comme sur Hue.", device_id_placeholder: "Un appareil n'est pas encore connu : remplacez l'emplacement réservé avant d'activer.",
-      motion_entity_unknown: "Entité de mouvement inconnue : à corriger à la main.", daylight_offset_ignored: "Décalage lever/coucher du soleil ignoré (heures fixes).",
+      motion_entity_unknown: "Entité de mouvement inconnue : à corriger à la main.", daylight_offset_ignored: "Marge de luminosité Hue (offset) ignorée : seul le seuil d'obscurité est utilisé.",
+      scene_cycle_restart_approx: "Cycle de scènes : lampes allumées → scène suivante, éteintes → première scène (comportement Hue supposé, non vérifié).",
+      sunset_needs_sun: "Une plage commence au coucher du soleil : nécessite l'intégration Soleil (sun.sun).",
+      smart_scene_weekdays_approx: "Scène intelligente avec horaires par jour : seul le premier horaire est utilisé.",
+      wake_up_sunrise_approx: "Réveil « lever de soleil » : montée de luminosité seulement, sans les couleurs.",
+      hue_rule_disabled: "Désactivée dans l'app Hue : listée seulement, jamais créée.",
+      motion_manual_lights: "Lampes déjà allumées (à la main) : le capteur ne les change pas et ne les éteint pas, comme sur Hue (supposé).",
+      illuminance_entity_unknown: "Entité de luminosité inconnue : la condition d'obscurité est omise.",
+      rwl_off_toggle: "Off : éteint, ou rallume la dernière scène (constaté sur la vraie télécommande).",
       powerup_color_xy_unsupported: "Couleur au rallumage (xy) impossible dans ZHA : la couleur précédente est gardée." },
     note_unsupported: (code) => `Non reproduit : ${code}`,
     done_real: "Tous les appareils du plan sont traités.", done_sim: "Simulation terminée : rien n'a été modifié.",
     leftovers_title: "Restes sur le bridge Hue", leftovers_help: "Pièces/zones Hue sans appareil et scènes de ces groupes : supprimez-les dans l'app Hue quand vous n'en avez plus besoin.",
     empty_groups: "Pièces / zones vides", orphan_scenes: "Scènes orphelines",
     migrated_title: "Appareils déjà migrés", reapply_settings: "Réappliquer les réglages Hue", rules_list: "Automatisations des appareils migrés",
-    rules_created: "créée", rules_create_one: "Créer", rules_none: "Aucune règle Hue à recréer.",
+    rules_created: "créée", rules_disabled: "désactivée sur Hue", rules_create_one: "Créer",
+    behaviors_unsupported: "Automatisations Hue non recréées", behavior_reasons: { leaving_home_unsupported: "départ du domicile : demande une détection de présence, à refaire à la main", behavior_unsupported: "type non pris en charge" }, rules_none: "Aucune règle Hue à recréer.",
     confirm_reapply: "Écrire les réglages Hue de la sauvegarde (comportement au rallumage, sensibilité) sur tous les appareils migrés ?",
     confirm_rules: (names) => `Créer ces automatisations et scènes dans Home Assistant ?\n\n${names.join("\n")}\n\nUne automatisation de même id est remplacée.`,
     reapplied: (n) => `Réglages écrits sur ${n} appareil(s)`, rules_done: (n) => `${n} automatisation(s) créée(s)`,
@@ -1045,11 +1063,13 @@ class Hue2ZhaPanel extends HTMLElement {
 
   _leftoversBlock() {
     const t = this.t, lo = this._state.leftovers;
-    if (!lo || (!lo.empty_groups.length && !lo.orphan_scenes.length)) return "";
-    return `<details class="leftovers"><summary>${t.leftovers_title} (${lo.empty_groups.length + lo.orphan_scenes.length})</summary>
+    const beh = (lo && lo.behaviors) || [];
+    if (!lo || (!lo.empty_groups.length && !lo.orphan_scenes.length && !beh.length)) return "";
+    return `<details class="leftovers"><summary>${t.leftovers_title} (${lo.empty_groups.length + lo.orphan_scenes.length + beh.length})</summary>
       <p class="hint">${t.leftovers_help}</p>
       ${lo.empty_groups.length ? `<p><b>${t.empty_groups}</b>${t.colon} ${esc(lo.empty_groups.map((g) => g.name).join(", "))}</p>` : ""}
       ${lo.orphan_scenes.length ? `<p><b>${t.orphan_scenes}</b>${t.colon} ${esc(lo.orphan_scenes.map((s) => `${s.group} / ${s.name}`).join(", "))}</p>` : ""}
+      ${beh.length ? `<p><b>${t.behaviors_unsupported}</b>${t.colon} ${esc(beh.map((b) => `${b.name} (${t.behavior_reasons[b.reason] || b.reason}${b.enabled ? "" : `, ${t.rules_disabled}`})`).join(", "))}</p>` : ""}
     </details>`;
   }
 
@@ -1060,9 +1080,9 @@ class Hue2ZhaPanel extends HTMLElement {
     if (!migrated.length) return "";
     const off = st.run.status === "running";
     const list = this._rulesList ? (this._rulesList.length ? `<ul class="rules-list">${this._rulesList.map((p) => `<li>
-        <b>${esc(p.config.alias)}</b> ${p.created ? `<span class="tag ok">${t.rules_created}</span>` : ""}
+        <b>${esc(p.config.alias)}</b> ${p.created ? `<span class="tag ok">${t.rules_created}</span>` : ""}${p.disabled ? `<span class="tag">${t.rules_disabled}</span>` : ""}
         ${p.notes.length ? `<small>${esc(p.notes.map((n) => this._noteText(n)).join(" "))}</small>` : ""}
-        ${this._btn("rules_create", t.rules_create_one, { id: p.id, disabled: off, tip: t.tips.create_rules, why: this._why("running") })}
+        ${p.disabled ? "" : this._btn("rules_create", t.rules_create_one, { id: p.id, disabled: off, tip: t.tips.create_rules, why: this._why("running") })}
         <details><summary>${t.yaml}</summary><pre>${esc(p.yaml)}</pre></details></li>`).join("")}</ul>`
       : `<p class="hint">${t.rules_none}</p>`) : "";
     return `<div class="migrated"><h3>${t.migrated_title} (${migrated.length})</h3>
