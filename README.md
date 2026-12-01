@@ -60,8 +60,17 @@ s'il est grisé, pourquoi :
 
 **Appareils déjà migrés.** « Réappliquer les réglages Hue » réécrit les réglages de la sauvegarde
 (comportement au rallumage, sensibilité du capteur) ; « Automatisations des appareils migrés »
-liste et (re)crée les automatisations générées. Les pièces/zones Hue vidées et les scènes Hue
-orphelines sont listées (à supprimer dans l'app Hue).
+liste et (re)crée les automatisations générées. Les pièces/zones Hue vidées, les scènes Hue
+orphelines et les automatisations Hue non recréées (ex. « Quitter le domicile ») sont listées.
+
+**Règles Hue recréées** (détail et statut couvert/approché dans `docs/design.md`) : boutons
+(créneaux horaires, cycle par appuis rapprochés dans une fenêtre de 2 s, index de scène partagé
+par les télécommandes des mêmes lampes), variateurs RWL02x (On = créneau/cycle + double appui,
+Off = bascule, +/− = cran de 15 % et maintien, plancher 3), Tap Green Power resté sur Hue
+(`hue_event`), `last_on`, `home_off`, cycle de scènes, capteurs de mouvement (seuil de
+luminosité, scène par créneau dont smart scenes avec coucher du soleil, délai d'extinction par
+créneau, lampes allumées à la main laissées tranquilles, groupes de capteurs). Les règles
+désactivées sur Hue (réveils…) sont listées « désactivée sur Hue » et ne sont jamais créées.
 
 **Simulation séparée.** Une simulation travaille sur une copie du plan : le plan réel n'est jamais
 marqué « commencé ». « Terminer la simulation » l'abandonne ; décocher Simulation puis Lancer la

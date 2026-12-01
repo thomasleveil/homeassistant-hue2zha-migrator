@@ -157,24 +157,34 @@ de la proposition), **impossible** (signalé, rien n'est écrit).
 | Powerup custom : on/off, niveau, température | attributs ZCL de démarrage correspondants | couvert |
 | Powerup custom : couleur xy | pas d'attribut de démarrage xy en ZCL : couleur précédente gardée (`powerup_color_xy_unsupported`) | impossible |
 | Sensibilité du capteur de mouvement | select ZHA `motion_sensitivity` (SML001 3 niveaux, SML002+ 5 niveaux) | couvert |
-| Seuils lumière du capteur (`dark_threshold`) | condition `numeric_state` lux = 10^((v−1)/10000) ; ≥ 65534 = toujours sombre | couvert |
-| Décalage lever/coucher (offset) | ignoré, heures fixes (`daylight_offset_ignored`) | approché |
+| Seuils lumière du capteur (`dark_threshold`) | lux = 10^((v−1)/10000) (13678 ≈ 23,3 lx) : `numeric_state` (1 capteur) ou moyenne en modèle (plusieurs) ; ≥ 65534 = toujours sombre, pas de condition | couvert |
+| Marge de luminosité (`offset`) | ignorée, seul le seuil compte (`daylight_offset_ignored`) | approché |
 | Scène Hue | scène HA lumière par lumière : luminosité %×2,54, mirek → kelvin, xy, `color_mode` | couvert |
 | Luminosité 0 % d'une scène | plancher de la lampe : max(3, min_dim_level×2,54) ; jamais le niveau 1 (invisible en ZHA) | couvert |
 | Même créneau sur plusieurs pièces | une scène HA fusionnée (« hue2zha – Séjour+Cuisine Lecture ») | couvert |
 | Scène dynamique / effets | scène fixe, effets non recréés (`dynamic_scene_static`, `scene_effects_dropped`) | approché |
-| Smart scene | scène du premier créneau (`smart_scene_approx`) | approché |
-| Bouton : appui court, `time_based_extended` + `with_off` | 1er appui : tout éteint → scène du créneau courant, sinon extinction ; appuis suivants dans une fenêtre (input_number, 8 s) → créneau suivant (index en input_number, modulo) ; déclencheur `remote_button_short_press` seul | couvert |
-| Bouton : appui long `dim_alternate` | baisse d'abord, alternance à chaque relâchement (input_boolean sans `initial`), retour à la baisse après un appui court ou 10 s (input_number) ; plancher 3 | couvert |
-| Bouton : `dim_up` / `dim_down`, `all_off`, `recall_single` | `light.turn_on` ±15 %, `light.turn_off`, `scene.turn_on` | couvert |
-| Bouton : `scene_cycle` | première scène seulement (`scene_cycle_first_only`) | approché |
-| Bouton resté sur Hue (Tap Green Power…) | déclencheur `hue_event` ; seules les lampes migrées sont pilotées, le bridge garde les autres | couvert |
-| Règle de capteur : créneaux, extinction après N min | déclencheurs `state` on / off `for`, `choose` par créneau, mode `restart` | couvert |
+| Smart scene rappelée (capteur, bouton `recall_single`) | `choose` sur ses propres créneaux, coucher du soleil compris (`sun.sun`, `sunset_needs_sun`) ; transition lente entre créneaux non recréée | couvert |
+| Smart scene dans un créneau de bouton `time_based` | scène de son premier créneau (`smart_scene_approx`) | approché |
+| Bouton : appui court `time_based_extended` | scène du créneau courant ; appuis rapprochés (fenêtre input_number partagée, **2 s**) → créneau suivant ; `with_off` : un appui sur lampes allumées hors fenêtre éteint, sans `with_off` On n'éteint jamais ; déclencheur `remote_button_short_press` seul | couvert (validé RDM005 + RWL021) |
+| Index de scène | input_number partagé par toutes les télécommandes des mêmes lampes (`hue2zha <pièces> index scene`, max 19, lu avec `i if 0 <= i < n`) | couvert (validé) |
+| RWL02x On : double appui | ZHA `remote_button_double_press` → deux scènes plus loin (comme deux appuis rapprochés) | couvert (validé) |
+| RWL02x Off `all_off` | bascule : allumé → tout éteint ; éteint → dernière scène (index partagé), sinon celle du créneau (`rwl_off_toggle`) | couvert (constaté sur la vraie télécommande, le backup dit seulement `all_off`) |
+| RWL02x +/− `on_repeat` `dim_up`/`dim_down` | appui court = un cran de 15 %, maintien = crans répétés (long_press répété par ZHA) ; montée `brightness_step_pct` sur les lampes allumées (ou toutes) ; descente lampe par lampe, plancher 3 | couvert (validé) |
+| Bouton : appui long `dim_alternate` | baisse d'abord, alternance à chaque relâchement (input_boolean sans `initial`), retour à la baisse après un appui court ou 10 s ; plancher 3 | couvert (validé) |
+| Bouton : `all_off`, `home_off`, `do_nothing` | `light.turn_off` des lampes de la règle / de toutes les lampes de la maison pilotables ; rien | couvert |
+| Bouton : `recall_single(_extended)` | scène, ou `last_on` = `light.turn_on` sans données (HA rallume avec le dernier état) ; `with_off` = bascule | couvert |
+| Bouton : `scene_cycle_extended` | allumé → scène suivante de la liste (index partagé), éteint → première (`scene_cycle_restart_approx`) | approché (comportement Hue supposé) |
+| Bouton resté sur Hue (Tap Green Power…) | déclencheur `hue_event` (appareil HA trouvé par identifiant Hue dans le registre) ; seules les lampes migrées sont pilotées, le bridge garde les autres | couvert |
+| Règle de capteur : créneaux, extinction après N min | mouvement sur n'importe quel capteur (service_group : tous ses capteurs) → scène du créneau ; extinction quand chaque capteur est sans mouvement depuis le délai du créneau courant ; mode `queued` | couvert |
+| Capteur et lampes allumées à la main | input_boolean « allumé par le capteur » : le capteur n'allume que si tout est éteint (et sombre), n'éteint que ce qu'il a allumé ; remis à zéro quand tout est éteint à la main (`motion_manual_lights`) | approché (comportement Hue documenté, non vérifié ici) |
+| Réveil (wake-up), désactivé sur Hue | automatisation générée `disabled` : heure + jours, minimum puis fondu jusqu'à `end_brightness` en `fade_in_duration`, extinction après `turn_lights_off_after` ; listée, jamais créée ; style « sunrise » sans couleurs (`wake_up_sunrise_approx`) | listé |
+| Règles désactivées sur Hue (tous types) | générées avec `disabled`, hors revue d'exécution, jamais créées (`hue_rule_disabled`) | listé |
+| Quitter le domicile (recette, présence) | non recréé : listé dans les restes du bridge (`leaving_home_unsupported`) | non couvert |
 
 Les entrées d'aide (input_number, input_datetime, input_boolean) sont créées par le panneau via
 l'API standard des entrées (comme Paramètres > Entrées), seulement si elles manquent, sans valeur
 `initial` ; le serveur refuse de créer l'automatisation tant qu'elles manquent (`helpers_missing`).
-Les modèles Jinja lisent les input_number avec `| float(0) | int` (`'4.0' | int(0)` vaut 0 dans HA).
+Les modèles Jinja lisent les input_number avec `| float(..) | int(..)` (`'4.0' | int(0)` vaut 0 dans HA).
 Les scènes visent les entity_id finaux : entités ZHA après renommage, entités Hue actuelles (registre).
 
 ### Dry-run (par défaut)
