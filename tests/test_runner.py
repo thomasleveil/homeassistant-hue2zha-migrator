@@ -512,7 +512,7 @@ async def test_after_a_one_room_batch_another_room_can_be_started(low_battery: b
         return
     # the only refusal left is the low-battery confirmation, with the devices that need it (shown by the panel)
     dimmer = next(i for i, it in plan["items"].items() if it["name"] == "Dimmer K")
-    assert start == {"enabled": False, "reason": "low_battery_ack", "items": [dimmer], "threshold": 15}
+    assert start == {"enabled": False, "reason": "low_battery_ack", "items": [dimmer], "threshold": 5}
     plan["acks"]["low_battery"] = True
     assert controls(plan, runner.run)["start"]["enabled"] is True
     await runner.start(dry_run=False, confirm="MIGRATE")

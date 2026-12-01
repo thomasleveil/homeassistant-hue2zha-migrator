@@ -431,7 +431,7 @@ await test("start_refused_for_low_batteries_says_why_next_to_start_with_the_chec
 
 await test("every_start_refusal_is_explained_next_to_start_fr_en_title_aria", async () => {
   const cases = [
-    ["run_idle_low_battery", "low_battery_ack", /Tick the low-battery check: 1 device\(s\) under 15 %: Dimmer \(2 %\)/, /Cochez la vérification des piles faibles : 1 appareil\(s\) sous 15 % : Dimmer \(2 %\)/, "goto_ack"],
+    ["run_idle_low_battery", "low_battery_ack", /Tick the low-battery check: 1 device\(s\) under 5 %: Dimmer \(2 %\)/, /Cochez la vérification des piles faibles : 1 appareil\(s\) sous 5 % : Dimmer \(2 %\)/, "goto_ack"],
     ["default", "no_backup", /Create a backup first/, /Créez d'abord une sauvegarde/, "backup"],
     ["run_idle_nothing", "nothing_to_migrate", /Nothing left to migrate/, /Plus rien à migrer/, "goto_plan"],
   ];

@@ -9,6 +9,7 @@ import pytest
 
 from custom_components.hue2zha.normalize import normalize
 from custom_components.hue2zha.plan import (
+    LOW_BATTERY_THRESHOLD,
     InvalidTransition,
     PlanError,
     build_plan,
@@ -182,3 +183,22 @@ def test_explanations_from_behaviors_scenes_and_ha() -> None:
 
     motion = {s["code"]: s["params"] for s in items["Capteur couloir"]["steps"]}
     assert motion["recreate_motion"]["behaviors"] == ["Capteur couloir"]
+
+
+def test_one_low_battery_threshold_of_5_percent_for_every_device_type() -> None:
+    """t475u: a single 5 % threshold; the Hue battery_state only counts when the level is unknown."""
+    h = HueHome()
+    h.dimmer("Dimmer 2", "Kitchen", battery=2)
+    h.motion("Motion 4", "Kitchen", battery=4)
+    h.button("Button 5", "Kitchen", battery=5)
+    h.dimmer("Dimmer 10", "Kitchen", battery=10)
+    hue_low = h.motion("Motion 12 said low", "Kitchen", battery=12)
+    no_level = h.button("Button no level", "Kitchen", battery=50)
+    h.svc(hue_low, "device_power")[0]["power_state"]["battery_state"] = "low"
+    power = h.svc(no_level, "device_power")[0]["power_state"]
+    del power["battery_level"]
+    power["battery_state"] = "critical"
+    plan = build_plan([_bridge(h)], zha_macs=set())
+    low = {i["name"] for i in plan["items"].values() if "low_battery" in i["warnings"]}
+    assert LOW_BATTERY_THRESHOLD == 5
+    assert low == {"Dimmer 2", "Motion 4", "Button no level"}
