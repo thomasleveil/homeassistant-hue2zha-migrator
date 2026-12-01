@@ -72,6 +72,19 @@ luminosité, scène par créneau dont smart scenes avec coucher du soleil, déla
 créneau, lampes allumées à la main laissées tranquilles, groupes de capteurs). Les règles
 désactivées sur Hue (réveils…) sont listées « désactivée sur Hue » et ne sont jamais créées.
 
+**Pas de doublon, audit d'une sauvegarde.** Avant de créer une automatisation, le panneau regarde
+ce qui existe déjà : une automatisation faite à la main (ou un blueprint) sur la même télécommande
+n'est jamais doublée ; on choisit « Adopter » (garder la vôtre), « Mettre à jour » (réécrite sous
+son id, avec vos entrées d'aide, diff affiché) ou « Remplacer » (la générée, les autres
+désactivées). Les entités ajoutées à une scène (ex. une lampe en plus) sont gardées, sauf
+« Remplacer » qui les liste avant. La section « Audit » compare une sauvegarde, même ancienne ou
+importée (fichier JSON), avec Home Assistant actuel (appareils, nom, pièce, réglages,
+automatisations, scènes), sans lire le pont : utile quand le pont est déjà vide. Elle peut aussi
+générer le plan depuis cette sauvegarde.
+
+**Thème sombre.** Toutes les couleurs viennent du thème Home Assistant (clair et sombre) ; un test
+headless vérifie le contraste WCAG AA de chaque texte dans les deux thèmes.
+
 **Simulation séparée.** Une simulation travaille sur une copie du plan : le plan réel n'est jamais
 marqué « commencé ». « Terminer la simulation » l'abandonne ; décocher Simulation puis Lancer la
 termine et lance la vraie migration ; Régénérer reste possible. Seul un vrai run commencé bloque

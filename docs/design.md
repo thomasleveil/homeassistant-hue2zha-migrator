@@ -131,6 +131,17 @@ sont calculés par `runner.progress()` et envoyés au panneau dans l'état.
 - Échec : `failed_step` mémorisé ; « Réessayer » reprend à cette étape.
 - Progression : événement bus `hue2zha_progress` et abonnement WebSocket `hue2zha/subscribe`.
 
+Points humains de la boucle interne (calculés par `progress()` : `human` / `auto` / `proof`) :
+- `remove_from_hue` est **automatique** (DELETE via l'API du bridge, confirmé par le clic
+  « Migrer ») : badge « automatique », jamais « votre confirmation » ;
+- `wait_join` d'un appareil à geste (télécommande, capteur, Tap…) : appel à l'action bloquant
+  (« Action requise », instructions, détection automatique avec spinner, compte à rebours).
+  L'étape ne passe au vert **que** sur preuve : appareil ZHA + entité dans les registres (réel,
+  `join_proof: detected`). « C'est fait — rouvrir l'appairage » relance `permit_join` mais ne
+  valide rien. En simulation, l'étape attend le clic « C'est fait (simulé) » (avant : vert
+  automatique au bout de 3 s) et s'affiche « simulé » (icône et couleur distinctes) ;
+- `rules` : revue des automatisations (`review`).
+
 ### Points de confirmation
 
 1. sauvegarde faite (obligatoire, sinon refus de lancer) ;
@@ -163,7 +174,8 @@ de la proposition), **impossible** (signalé, rien n'est écrit).
 | Luminosité 0 % d'une scène | plancher de la lampe : max(3, min_dim_level×2,54) ; jamais le niveau 1 (invisible en ZHA) | couvert |
 | Même créneau sur plusieurs pièces | une scène HA fusionnée (« hue2zha – Séjour+Cuisine Lecture ») | couvert |
 | Scène dynamique / effets | scène fixe, effets non recréés (`dynamic_scene_static`, `scene_effects_dropped`) | approché |
-| Smart scene rappelée (capteur, bouton `recall_single`) | `choose` sur ses propres créneaux, coucher du soleil compris (`sun.sun`, `sunset_needs_sun`) ; transition lente entre créneaux non recréée | couvert |
+| Smart scene rappelée (capteur, bouton `recall_single`) | `choose` sur ses propres créneaux, coucher du soleil compris (`sun.sun`, `sunset_needs_sun`) | couvert |
+| Smart scene : `transition_duration` (ex. 60 000 ms) | c'est le passage lent d'un créneau de la smart scene au suivant **pendant qu'elle est active** (doc API Hue), pas un fondu au rappel. Recréé dans la règle de capteur : déclencheur à l'heure de début de chaque créneau (ou `sun` coucher du soleil), si les lampes ont été allumées par le capteur et sont encore allumées, scène du nouveau créneau avec `transition: 60` (ZHA : move_to_level_with_on_off, en dixièmes de seconde) | couvert |
 | Smart scene dans un créneau de bouton `time_based` | scène de son premier créneau (`smart_scene_approx`) | approché |
 | Bouton : appui court `time_based_extended` | scène du créneau courant ; appuis rapprochés (fenêtre input_number partagée, **2 s**) → créneau suivant ; `with_off` : un appui sur lampes allumées hors fenêtre éteint, sans `with_off` On n'éteint jamais ; déclencheur `remote_button_short_press` seul | couvert (validé RDM005 + RWL021) |
 | Index de scène | input_number partagé par toutes les télécommandes des mêmes lampes (`hue2zha <pièces> index scene`, max 19, lu avec `i if 0 <= i < n`) | couvert (validé) |
@@ -173,13 +185,48 @@ de la proposition), **impossible** (signalé, rien n'est écrit).
 | Bouton : appui long `dim_alternate` | baisse d'abord, alternance à chaque relâchement (input_boolean sans `initial`), retour à la baisse après un appui court ou 10 s ; plancher 3 | couvert (validé) |
 | Bouton : `all_off`, `home_off`, `do_nothing` | `light.turn_off` des lampes de la règle / de toutes les lampes de la maison pilotables ; rien | couvert |
 | Bouton : `recall_single(_extended)` | scène, ou `last_on` = `light.turn_on` sans données (HA rallume avec le dernier état) ; `with_off` = bascule | couvert |
-| Bouton : `scene_cycle_extended` | allumé → scène suivante de la liste (index partagé), éteint → première (`scene_cycle_restart_approx`) | approché (comportement Hue supposé) |
+| Bouton : `scene_cycle_extended` | allumé → scène suivante de la liste, éteint → reprend à la première (`scene_cycle_restart_approx`). Index propre au bouton (`hue2zha <bouton> index cycle`) quand la liste diffère des créneaux, pour ne pas décaler l'index partagé des autres télécommandes | approché (reprise à la première : constat de Thomas sur le Tap séjour, non documenté par Hue) |
 | Bouton resté sur Hue (Tap Green Power…) | déclencheur `hue_event` (appareil HA trouvé par identifiant Hue dans le registre) ; seules les lampes migrées sont pilotées, le bridge garde les autres | couvert |
 | Règle de capteur : créneaux, extinction après N min | mouvement sur n'importe quel capteur (service_group : tous ses capteurs) → scène du créneau ; extinction quand chaque capteur est sans mouvement depuis le délai du créneau courant ; mode `queued` | couvert |
 | Capteur et lampes allumées à la main | input_boolean « allumé par le capteur » : le capteur n'allume que si tout est éteint (et sombre), n'éteint que ce qu'il a allumé ; remis à zéro quand tout est éteint à la main (`motion_manual_lights`) | approché (comportement Hue documenté, non vérifié ici) |
 | Réveil (wake-up), désactivé sur Hue | automatisation générée `disabled` : heure + jours, minimum puis fondu jusqu'à `end_brightness` en `fade_in_duration`, extinction après `turn_lights_off_after` ; listée, jamais créée ; style « sunrise » sans couleurs (`wake_up_sunrise_approx`) | listé |
 | Règles désactivées sur Hue (tous types) | générées avec `disabled`, hors revue d'exécution, jamais créées (`hue_rule_disabled`) | listé |
 | Quitter le domicile (recette, présence) | non recréé : listé dans les restes du bridge (`leaving_home_unsupported`) | non couvert |
+
+### Création idempotente et adoptive (`audit.py`)
+
+Avant d'écrire, chaque automatisation générée est comparée à ce qui existe dans Home Assistant
+(`automations.yaml`, `scenes.yaml`, états des entrées) :
+- **même id** → identique (rien à faire) ou différente (« Mettre à jour », diff YAML affiché) ;
+- **autre automatisation déclenchée par la même télécommande** (déclencheur `device`, `zha_event`
+  par `device_id` ou IEEE, entrée de blueprint = id de l'appareil ZHA ; ex. faites à la main
+  `hue2zha_bouton_bureau`, blueprint `hue2zha_variateur_bureau`) → **conflit** : rien n'est écrit
+  sans choix. « Adopter » garde la vôtre telle quelle (comptée comme faite), « Mettre à jour » la
+  réécrit sous **son** id avec **vos** entrées d'aide (même rôle reconnu par la fin du nom :
+  `…_index_scene`, `…_fenetre_cycle`), « Remplacer » écrit la générée et **désactive** (sans
+  supprimer) les autres. Deux automatisations ou plus sur la même télécommande sont signalées ;
+- **scènes** : les entités ajoutées par l'utilisateur (ex. lampe corner) sont conservées par
+  Créer / Mettre à jour ; « Remplacer » les liste dans la confirmation avant de les retirer.
+  Les écarts d'attributs sont affichés (tolérance luminosité ±1, kelvin ±10, xy ±0,002).
+
+Dans la boucle interne, un conflit ne bloque pas : rien n'est écrit pour cette automatisation,
+l'appareil finit avec `rules.status = conflict`, et le choix se fait dans « Automatisations des
+appareils migrés ». Relancer donne les mêmes fichiers (même id, `_write_by_id`).
+
+### Audit d'une sauvegarde (même ancienne)
+
+Section « Audit : sauvegarde vs Home Assistant actuel » : choisir une sauvegarde de
+`/config/hue2zha/backups` ou importer un fichier JSON (`backup/import` : validé, clés retirées,
+copié dans le dossier). `audit/run` n'utilise **que** la sauvegarde (pont vide ou absent possible) :
+- appareils : dans ZHA / encore sur Hue / absent ; nom et pièce comparés à la vue HA de la
+  sauvegarde ; réglages de démarrage et sensibilité comparés aux états des entités de
+  configuration ZHA (`start_up_on_off`, `start_up_current_level`, `start_up_color_temperature`,
+  `motion_sensitivity` ; dernière valeur lue par ZHA, pas de lecture Zigbee ici) ;
+- automatisations et scènes que la sauvegarde produit pour les appareils déjà dans ZHA :
+  manquant / identique / différent / conflit, avec les mêmes actions (Créer / Adopter / Mettre à
+  jour / Remplacer, `audit/apply`) ;
+- objets `hue2zha*` présents dans HA que la sauvegarde ne produit pas.
+`plan/generate {backup_id}` construit le plan depuis la sauvegarde seule (`source: backup`).
 
 Les entrées d'aide (input_number, input_datetime, input_boolean) sont créées par le panneau via
 l'API standard des entrées (comme Paramètres > Entrées), seulement si elles manquent, sans valeur
