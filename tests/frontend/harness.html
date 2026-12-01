@@ -8,11 +8,22 @@ const state = states.default;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = {};
 
+// Home Assistant default theme variables (frontend src/resources/theme), light and dark.
+const THEMES = {
+  light: { "--primary-text-color": "#212121", "--secondary-text-color": "#727272", "--primary-background-color": "#fafafa",
+           "--secondary-background-color": "#e5e5e5", "--card-background-color": "#ffffff", "--primary-color": "#03a9f4",
+           "--success-color": "#43a047", "--warning-color": "#ffa600", "--error-color": "#db4437", "--info-color": "#039be5", "--divider-color": "rgba(0, 0, 0, .12)" },
+  dark: { "--primary-text-color": "#e1e1e1", "--secondary-text-color": "#9b9b9b", "--primary-background-color": "#111111",
+          "--secondary-background-color": "#282828", "--card-background-color": "#1c1c1c", "--primary-color": "#03a9f4",
+          "--success-color": "#43a047", "--warning-color": "#ffa600", "--error-color": "#db4437", "--info-color": "#039be5", "--divider-color": "rgba(225, 225, 225, .12)" },
+};
+
 function mount({ responses = {}, base = state, env = base.environment, plan = base.plan, lang = "en",
-                 fetchStatus = 200, hassStates = undefined } = {}) {
+                 fetchStatus = 200, hassStates = undefined, theme = null } = {}) {
   const sent = [], fetched = [], services = [];
   const st = { ...base, environment: env, plan };
   const el = document.createElement("hue2zha-panel");
+  if (theme) for (const [k, v] of Object.entries(THEMES[theme])) el.style.setProperty(k, v);
   el.timeouts = { default: 300, long: 300 };
   document.body.appendChild(el);
   el.hass = { language: lang, states: hassStates, callService: async (d, s, data) => { services.push([d, s, data]); }, fetchWithAuth: async (url) => { fetched.push(url); return new Response("PK", { status: fetchStatus }); }, connection: {
@@ -26,6 +37,42 @@ async function test(name, fn) {
   document.querySelectorAll("hue2zha-panel").forEach((e) => e.remove());
 }
 const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
+
+// --- WCAG contrast of every visible text, against the background really painted under it ---
+function parseColor(c) {
+  let m = c.match(/^rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)/);
+  if (m) return [+m[1], +m[2], +m[3], m[4] === undefined ? 1 : +m[4]];
+  m = c.match(/^color\(srgb ([\d.e-]+) ([\d.e-]+) ([\d.e-]+)(?: \/ ([\d.]+))?\)/);
+  if (m) return [m[1] * 255, m[2] * 255, m[3] * 255, m[4] === undefined ? 1 : +m[4]];
+  throw new Error(`colour format ${c}`);
+}
+const over = (fg, bg) => [0, 1, 2].map((i) => fg[i] * fg[3] + bg[i] * (1 - fg[3])).concat(1);
+const lum = (c) => { const [r, g, b] = c.slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+function paintedBackground(node, host) {
+  const layers = [];
+  for (let n = node; n; n = n.parentElement || (n.getRootNode() !== document && n.getRootNode().host) || null) {
+    const c = parseColor(getComputedStyle(n).backgroundColor);
+    if (c[3] > 0) { layers.push(c); if (c[3] === 1) break; }
+    if (n === document.documentElement) break;
+  }
+  return layers.reverse().reduce((acc, c) => over(c, acc), [255, 255, 255, 1]);
+}
+function contrastIssues(p) {
+  const out = [];
+  for (const node of p.el.shadowRoot.querySelectorAll("*")) {
+    if (!node.getClientRects().length || node.closest("button[disabled], style, pre")) continue;
+    const text = [...node.childNodes].filter((c) => c.nodeType === 3).map((c) => c.textContent.trim()).join("");
+    if (!text) continue;
+    let alpha = 1;
+    for (let n = node; n && n !== p.el; n = n.parentElement || n.getRootNode().host) alpha *= +getComputedStyle(n).opacity;
+    const fg = parseColor(getComputedStyle(node).color);
+    const bg = paintedBackground(node);
+    const r = ratio(over([...fg.slice(0, 3), fg[3] * alpha], bg), bg);
+    if (r < 4.5) out.push(`${node.tagName.toLowerCase()}.${[...node.classList].join(".")} "${text.slice(0, 30)}" ${r.toFixed(2)}`);
+  }
+  return out;
+}
 
 await test("click_sends_backup_command", async () => {
   const p = mount(); await sleep(50);
@@ -418,6 +465,20 @@ await test("migrated_devices_settings_and_automations", async () => {
   item.querySelector('[data-act="rules_create"]').click(); await sleep(50);
   assert(asked.length === 1 && /Smart button/.test(asked[0]), JSON.stringify(asked));
   assert(p.sent.some((m) => m.type === "hue2zha/rules/create" && m.ids[0] === "hue2zha_b1"), JSON.stringify(p.sent));
+});
+
+await test("readable_in_light_and_dark_themes_wcag_aa", async () => {
+  // bug: in the evening dark theme, light-green badges carried white text
+  const issues = [];
+  for (const theme of ["light", "dark"]) {
+    for (const name of ["default", "mixed", "run_ready", "run_wait", "run_sim_wait", "run_timeout", "run_failed", "run_review", "sim_done", "migrated"]) {
+      const p = mount({ base: states[name], theme }); await sleep(30);
+      p.el._toast("success", "Saved"); p.el._toast("error", "Failed"); await sleep(10);
+      issues.push(...contrastIssues(p).map((i) => `${theme}/${name}: ${i}`));
+      p.el.remove();
+    }
+  }
+  assert(issues.length === 0, [...new Set(issues)].slice(0, 12).join(" | "));
 });
 
 await test("rule_disabled_on_hue_listed_without_create", async () => {

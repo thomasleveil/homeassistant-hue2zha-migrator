@@ -73,7 +73,7 @@ const I18N = {
       goto_ack: "Show the low-battery confirmation",
     },
     why: {
-      no_hue: "no Philips Hue bridge available (see the message at the top)", no_plan: "generate the plan first",
+      no_hue: "no Philips Hue bridge available (see the message at the top)", no_plan: "generate the plan first", no_gesture: "only while waiting for a gesture on the device",
       not_started: "no run in progress: click Start", not_running: "only while an automatic run is running",
       not_paused: "only after a pause (or a Home Assistant restart)", running: "a run is in progress: click Pause first",
      
@@ -195,7 +195,7 @@ const I18N = {
       goto_ack: "Afficher la confirmation des piles faibles",
     },
     why: {
-      no_hue: "aucun bridge Philips Hue disponible (voir le message en haut)", no_plan: "générez d'abord le plan",
+      no_hue: "aucun bridge Philips Hue disponible (voir le message en haut)", no_plan: "générez d'abord le plan", no_gesture: "seulement pendant l'attente d'un geste sur l'appareil",
       not_started: "aucune exécution en cours : cliquez Lancer", not_running: "seulement pendant une exécution automatique",
       not_paused: "seulement après une pause (ou un redémarrage de Home Assistant)", running: "une exécution est en cours : cliquez d'abord Pause",
      
@@ -260,8 +260,13 @@ const RUN_I18N = {
     step_names: { check_backup: "Check the backup", remove_from_hue: "Delete from the Hue bridge", permit_join: "Open ZHA pairing",
       wait_join: "Pairing (detected automatically)", restore: "Name, area, entity IDs", settings: "Hue settings (power-on, sensitivity)",
       rules: "Button and motion automations", verify: "Final check" },
-    step_status: { todo: "to do", active: "in progress", done: "done", failed: "failed", timeout: "not detected in time", skipped: "nothing to do / later" },
+    step_status: { todo: "to do", active: "in progress", done: "done", failed: "failed", timeout: "not detected in time", skipped: "nothing to do / later", simulated: "simulated" },
     human: { confirm: "your confirmation", gesture: "your gesture on the device", review: "your validation" },
+    auto: { api: "automatic: Hue bridge API (confirmed by your Migrate click)" },
+    cta_title: "Action required", cta_detect: "Detected automatically as soon as ZHA sees the device; this step only turns green then.",
+    cta_detect_sim: "Simulation: nothing happens on the device; click below to simulate the join.",
+    gesture_done_real: "I did it — open pairing again", gesture_done_sim: "Done (simulated)",
+    gesture_reported: "Pairing opened again; still waiting for ZHA to see the device.",
     wait_left: (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} left`, wait_over: "time is up",
     wait_auto: "Nothing to click: as soon as ZHA sees the device, the next steps run by themselves.",
     gesture_now: "Do this now on the device:",
@@ -318,7 +323,7 @@ const RUN_I18N = {
       restart: "Home Assistant restarted: nothing continues without you. Click to continue this device.",
     },
     tips: { migrate: "Run every step of this device; only the pairing gesture (if any) needs you", migrate_resume: "Continue this device from its current step",
-      wait_again: "Reopen ZHA pairing and wait again (nothing is deleted again)", stop: "Stop waiting for the pairing", skip_current: "Leave this device as it is and go to the next one",
+      wait_again: "Reopen ZHA pairing and wait again (nothing is deleted again)", stop: "Stop waiting for the pairing", gesture_done: "Say the gesture is done: in simulation it stands for the join; for real it reopens pairing, the step ends only when ZHA sees the device", skip_current: "Leave this device as it is and go to the next one",
       create_rules: "Create the scenes and the automation(s) shown above in Home Assistant", rules_later: "Do not create them now (they stay available in “Automations of the migrated devices”)",
       reapply: "Write the settings saved in the backup again on the migrated devices", rules_list: "Show the automations generated for the devices migrated so far" },
     why: { not_waiting: "only while waiting for the pairing", no_review: "no automation to validate", review: "validate the automations first (Create or Later)",
@@ -337,8 +342,13 @@ const RUN_I18N = {
     step_names: { check_backup: "Vérifier la sauvegarde", remove_from_hue: "Supprimer du bridge Hue", permit_join: "Ouvrir l'appairage ZHA",
       wait_join: "Appairage (détecté automatiquement)", restore: "Nom, pièce, entity_id", settings: "Réglages Hue (rallumage, sensibilité)",
       rules: "Automatisations boutons et capteur", verify: "Vérification finale" },
-    step_status: { todo: "à faire", active: "en cours", done: "fait", failed: "échec", timeout: "pas détecté à temps", skipped: "rien à faire / plus tard" },
+    step_status: { todo: "à faire", active: "en cours", done: "fait", failed: "échec", timeout: "pas détecté à temps", skipped: "rien à faire / plus tard", simulated: "simulé" },
     human: { confirm: "votre confirmation", gesture: "votre geste sur l'appareil", review: "votre validation" },
+    auto: { api: "automatique : API du bridge Hue (confirmée par votre clic Migrer)" },
+    cta_title: "Action requise", cta_detect: "Détecté automatiquement dès que ZHA voit l'appareil ; l'étape ne passe au vert qu'à ce moment.",
+    cta_detect_sim: "Simulation : rien ne se passe sur l'appareil ; cliquez ci-dessous pour simuler l'appairage.",
+    gesture_done_real: "C'est fait — rouvrir l'appairage", gesture_done_sim: "C'est fait (simulé)",
+    gesture_reported: "Appairage rouvert ; toujours en attente que ZHA voie l'appareil.",
     wait_left: (s) => `encore ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`, wait_over: "délai écoulé",
     wait_auto: "Rien à cliquer : dès que ZHA voit l'appareil, la suite s'enchaîne toute seule.",
     gesture_now: "Faites maintenant sur l'appareil :",
@@ -395,7 +405,7 @@ const RUN_I18N = {
       restart: "Home Assistant a redémarré : rien ne continue sans vous. Cliquez pour continuer cet appareil.",
     },
     tips: { migrate: "Enchaîne toutes les étapes de cet appareil ; seul le geste d'appairage (s'il y en a un) vous attend", migrate_resume: "Continue cet appareil à partir de son étape actuelle",
-      wait_again: "Rouvre l'appairage ZHA et attend encore (rien n'est supprimé une deuxième fois)", stop: "Arrêter d'attendre l'appairage", skip_current: "Laisser cet appareil tel quel et passer au suivant",
+      wait_again: "Rouvre l'appairage ZHA et attend encore (rien n'est supprimé une deuxième fois)", stop: "Arrêter d'attendre l'appairage", gesture_done: "Signaler le geste fait : en simulation il tient lieu d'appairage ; en réel il rouvre l'appairage, l'étape ne finit que quand ZHA voit l'appareil", skip_current: "Laisser cet appareil tel quel et passer au suivant",
       create_rules: "Crée dans Home Assistant les scènes et automatisation(s) affichées ci-dessus", rules_later: "Ne pas les créer maintenant (elles restent dans « Automatisations des appareils migrés »)",
       reapply: "Réécrit sur les appareils migrés les réglages enregistrés dans la sauvegarde", rules_list: "Affiche les automatisations générées pour les appareils déjà migrés" },
     why: { not_waiting: "seulement pendant l'attente de l'appairage", no_review: "aucune automatisation à valider", review: "validez d'abord les automatisations (Créer ou Plus tard)",
@@ -627,6 +637,7 @@ class Hue2ZhaPanel extends HTMLElement {
       start: () => this._start(),
       migrate: () => this._migrate(),
       stop: () => this._call("run/stop", {}, { busy: "stop" }),
+      gesture_done: () => this._call("run/gesture_done", {}, { busy: "gesture_done" }),
       rules_apply: () => this._applyRules(),
       rules_later: () => this._call("run/rules_later", {}, { busy: "rules_later" }),
       rules_list: () => this._loadRules(),
@@ -983,8 +994,9 @@ class Hue2ZhaPanel extends HTMLElement {
     return this.t.step_names[code] || code;
   }
 
-  _stepIcon(s) {
+  _stepIcon(s, sim = false) {
     if (s.status === "active") return '<span class="spinner big" role="img"></span>';
+    if (sim && s.status === "done") return '<ha-icon icon="mdi:check-circle-outline"></ha-icon>';
     const icon = { done: "mdi:check-circle", failed: "mdi:close-circle", timeout: "mdi:timer-alert-outline", skipped: "mdi:minus-circle-outline" }[s.status]
       || STEP_ICONS[s.code] || "mdi:circle-outline";
     return `<ha-icon icon="${icon}"></ha-icon>`;
@@ -996,19 +1008,27 @@ class Hue2ZhaPanel extends HTMLElement {
     const rows = v.pr.steps.map((s) => {
       let detail = "";
       if (s.code === "wait_join" && (s.status === "active" || s.status === "timeout") && cur) {
-        const gesture = cur.needs_user_action
-          ? `<div class="gesture"><b>${t.gesture_now}</b> ${esc(t.steps.pairing(cur.pairing))}</div>` : `<div>${esc(t.steps.pairing(cur.pairing))}</div>`;
+        const w = v.run.wait || {};
+        const g = v.c("gesture_done");
+        // a gesture is needed: stop with a call to action; green only when ZHA sees the device (real)
+        const cta = cur.needs_user_action ? `<div class="cta" role="alert"><b>${t.cta_title}</b>${t.colon} ${esc(t.steps.pairing(cur.pairing))}
+            <div><span class="spinner"></span> ${v.dry ? t.cta_detect_sim : t.cta_detect} ${this._countdown(v.run)}</div>
+            ${w.gesture_reported ? `<div class="hint">${t.gesture_reported}</div>` : ""}
+            ${this._btn("gesture_done", v.dry ? t.gesture_done_sim : t.gesture_done_real, { disabled: !g.enabled, tip: t.tips.gesture_done, why: this._why(g.reason), cls: "primary" })}</div>`
+          : `<div>${esc(t.steps.pairing(cur.pairing))}</div><div class="hint">${t.wait_auto} ${this._countdown(v.run)}</div>`;
         detail = s.status === "active"
-          ? `${gesture}<div class="hint">${t.wait_auto} ${this._countdown(v.run)}</div>`
+          ? cta
           : `<div class="warn">${esc(v.run.wait && v.run.wait.stopped ? t.stopped_msg : t.timeout_msg(cur))}</div>`;
       } else if (s.status === "failed" && cur) {
         detail = `<div class="err">${esc(t.failed_msg(this._stepLabel(s.code), cur.error))}</div>`;
       }
       const human = s.human ? `<span class="tag human">${esc(t.human[s.human])}</span>` : "";
-      return `<li class="step ${s.status}" data-step="${s.code}" data-status="${s.status}">
-        <span class="dot">${this._stepIcon(s)}</span>
-        <div class="body"><span class="name">${esc(this._stepLabel(s.code))}</span> ${human}
-          <small class="st">${esc(t.step_status[s.status] || s.status)}</small>${detail}</div></li>`;
+      const auto = s.auto ? `<span class="tag auto">${esc(t.auto[s.auto] || s.auto)}</span>` : "";
+      const sim = v.dry && s.status === "done";
+      return `<li class="step ${s.status}${sim ? " sim" : ""}" data-step="${s.code}" data-status="${s.status}">
+        <span class="dot">${this._stepIcon(s, sim)}</span>
+        <div class="body"><span class="name">${esc(this._stepLabel(s.code))}</span> ${human}${auto}
+          <small class="st">${esc(sim ? t.step_status.simulated : t.step_status[s.status] || s.status)}</small>${detail}</div></li>`;
     }).join("");
     return `<ol class="stepper">${rows}</ol>`;
   }
@@ -1157,57 +1177,75 @@ class Hue2ZhaPanel extends HTMLElement {
     const toasts = this._toasts.map((x) => `<div class="toast ${x.kind}" role="${x.kind === "error" ? "alert" : "status"}">
       <span>${x.html}</span><button class="x" data-act="close_toast" data-id="${x.id}" title="${esc(t.tips.close)}" aria-label="${esc(t.tips.close)}">×</button></div>`).join("");
     this.shadowRoot.innerHTML = `<style>
-      :host { display: block; padding: 16px; font-family: var(--paper-font-body1_-_font-family, sans-serif); color: var(--primary-text-color); background: var(--primary-background-color); min-height: 100%; box-sizing: border-box; }
-      section { background: var(--card-background-color, #fff); border-radius: 12px; padding: 12px 16px; margin: 12px 0; box-shadow: var(--ha-card-box-shadow, 0 1px 3px rgba(0,0,0,.2)); }
-      section.empty { border-left: 6px solid var(--error-color, #b00020); } section.empty.soft { border-left-color: var(--warning-color, #b26a00); }
-      a.cta { display: inline-block; margin: 0 0 8px; padding: 6px 12px; border-radius: 8px; background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); text-decoration: none; }
-      table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: 6px; border-bottom: 1px solid var(--divider-color, #ddd); vertical-align: top; }
-      tr.room td { background: var(--secondary-background-color, #f2f2f2); padding-top: 10px; } tr.room label { font-size: 15px; margin-right: 8px; }
-      .run-bar { position: sticky; top: 0; z-index: 5; margin: 0 0 12px; border-radius: 12px; overflow: hidden; background: var(--card-background-color, #fff);
-        box-shadow: 0 2px 8px rgba(0,0,0,.25); border: 2px solid #1565c0; } .run-bar.real { border-color: #c62828; }
+      /* Colours come from the Home Assistant theme (light and dark): tinted backgrounds are mixed into the card
+         colour and carry the theme text colour, so the contrast stays readable (WCAG AA) in both. */
+      :host { --h2z-text: var(--primary-text-color, #212121); --h2z-card: var(--card-background-color, #fff);
+        --h2z-bg2: var(--secondary-background-color, color-mix(in srgb, var(--h2z-text) 6%, var(--h2z-card)));
+        --h2z-ok: var(--success-color, #43a047); --h2z-warn: var(--warning-color, #ffa600); --h2z-err: var(--error-color, #db4437);
+        --h2z-info: var(--info-color, #039be5); --h2z-primary: var(--primary-color, #03a9f4); --h2z-sim: #1565c0; --h2z-real: #c62828;
+        display: block; padding: 16px; font-family: var(--paper-font-body1_-_font-family, sans-serif); color: var(--h2z-text);
+        background: var(--primary-background-color, var(--h2z-card)); min-height: 100%; box-sizing: border-box; }
+      section { background: var(--h2z-card); border-radius: 12px; padding: 12px 16px; margin: 12px 0; box-shadow: var(--ha-card-box-shadow, 0 1px 3px rgba(0,0,0,.2)); }
+      section.empty { border-left: 6px solid var(--h2z-err); } section.empty.soft { border-left-color: var(--h2z-warn); }
+      a.cta, button.primary { background: color-mix(in srgb, var(--h2z-primary) 70%, #000); color: #fff; }
+      a.cta { display: inline-block; margin: 0 0 8px; padding: 6px 12px; border-radius: 8px; text-decoration: none; }
+      button { color: var(--h2z-text); background: var(--h2z-bg2); border: 1px solid color-mix(in srgb, var(--h2z-text) 30%, transparent); border-radius: 6px; }
+      table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: 6px; border-bottom: 1px solid var(--divider-color, color-mix(in srgb, var(--h2z-text) 15%, transparent)); vertical-align: top; }
+      tr.room td { background: var(--h2z-bg2); padding-top: 10px; } tr.room label { font-size: 15px; margin-right: 8px; }
+      .run-bar { position: sticky; top: 0; z-index: 5; margin: 0 0 12px; border-radius: 12px; overflow: hidden; background: var(--h2z-card);
+        box-shadow: 0 2px 8px rgba(0,0,0,.25); border: 2px solid var(--h2z-sim); } .run-bar.real { border-color: var(--h2z-real); }
       .run-bar .mode-banner { margin: 0; border-radius: 0; padding: 4px 12px; font-size: 13px; }
       .bar-line { padding: 4px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; } .bar-line progress { width: 120px; }
       .bar-actions { margin-left: auto; } .bar-line .next-step { margin: 0; font-size: 14px; }
-      section.run { border-top: 4px solid #1565c0; } section.run.none { border-top: 0; } td { white-space: normal; } section.run.real { border-top-color: #c62828; }
-      .mode-banner { margin: 0 0 8px; padding: 6px 12px; font-weight: bold; color: #fff; background: #1565c0; border-radius: 8px; }
-      .mode-banner.real { background: #c62828; }
-      .current-dev { padding: 8px; border-radius: 8px; background: var(--secondary-background-color, #f5f5f5); }
+      section.run { border-top: 4px solid var(--h2z-sim); } section.run.none { border-top: 0; } td { white-space: normal; } section.run.real { border-top-color: var(--h2z-real); }
+      .mode-banner { margin: 0 0 8px; padding: 6px 12px; font-weight: bold; color: #fff; background: var(--h2z-sim); border-radius: 8px; }
+      .mode-banner.real { background: var(--h2z-real); }
+      .current-dev { padding: 8px; border-radius: 8px; background: var(--h2z-bg2); }
       .next-step { margin: 6px 0 0; font-size: 15px; } .gesture { font-size: 15px; } .buttons button { font-size: 14px; padding: 4px 10px; }
-      .toast .help { flex-basis: 100%; font-size: 13px; } .toast { flex-wrap: wrap; } .tag.sim { background: #e3f2fd; color: #0d47a1; }
-      tr.current td { background: #fff8e1; } ul.log.recent { max-height: none; }
-      tr.dim { opacity: .55; } tr.current { outline: 2px solid var(--primary-color); } tr.details td { background: var(--secondary-background-color); }
-      .tag { font-size: 11px; padding: 1px 6px; border-radius: 8px; background: var(--secondary-background-color); } .tag.warn { background: #ffe0b2; color: #6d4c00; } .tag.ok { background: #c8e6c9; color: #1b5e20; }
-      .warn { color: var(--warning-color, #b26a00); } .err { color: var(--error-color, #b00020); }
-      .info { background: #e3f2fd; color: #0d47a1; padding: 6px 10px; border-radius: 8px; } .danger { background: #ffebee; color: #b00020; padding: 6px 10px; border-radius: 8px; font-weight: bold; }
-      .state.restored { color: #2e7d32; } .state.failed { color: #b00020; } .state.skipped { opacity: .7; }
+      .toast .help { flex-basis: 100%; font-size: 13px; } .toast { flex-wrap: wrap; }
+      .tag { font-size: 11px; padding: 1px 6px; border-radius: 8px; color: var(--h2z-text); background: var(--h2z-bg2); border: 1px solid transparent; }
+      .tag.sim { background: color-mix(in srgb, var(--h2z-sim) 22%, var(--h2z-card)); border-color: var(--h2z-sim); }
+      .tag.warn, .tag.human { background: color-mix(in srgb, var(--h2z-warn) 22%, var(--h2z-card)); border-color: var(--h2z-warn); }
+      .tag.ok { background: color-mix(in srgb, var(--h2z-ok) 22%, var(--h2z-card)); border-color: var(--h2z-ok); }
+      .tag.auto { background: color-mix(in srgb, var(--h2z-info) 18%, var(--h2z-card)); border-color: var(--h2z-info); }
+      tr.current td { background: color-mix(in srgb, var(--h2z-warn) 14%, var(--h2z-card)); } ul.log.recent { max-height: none; }
+      tr.dim td { color: color-mix(in srgb, var(--h2z-text) 82%, var(--h2z-card)); } tr.current { outline: 2px solid var(--h2z-primary); } tr.details td { background: var(--h2z-bg2); }
+      .warn { color: color-mix(in srgb, var(--h2z-warn) 40%, var(--h2z-text)); } .err { color: color-mix(in srgb, var(--h2z-err) 55%, var(--h2z-text)); }
+      .info, .danger { padding: 6px 10px; border-radius: 8px; color: var(--h2z-text); }
+      .info { background: color-mix(in srgb, var(--h2z-info) 16%, var(--h2z-card)); border-left: 4px solid var(--h2z-info); }
+      .danger { background: color-mix(in srgb, var(--h2z-err) 16%, var(--h2z-card)); border-left: 4px solid var(--h2z-err); font-weight: bold; }
+      .state.restored { color: color-mix(in srgb, var(--h2z-ok) 55%, var(--h2z-text)); } .state.failed { color: color-mix(in srgb, var(--h2z-err) 55%, var(--h2z-text)); } .state.skipped { font-style: italic; }
       .actions label { display: inline-block; margin-right: 6px; } button { margin: 2px; cursor: pointer; } button[disabled] { cursor: default; } progress { width: 60%; }
       .spinner { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; }
       @keyframes spin { to { transform: rotate(360deg); } }
       .toasts { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; max-width: 520px; z-index: 10; }
-      .toast { display: flex; gap: 8px; align-items: center; padding: 10px 12px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.3); }
-      .toast.success { background: #e8f5e9; color: #1b5e20; } .toast.error { background: #ffebee; color: #b00020; } .toast .x { margin-left: auto; }
-      ha-icon.dev { --mdc-icon-size: 20px; vertical-align: middle; } .hint { font-size: 12px; opacity: .7; }
+      .toast { display: flex; gap: 8px; align-items: center; padding: 10px 12px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.3); color: var(--h2z-text); background: var(--h2z-card); }
+      .toast.success { background: color-mix(in srgb, var(--h2z-ok) 18%, var(--h2z-card)); border-left: 4px solid var(--h2z-ok); }
+      .toast.error { background: color-mix(in srgb, var(--h2z-err) 18%, var(--h2z-card)); border-left: 4px solid var(--h2z-err); } .toast .x { margin-left: auto; }
+      ha-icon.dev { --mdc-icon-size: 20px; vertical-align: middle; } .hint { font-size: 12px; color: color-mix(in srgb, var(--h2z-text) 78%, var(--h2z-card)); }
       ul.log { max-height: 240px; overflow: auto; font-family: monospace; font-size: 12px; }
-      button.primary { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); border: 0; border-radius: 6px; font-weight: bold; }
+      button.primary { border: 0; font-weight: bold; }
       button.primary[disabled] { opacity: .5; } button ha-icon { --mdc-icon-size: 18px; vertical-align: -4px; }
-      .device-card { padding: 12px; border-radius: 12px; background: var(--secondary-background-color, #f5f5f5); margin: 8px 0; }
+      .device-card { padding: 12px; border-radius: 12px; background: var(--h2z-bg2); margin: 8px 0; }
       .dc-head { display: flex; align-items: center; gap: 10px; } .dc-head > div { flex: 1; } .dc-n { font-weight: bold; white-space: nowrap; }
       .dc-icon { --mdc-icon-size: 40px; } .dc-name { font-size: 18px; font-weight: bold; }
       ol.stepper { list-style: none; padding: 0; margin: 10px 0 0; } .step { display: flex; gap: 10px; padding: 4px 0; position: relative; }
-      .step .dot { width: 28px; text-align: center; flex: none; } .step .dot ha-icon { --mdc-icon-size: 24px; color: #9e9e9e; }
-      .step:not(:last-child)::after { content: ""; position: absolute; left: 13px; top: 30px; bottom: -4px; border-left: 2px solid var(--divider-color, #ccc); }
-      .step.done .dot ha-icon { color: #2e7d32; } .step.done:not(:last-child)::after { border-left-color: #2e7d32; }
-      .step.failed .dot ha-icon { color: #c62828; } .step.timeout .dot ha-icon { color: #ef6c00; } .step.skipped .dot ha-icon { color: #757575; }
-      .step.active .name { font-weight: bold; } .step.todo .name { opacity: .75; } .step .st { opacity: .7; margin-left: 4px; } .step .body { flex: 1; }
-      .spinner.big { width: 18px; height: 18px; margin: 2px 0 0; border-width: 3px; color: var(--primary-color, #03a9f4); }
-      .tag.human { background: #fff3e0; color: #e65100; } .countdown { font-weight: bold; font-variant-numeric: tabular-nums; }
-      .queue div { margin: 4px 0; } .chip { display: inline-flex; align-items: center; gap: 2px; margin: 2px; padding: 1px 8px; border-radius: 12px; font-size: 12px; background: var(--secondary-background-color, #eee); }
-      .chip.done { background: #e8f5e9; } .chip.skipped { background: #eceff1; } .chip ha-icon { --mdc-icon-size: 14px; }
-      .review { margin-top: 10px; padding: 8px 12px; border-left: 4px solid #e65100; background: var(--card-background-color, #fff); border-radius: 8px; }
-      .proposal { margin: 8px 0; } .proposal pre, .rules-list pre { max-height: 300px; overflow: auto; font-size: 12px; background: var(--secondary-background-color, #f5f5f5); padding: 6px; }
-      ul.notes { margin: 4px 0; font-size: 13px; } .ok-msg { color: #2e7d32; font-weight: bold; }
-      .minis .mini ha-icon { --mdc-icon-size: 16px; color: #9e9e9e; } .minis .mini.done ha-icon { color: #2e7d32; } .minis .mini.failed ha-icon { color: #c62828; }
-      .minis .mini.timeout ha-icon { color: #ef6c00; } .minis .spinner.big { width: 10px; height: 10px; border-width: 2px; }
+      .step .dot { width: 28px; text-align: center; flex: none; } .step .dot ha-icon { --mdc-icon-size: 24px; color: color-mix(in srgb, var(--h2z-text) 50%, var(--h2z-card)); }
+      .step:not(:last-child)::after { content: ""; position: absolute; left: 13px; top: 30px; bottom: -4px; border-left: 2px solid var(--divider-color, #888); }
+      .step.done .dot ha-icon { color: var(--h2z-ok); } .step.done:not(:last-child)::after { border-left-color: var(--h2z-ok); }
+      .step.done.sim .dot ha-icon { color: var(--h2z-sim); } .step.done.sim:not(:last-child)::after { border-left-color: var(--h2z-sim); border-left-style: dashed; }
+      .step.failed .dot ha-icon { color: var(--h2z-err); } .step.timeout .dot ha-icon { color: var(--h2z-warn); }
+      .step.active .name { font-weight: bold; } .step.todo .name { opacity: .85; } .step .st { margin-left: 4px; color: color-mix(in srgb, var(--h2z-text) 78%, var(--h2z-card)); } .step .body { flex: 1; }
+      .spinner.big { width: 18px; height: 18px; margin: 2px 0 0; border-width: 3px; color: var(--h2z-primary); }
+      div.cta { margin: 6px 0; padding: 8px 10px; border-radius: 8px; font-size: 15px; background: color-mix(in srgb, var(--h2z-warn) 16%, var(--h2z-card)); border-left: 5px solid var(--h2z-warn); }
+      div.cta > div { margin: 4px 0; } .countdown { font-weight: bold; font-variant-numeric: tabular-nums; }
+      .queue div { margin: 4px 0; } .chip { display: inline-flex; align-items: center; gap: 2px; margin: 2px; padding: 1px 8px; border-radius: 12px; font-size: 12px; background: var(--h2z-bg2); color: var(--h2z-text); }
+      .chip.done { background: color-mix(in srgb, var(--h2z-ok) 18%, var(--h2z-card)); } .chip ha-icon { --mdc-icon-size: 14px; }
+      .review { margin-top: 10px; padding: 8px 12px; border-left: 4px solid var(--h2z-warn); background: var(--h2z-card); border-radius: 8px; }
+      .proposal { margin: 8px 0; } .proposal pre, .rules-list pre, .audit pre { max-height: 300px; overflow: auto; font-size: 12px; background: var(--h2z-bg2); color: var(--h2z-text); padding: 6px; }
+      ul.notes { margin: 4px 0; font-size: 13px; } .ok-msg { color: color-mix(in srgb, var(--h2z-ok) 55%, var(--h2z-text)); font-weight: bold; }
+      .minis .mini ha-icon { --mdc-icon-size: 16px; color: color-mix(in srgb, var(--h2z-text) 50%, var(--h2z-card)); } .minis .mini.done ha-icon { color: var(--h2z-ok); } .minis .mini.failed ha-icon { color: var(--h2z-err); }
+      .minis .mini.timeout ha-icon { color: var(--h2z-warn); } .minis .spinner.big { width: 10px; height: 10px; border-width: 2px; }
     </style>
     <h1>${t.title}</h1><p>${t.intro}</p>
     <p class="hint">${hueIconsLoaded() ? t.icons_hue : t.icons_mdi}</p>
