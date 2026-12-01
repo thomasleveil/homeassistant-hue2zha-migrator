@@ -244,7 +244,10 @@ class HABackend:
             autos.setdefault(a.get("id"), None)
         states = {s.entity_id for s in self.hass.states.async_all(
             ("input_number", "input_boolean", "input_datetime", "input_text", "input_select"))}
-        return {"automations": automations, "scenes": scenes, "states": states, "automation_entities": autos}
+        aliases = {mac.lower(): d.id for d in dr.async_get(self.hass).devices.values()
+                   for kind, mac in d.connections if kind == dr.CONNECTION_ZIGBEE}
+        return {"automations": automations, "scenes": scenes, "states": states, "automation_entities": autos,
+                "device_aliases": aliases}
 
     async def create_rules(self, proposals: list[dict], modes: dict[str, str] | None = None) -> dict:
         """Scenes to scenes.yaml, automations to automations.yaml, then reload both (same files and reloads

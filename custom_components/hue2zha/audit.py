@@ -23,20 +23,23 @@ import yaml
 HELPER_RE = re.compile(r"\b(input_(?:number|boolean|datetime|text|select)\.[a-z0-9_]+)")
 
 
-def device_ids(cfg: dict) -> set[str]:
-    """Devices whose events fire the automation (device triggers, hue_event, blueprint inputs)."""
+def device_ids(cfg: dict, aliases: dict[str, str] | None = None) -> set[str]:
+    """Devices whose events fire the automation (device triggers, zha_event / hue_event by device id or
+    IEEE, blueprint inputs). aliases: IEEE -> device id."""
+    aliases = aliases or {}
     out: set[str] = set()
     for t in (cfg.get("triggers") or cfg.get("trigger") or []):
         if not isinstance(t, dict):
             continue
         if isinstance(t.get("device_id"), str):
             out.add(t["device_id"])
-        if isinstance((t.get("event_data") or {}).get("device_id"), str):
-            out.add(t["event_data"]["device_id"])
+        for key in ("device_id", "device_ieee"):
+            if isinstance((t.get("event_data") or {}).get(key), str):
+                out.add(t["event_data"][key])
     for v in ((cfg.get("use_blueprint") or {}).get("input") or {}).values():
         if isinstance(v, str):
             out.add(v)
-    return {d for d in out if d and not d.startswith("<")}
+    return {aliases.get(d.lower(), d) for d in out if d and not d.startswith("<")}
 
 
 def _tail(a: str, b: str) -> int:
@@ -102,18 +105,19 @@ def _rename(cfg: dict, mapping: dict[str, str]) -> dict:
 
 def audit_rules(proposals: list[dict], ha: dict) -> dict[str, dict]:
     """ha: {"automations": [configs], "scenes": [configs], "states": set of entity ids,
-    "automation_entities": {automation id: entity id}}."""
+    "automation_entities": {automation id: entity id}, "device_aliases": {IEEE: device id}}."""
     autos = ha.get("automations") or []
     by_id = {a.get("id"): a for a in autos}
     scenes = {s.get("id"): s for s in ha.get("scenes") or []}
     states = set(ha.get("states") or ())
     out = {}
     for p in proposals:
-        devs = device_ids(p["config"])
+        aliases = ha.get("device_aliases") or {}
+        devs = device_ids(p["config"], aliases)
         matches = []
         for a in autos:
             same = a.get("id") == p["id"]
-            if same or (devs & device_ids(a)):
+            if same or (devs & device_ids(a, aliases)):
                 matches.append({"id": a.get("id"), "alias": a.get("alias"), "same_id": same,
                                 "entity_id": (ha.get("automation_entities") or {}).get(a.get("id")),
                                 "by": "id" if same else "device"})
