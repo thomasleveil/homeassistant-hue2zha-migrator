@@ -257,7 +257,16 @@ const RUN_I18N = {
     },
     start_fix: { low_battery_ack: "Show it in the plan", no_backup: "Create a backup", nothing_to_migrate: "Show the plan", run_active: "Reset the plan" },
     batch_title: (n) => `REAL MODE — migrate ${n} device(s)?`,
-    batch_intro: "Each device below is deleted from the Hue bridge (DELETE) before being paired to ZHA. They follow one another without asking again: only a physical gesture (“Action required” block) or the review of automations waits for you.",
+    batch_intro: "Each device below is deleted from the Hue bridge (DELETE) before being paired to ZHA. They follow one another without asking again: only a physical gesture (“Action required” block) waits for you. The automations apply by themselves, never replacing yours: new ones created, matching ones adopted, a different one of yours kept as is (recap at the end).",
+    batch_step: "Step by step", batch_step_hint: "pause before each device and to validate each device's automations",
+    step_paused: "Step by step: check, then “Migrate this device” for the next one.",
+    recap_title: (done, n) => `Batch finished: ${done} / ${n} device(s)`, recap_stopped: "stopped on request",
+    recap_created: (n) => `Created (${n})`, recap_adopted: (n) => `Adopted (${n})`, recap_left: (n) => `Left as is (${n})`,
+    recap_none: "No automation to create for these devices.", recap_existing: "existing",
+    recap_reasons: { conflict: "an automation of yours already uses this remote, and differs: kept, nothing replaced or disabled",
+                     different: "the automation already in Home Assistant was changed: kept as is",
+                     helpers_missing: "helpers missing: to create from the review" },
+    recap_review: "Review the automations",
     batch_stop_hint: "You can stop between two devices with “Stop after this device”.",
     batch_all: (n) => `Migrate the ${n} devices`, batch_one: (name) => `Only “${name}”`, batch_single: "Migrate this device", batch_cancel: "Cancel",
     batch_gesture: "gesture needed", batch_auto: "joins by itself", batch_resume: "continues where it stopped",
@@ -355,7 +364,16 @@ const RUN_I18N = {
     },
     start_fix: { low_battery_ack: "Voir dans le plan", no_backup: "Créer une sauvegarde", nothing_to_migrate: "Voir le plan", run_active: "Réinitialiser le plan" },
     batch_title: (n) => `MODE RÉEL — migrer ${n} appareil(s) ?`,
-    batch_intro: "Chaque appareil ci-dessous est supprimé du bridge Hue (DELETE) avant d'être appairé à ZHA. Ils s'enchaînent sans redemander : seuls un geste physique (bloc « Action requise ») ou la revue des automatisations vous attendent.",
+    batch_intro: "Chaque appareil ci-dessous est supprimé du bridge Hue (DELETE) avant d'être appairé à ZHA. Ils s'enchaînent sans redemander : seul un geste physique (bloc « Action requise ») vous attend. Les automatisations s'appliquent seules, sans jamais remplacer les vôtres : nouvelles créées, identiques adoptées, une des vôtres différente gardée telle quelle (récapitulatif à la fin).",
+    batch_step: "Pas à pas", batch_step_hint: "pause avant chaque appareil et pour valider les automatisations de chaque appareil",
+    step_paused: "Pas à pas : vérifiez, puis « Migrer cet appareil » pour le suivant.",
+    recap_title: (done, n) => `Lot terminé : ${done} / ${n} appareil(s)`, recap_stopped: "arrêté à votre demande",
+    recap_created: (n) => `Créées (${n})`, recap_adopted: (n) => `Adoptées (${n})`, recap_left: (n) => `Laissées telles quelles (${n})`,
+    recap_none: "Aucune automatisation à créer pour ces appareils.", recap_existing: "existante",
+    recap_reasons: { conflict: "une de vos automatisations utilise déjà cette télécommande, et diffère : gardée, rien remplacé ni désactivé",
+                     different: "l'automatisation déjà dans Home Assistant a été modifiée : gardée telle quelle",
+                     helpers_missing: "entrées d'aide manquantes : à créer depuis la révision" },
+    recap_review: "Réviser les automatisations",
     batch_stop_hint: "Vous pouvez arrêter entre deux appareils avec « Arrêter après cet appareil ».",
     batch_all: (n) => `Migrer les ${n} appareils`, batch_one: (name) => `Seulement « ${name} »`, batch_single: "Migrer cet appareil", batch_cancel: "Annuler",
     batch_gesture: "geste requis", batch_auto: "rejoint seul", batch_resume: "reprend où il s'était arrêté",
@@ -711,7 +729,7 @@ class Hue2ZhaPanel extends HTMLElement {
   _openBatch(start) {
     const st = this._state, ids = st.to_migrate || st.execution_order || [];
     if (!ids.length) return;
-    this._batchDlg = { start, ids };
+    this._batchDlg = { start, ids, step: false };
     this._render();
     const ok = this.shadowRoot.querySelector('.modal [data-act="batch_ok"]');
     if (ok) ok.focus();
@@ -724,7 +742,15 @@ class Hue2ZhaPanel extends HTMLElement {
     if (!dlg) return;
     this._closeBatch();
     if (dlg.start && !(await this._call("run/start", { dry_run: false, confirm: "MIGRATE" }, { busy: "start" }))) return;
-    await this._call("run/migrate", { confirm_remove: true, batch: mode }, { busy: "migrate" });
+    // the helpers of the batch's automations, created now (standard API, only the missing ones): the
+    // automations then apply without a review (t478u)
+    if (!dlg.step) {
+      let helpers = [];
+      try { helpers = (await this._withTimeout(this._hass.connection.sendMessagePromise({ type: "hue2zha/batch/helpers" }), this.timeouts.default)).helpers || []; }
+      catch (e) { this._report("batch/helpers", e); }
+      if (helpers.length && !(await this._withHelpers([{ helpers }], "migrate"))) return;
+    }
+    await this._call("run/migrate", { confirm_remove: true, batch: mode, step_by_step: Boolean(dlg.step) }, { busy: "migrate" });
   }
 
   _batchDialog() {
@@ -741,6 +767,7 @@ class Hue2ZhaPanel extends HTMLElement {
     return `<div class="modal-backdrop" data-act="batch_cancel"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="batch-title">
       <h2 id="batch-title">${esc(t.batch_title(n))}</h2><p>${esc(t.batch_intro)}</p>
       <ol class="batch-list">${rows}</ol><p class="hint">${esc(t.batch_stop_hint)}</p>
+      <label class="batch-step"><input type="checkbox" data-act="batch_step" ${dlg.step ? "checked" : ""}> <b>${esc(t.batch_step)}</b> <small>— ${esc(t.batch_step_hint)}</small></label>
       <div class="buttons">${buttons}${this._btn("batch_cancel", t.batch_cancel, { tip: t.tips.batch_cancel })}</div></div></div>`;
   }
 
@@ -798,6 +825,7 @@ class Hue2ZhaPanel extends HTMLElement {
       this._call("plan/room", { room: key === "" ? null : key, included: !info || info.selection !== "all" }, { busy: `room:room:${key}` });
     } else if (act === "excluded" || act === "keep_last") this._call("plan/flags", { item_id: id, [act]: el.checked });
     else if (act === "ack") this._call("plan/ack", { low_battery: el.checked });
+    else if (act === "batch_step" && this._batchDlg) this._batchDlg.step = el.checked;
     else if (act === "dry") { this._dry = el.checked; this._render(); }
     else if (act === "pseudo") { this._pseudo = el.checked; }
     else if (act === "audit_backup") { this._auditBackup = el.value; this._audit = null; this._render(); }
@@ -819,7 +847,7 @@ class Hue2ZhaPanel extends HTMLElement {
   // bridge (checked again by the server). The pairing gesture needs no click: it is detected.
   async _migrate() {
     const v = this._runView(), mig = v.c("migrate");
-    if (!v.dry && v.run.status === "ready") { this._openBatch(false); return; }  // real: one dialog for the batch
+    if (!v.dry && v.run.status === "ready" && !v.run.batch) { this._openBatch(false); return; }  // real: one dialog for the batch
     await this._call("run/migrate", { confirm_remove: Boolean(mig.confirm_remove) }, { busy: "migrate" });  // wait again, simulation
   }
 
@@ -1346,7 +1374,8 @@ class Hue2ZhaPanel extends HTMLElement {
     if (!cur) return "";
     const kind = t.categories[cur.category] || cur.category || "";
     const method = t.pairing_short[cur.pairing && cur.pairing.method] || (cur.pairing && cur.pairing.method) || "";
-    const intro = v.run.status === "ready" ? `<p class="hint">${v.dry ? t.ready_sim : t.ready_real}</p>` : "";
+    const paused = v.run.status === "ready" && v.run.batch && v.run.batch.step;
+    const intro = v.run.status === "ready" ? `<p class="hint">${paused ? esc(t.step_paused) : v.dry ? t.ready_sim : t.ready_real}</p>` : "";
     return `<div class="device-card" data-item="${esc(cur.id)}">
       <div class="dc-head"><span class="dc-n">${esc(t.device_n(v.pr.index || "?", v.pr.total))}</span>
         <ha-icon class="dc-icon" icon="${esc(iconOf(cur))}"></ha-icon>
@@ -1408,6 +1437,19 @@ class Hue2ZhaPanel extends HTMLElement {
   }
 
   // Already migrated devices (real plan): settings again, automations created later or again.
+  // End of a batch (t478u): what the safe defaults did with the automations, to review later.
+  _batchRecap(b) {
+    const t = this.t, r = b.rules || { created: [], adopted: [], left: [] };
+    const row = (x, why) => `<li><b>${esc(x.device)}</b> — ${esc(x.alias || x.id)}${x.existing ? ` <small>(${esc(t.recap_existing)}${t.colon} <code>${esc(x.existing)}</code>)</small>` : ""}${why ? `<div><small>${esc(why)}</small></div>` : ""}</li>`;
+    const group = (title, list, cls, why) => list.length ? `<div class="recap-group ${cls}"><h4>${esc(title)}</h4><ul>${list.map((x) => row(x, why && why(x))).join("")}</ul></div>` : "";
+    const any = r.created.length + r.adopted.length + r.left.length;
+    return `<div class="batch-recap" role="status"><h3>${esc(t.recap_title(b.done, b.total))}${b.stopped ? ` <small>— ${esc(t.recap_stopped)}</small>` : ""}</h3>
+      ${any ? group(t.recap_left(r.left.length), r.left, "left", (x) => t.recap_reasons[x.reason] || x.reason)
+        + group(t.recap_created(r.created.length), r.created, "created") + group(t.recap_adopted(r.adopted.length), r.adopted, "adopted")
+        : `<p class="hint">${esc(t.recap_none)}</p>`}
+      ${any ? `<div class="buttons">${this._btn("rules_list", `<ha-icon icon="mdi:robot-outline"></ha-icon> ${t.recap_review}`, { tip: t.tips.rules_list })}</div>` : ""}</div>`;
+  }
+
   _migratedBlock() {
     const t = this.t, st = this._state;
     const migrated = Object.values(st.plan.items).filter((it) => ["configured", "restored"].includes(it.state));
@@ -1463,6 +1505,7 @@ class Hue2ZhaPanel extends HTMLElement {
       ${options}
       <p>${t.status}${t.colon} <b>${esc(t.run_status[v.run.status] || v.run.status)}</b> — <span class="run-help">${esc(t.run_help[v.helpKey] || "")}</span></p>
       ${done}
+      ${v.run.status !== "running" && v.run.last_batch ? this._batchRecap(v.run.last_batch) : ""}
       ${!v.idle ? this._deviceCard(v) : ""}
       ${this._queue(v)}
       ${extra ? `<div class="buttons">${extra}</div>` : ""}
@@ -1506,7 +1549,10 @@ class Hue2ZhaPanel extends HTMLElement {
       .mode-banner { margin: 0 0 8px; padding: 6px 12px; font-weight: bold; color: #fff; background: var(--h2z-sim); border-radius: 8px; }
       .mode-banner.real { background: var(--h2z-real); }
       .current-dev { padding: 8px; border-radius: 8px; background: var(--h2z-bg2); }
-      .next-step { margin: 6px 0 0; font-size: 15px; } .row-retry { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } .row-retry .gesture-reminder { flex-basis: 100%; } .gesture { font-size: 15px; } .buttons button { font-size: 14px; padding: 4px 10px; }
+      .next-step { margin: 6px 0 0; font-size: 15px; } .batch-step { display: block; margin: 8px 0; }
+      .batch-recap { border: 1px solid var(--h2z-border, color-mix(in srgb, var(--h2z-text) 20%, transparent)); border-left: 4px solid var(--h2z-ok); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
+      .batch-recap h3 { margin: 0 0 4px; } .batch-recap h4 { margin: 6px 0 2px; } .batch-recap ul { margin: 0; padding-left: 20px; }
+      .batch-recap .recap-group.left h4 { color: color-mix(in srgb, var(--h2z-warn) 55%, var(--h2z-text)); } .row-retry { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } .row-retry .gesture-reminder { flex-basis: 100%; } .gesture { font-size: 15px; } .buttons button { font-size: 14px; padding: 4px 10px; }
       .toast .help { flex-basis: 100%; font-size: 13px; } .toast { flex-wrap: wrap; }
       .tag { font-size: 11px; padding: 1px 6px; border-radius: 8px; color: var(--h2z-text); background: var(--h2z-bg2); border: 1px solid transparent; }
       .tag.sim { background: color-mix(in srgb, var(--h2z-sim) 22%, var(--h2z-card)); border-color: var(--h2z-sim); }

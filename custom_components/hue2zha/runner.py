@@ -123,7 +123,31 @@ class DryRunBackend:
 
 def new_run() -> dict:
     return {"status": "idle", "dry_run": True, "current": None, "log": [], "phase": None, "wait": None, "batch": None,
-            "review": None}
+            "review": None, "last_batch": None}
+
+
+def safe_modes(proposals: list[dict]) -> tuple[dict[str, str], dict[str, str]]:
+    """Batch defaults for the generated automations, never destructive (t478u: no review outside step
+    by step). New: created. Already there and the same (ours, or made by hand on this remote): adopted.
+    Different, made by hand on the remote, or helpers missing: kept as is, nothing written, reported.
+    Returns (modes for create_rules, outcome per proposal: created | adopted | conflict | different |
+    helpers_missing)."""
+    modes, outcome = {}, {}
+    for p in proposals:
+        if p.get("disabled"):
+            continue
+        a = p.get("audit") or {"status": "missing", "config_diff": [], "helpers": {"missing": []}}
+        missing = (a.get("helpers") or {}).get("missing") or []
+        status = a.get("status")
+        if status == "identical" or (status == "conflict" and not a.get("config_diff") and not missing):
+            modes[p["id"]], outcome[p["id"]] = "adopt", "adopted"
+        elif status in ("conflict", "different"):
+            modes[p["id"]], outcome[p["id"]] = "keep", status
+        elif missing:
+            modes[p["id"]], outcome[p["id"]] = "keep", "helpers_missing"
+        else:
+            outcome[p["id"]] = "created"
+    return modes, outcome
 
 
 # Run statuses: idle -> ready (the user decides for the current device) -> running (automatic steps,
@@ -139,6 +163,12 @@ def _yes(**extra) -> dict:
 
 def _no(reason: str, **extra) -> dict:
     return {"enabled": False, "reason": reason, **extra}
+
+
+def _existing(p: dict) -> str | None:
+    """The automation already in Home Assistant for this proposal (made by hand on the remote, or ours)."""
+    autos = (p.get("audit") or {}).get("automations") or []
+    return next((a.get("id") for a in autos if not a.get("same_id")), None) or next((a.get("id") for a in autos), None)
 
 
 def current_item(plan: dict) -> str | None:
@@ -164,7 +194,8 @@ def controls(plan: dict, run: dict) -> dict:
     else:
         start = _yes()
     state = plan["items"][cur]["state"] if cur else None
-    flags = {"confirm_remove": bool(cur) and not run.get("dry_run", True) and state in ("pending", "backup_done"),
+    in_batch = bool(cur) and cur in ((run.get("batch") or {}).get("ids") or ())  # the batch dialog confirmed it
+    flags = {"confirm_remove": bool(cur) and not run.get("dry_run", True) and state in ("pending", "backup_done") and not in_batch,
              "resume": state not in (None, "pending")}
     if status in ("ready", "timeout") and cur:
         migrate = _yes(**flags)
@@ -235,7 +266,9 @@ def progress(plan: dict, run: dict, item_id: str | None = None) -> dict:
             if code == "rules" and status == "done" and rules.get("status") in (None, "none"):
                 status = "skipped"
             # remove_from_hue is a DELETE through the bridge API (confirmed by the Migrate click): automatic
-            human = {"rules": "review", "wait_join": "gesture" if item.get("needs_user_action") else None}.get(code)
+            # the review is a human point only step by step (t478u); the gesture always (ZHA detects the join)
+            review = "review" if run.get("step_by_step") or run["status"] == "review" else None
+            human = {"rules": review, "wait_join": "gesture" if item.get("needs_user_action") else None}.get(code)
             entry = {"code": code, "status": status, "human": human, "auto": "api" if code == "remove_from_hue" else None}
             if code == "wait_join" and status == "done":
                 entry["proof"] = item.get("join_proof") or "detected"
@@ -335,13 +368,14 @@ class Runner:
         self._log("start", detail={"dry_run": dry_run})
         self._emit()
 
-    async def migrate(self, *, confirm_remove: bool = False, batch: str | None = None) -> None:
+    async def migrate(self, *, confirm_remove: bool = False, batch: str | None = None, step_by_step: bool = False) -> None:
         """Migrate the current device (or continue it: wait again after a timeout, after a restart).
 
         batch "all": every device left in the queue, confirmed once (confirm_remove covers the deletion of
         each of them from the bridge), then chained without asking again; only the physical gestures and
         the reviews of automations stop it; "stop_batch" ends it after the current device. "one": a batch
-        of one. None: keep the current batch (wait again, resume)."""
+        of one. None: keep the current batch (wait again, resume). step_by_step: a pause before each
+        device and at each review of automations; otherwise they apply with safe defaults."""
         self._require("migrate")
         flags = controls(self.plan, self.run)["migrate"]
         if flags["confirm_remove"] and not confirm_remove:
@@ -351,8 +385,10 @@ class Runner:
         if batch in ("all", "one"):
             ids = to_migrate(self.plan) if batch == "all" else [cur]
             ids = ids[ids.index(cur):] if cur in ids else [cur]
-            self.run["batch"] = {"ids": ids, "total": len(ids), "stop": False, "mode": batch}
-            self._log("batch_start", item, {"mode": batch, "total": len(ids)})
+            self.run["batch"] = {"ids": ids, "total": len(ids), "stop": False, "mode": batch, "step": bool(step_by_step)}
+            self.run["step_by_step"] = bool(step_by_step)
+            self.run["last_batch"] = None
+            self._log("batch_start", item, {"mode": batch, "total": len(ids), "step_by_step": bool(step_by_step)})
         self._log("device_start", item, {"resume": flags["resume"]})
         self._spawn(self._chain(item))
 
@@ -374,7 +410,22 @@ class Runner:
             return
         done = sum(1 for i in b["ids"] if self.plan["items"][i]["state"] in TERMINAL)
         self.run["batch"] = None
+        self.run["last_batch"] = self._recap(b, done)
         self._log("batch_end", detail={"stopped": bool(b["stop"]), "done": done})
+
+    def _recap(self, b: dict, done: int) -> dict:
+        """End of batch: what was created, adopted, and left as is (to review later)."""
+        out: dict[str, list] = {"created": [], "adopted": [], "left": []}
+        for i in b["ids"]:
+            item = self.plan["items"][i]
+            for r in (item.get("rules") or {}).get("auto_results") or []:
+                row = {"device": item["name"], "id": r["id"], "alias": r.get("alias"), "existing": r.get("existing")}
+                if r["outcome"] in ("created", "adopted"):
+                    out[r["outcome"]].append(row)
+                else:
+                    out["left"].append(row | {"reason": r["outcome"]})
+        return {"total": b["total"], "done": done, "stopped": bool(b["stop"]), "step_by_step": bool(b.get("step")),
+                "rules": out}
 
     async def _continue_batch(self) -> None:
         """Next device of the batch, without asking again, while the previous one ended normally."""
@@ -382,6 +433,9 @@ class Runner:
             b, cur = self.run["batch"], current_item(self.plan)
             if b["stop"] or cur not in b["ids"]:
                 self._end_batch()
+                self._emit()
+                return
+            if b.get("step"):  # step by step: the user starts each device ("Migrate this device")
                 self._emit()
                 return
             item = self.plan["items"][cur]
@@ -517,6 +571,9 @@ class Runner:
             elif state == "configured":
                 self._phase("rules", item)
                 proposals = await backend.rules_for(item, self.plan)
+                if proposals and not self.run.get("step_by_step"):
+                    await self._auto_rules(item, proposals)
+                    return
                 if proposals:
                     self.run.update(status="review", phase=None, review=proposals)
                     self._log("rules_review", item, [p["id"] for p in proposals])
@@ -555,6 +612,29 @@ class Runner:
         self._log("device_done", item)
         self._next_device()
         self._emit(item)
+
+    async def _auto_rules(self, item: dict, proposals: list[dict]) -> None:
+        """No review (t478u): safe defaults, nothing replaced nor disabled; then the device ends as usual."""
+        backend = self.backend
+        modes, outcome = safe_modes(proposals)
+        result = await backend.create_rules(proposals, modes)
+        self._did(backend, item, result)
+        result = result if isinstance(result, dict) else {}
+        for pid in result.get("conflicts") or []:  # the backend saw a conflict the audit had not: kept
+            if outcome.get(pid) == "created":
+                outcome[pid] = "conflict"
+        reported = result.get("adopted") or {}
+        adopted = {p["id"]: reported.get(p["id"]) or _existing(p) for p in proposals if outcome.get(p["id"]) == "adopted"}
+        if not backend.dry_run:  # a simulation adopts nothing
+            self.plan.setdefault("adopted", {}).update({k: v for k, v in adopted.items() if v})
+        results = [{"id": p["id"], "alias": p.get("alias") or (p.get("config") or {}).get("alias"), "outcome": outcome[p["id"]],
+                    "existing": _existing(p) if outcome[p["id"]] != "created" else None}
+                   for p in proposals if p["id"] in outcome]
+        left = [r["id"] for r in results if r["outcome"] not in ("created", "adopted")]
+        item["rules"] = {"status": "conflict" if left else "created", "auto": True, "ids": [p["id"] for p in proposals],
+                         "conflicts": left, "auto_results": results}
+        self._log("rules_auto", item, {"modes": modes, "outcome": outcome})
+        await self._finish(item, [], create=False)
 
     def _next_device(self) -> None:
         self.run.update(phase=None, wait=None, review=None)

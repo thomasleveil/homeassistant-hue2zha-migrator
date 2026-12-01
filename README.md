@@ -37,8 +37,11 @@ HA, sans hypothèse sur les appareils. Conception détaillée : [docs/design.md]
    (reset d'un capteur…), **détecté automatiquement** : l'appairage est vu par les événements des
    registres (appareil ZHA + première entité, puis 3 s), avec compte à rebours (300 s).
    Délai dépassé : « Relancer l'appairage » (rouvre l'appairage, ne supprime rien une 2e fois) ou Passer ; le bouton est en haut de la carte et sur la ligne de l'étape, avec le geste du modèle rappelé.
-   Les automatisations générées (boutons, capteurs, scènes) sont montrées une fois par appareil
-   (résumé + YAML) : « Créer ces automatisations » ou « Plus tard ».
+   Les automatisations générées (boutons, capteurs, scènes) s'appliquent seules pendant un lot,
+   sans jamais remplacer les vôtres : nouvelles créées, identiques adoptées, une des vôtres différente
+   (ou modifiée) gardée telle quelle et signalée ; récapitulatif à la fin du lot avec « Réviser les
+   automatisations ». Avec l'option « Pas à pas » du dialogue de lot : pause avant chaque appareil
+   et revue par appareil (résumé + YAML) : « Créer ces automatisations » ou « Plus tard ».
    **Simulation (dry-run) par défaut** : rien n'est écrit, l'appairage est simulé en quelques
    secondes. Le mode réel demande de décocher la simulation et de taper `MIGRATE`.
 
@@ -55,7 +58,7 @@ s'il est grisé, pourquoi :
 | attend votre clic | Migrer cet appareil, Passer | après Lancer, après chaque appareil, après un redémarrage de HA |
 | en cours | Arrêter d'attendre (pendant l'appairage seulement) | les étapes s'enchaînent seules |
 | appairage non détecté | Relancer l'appairage (haut de carte ou ligne de l'étape), Passer | rien n'est supprimé une 2e fois |
-| automatisations à valider | Créer ces automatisations, Plus tard | une validation par appareil |
+| automatisations à valider (pas à pas seulement) | Créer ces automatisations, Plus tard | une validation par appareil |
 | échec | Réessayer (reprend à l'étape en échec), Passer | |
 
 **Appareils déjà migrés.** « Réappliquer les réglages Hue » réécrit les réglages de la sauvegarde

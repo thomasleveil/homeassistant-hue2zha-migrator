@@ -254,7 +254,7 @@ class HABackend:
         """Scenes to scenes.yaml, automations to automations.yaml, then reload both (same files and reloads
         as the Home Assistant editors). Idempotent and adoptive: an automation already fired by the same
         remote (made by hand, blueprint...) is never doubled: without a choice it is reported as a conflict
-        and nothing is written; "adopt" keeps it as is, "update" rewrites it under its own id with its own
+        and nothing is written; "adopt" keeps it as is, "keep" writes nothing for it, "update" rewrites it under its own id with its own
         helpers, "replace" writes the generated one and disables the others. Scene entities added by the
         user are kept, except by "replace"."""
         from .audit import adapt, audit_rules
@@ -265,9 +265,12 @@ class HABackend:
         proposals = [p for p in proposals if not p.get("disabled")]  # disabled on Hue: listed, never created
         snapshot = await self.ha_snapshot()
         rows = audit_rules(proposals, snapshot)
-        write, adopted, conflicts, disable = [], {}, [], []
+        write, adopted, conflicts, disable, kept = [], {}, [], [], []
         for p in proposals:
             row, mode = rows[p["id"]], modes.get(p["id"])
+            if mode == "keep":  # batch default for a hand-made / edited one (t478u): untouched, reported
+                kept.append(p["id"])
+                continue
             if mode == "adopt":
                 adopted[p["id"]] = next((a["id"] for a in row["automations"]), None)
                 continue
@@ -299,7 +302,7 @@ class HABackend:
             with self._ha_call("ha_api", "automation.turn_off", input={"entity_id": entity_id}):
                 await self.hass.services.async_call("automation", "turn_off", {"entity_id": entity_id}, blocking=True)
         return {"created": [c["id"] for c in configs], "scenes": [sc["id"] for sc in scenes], "adopted": adopted,
-                "conflicts": conflicts, "disabled": disable}
+                "conflicts": conflicts, "disabled": disable, "kept": kept}
 
     def _device_name_area(self, device: dr.DeviceEntry | None) -> tuple[str | None, str | None]:
         if device is None:

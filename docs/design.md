@@ -125,7 +125,12 @@ sont calculés par `runner.progress()` et envoyés au panneau dans l'état.
   `EVENT_ENTITY_REGISTRY_UPDATED`) : appareil ZHA portant la MAC + au moins une entité, puis 3 s
   (`SETTLE`) pour laisser ZHA créer les autres. Délai 300 s → statut `timeout` (journalisé en
   *warning*, pas en erreur) ; « Relancer l'appairage » rouvre l'appairage sans re-supprimer ; ce bouton (et « Réessayer » pour une étape en échec) est aussi sur la ligne de l'étape, avec le geste du modèle.
-- `rules` : propositions générées depuis les behaviors Hue ; statut `review` jusqu'à « Créer » ou
+- `rules` : propositions générées depuis les behaviors Hue. Hors « pas à pas » (t478u), aucune revue :
+  choix par défaut sûrs (`safe_modes`) — `missing` → créée ; `identical`, ou faite à la main sur la
+  télécommande sans différence → adoptée ; `conflict` avec différence, `different` (modifiée dans HA),
+  entrées d'aide manquantes → mode `keep` : rien écrit, rien désactivé, signalée dans
+  `run.last_batch` (récapitulatif de fin de lot). Les entrées d'aide du lot (`batch/helpers`, noms tirés
+  de Hue seulement) sont créées par le panneau au clic du lot. En « pas à pas » : statut `review` jusqu'à « Créer » ou
   « Plus tard ». Une automatisation est proposée une seule fois, à son appareil source, ou au dernier
   de ses appareils à migrer.
 - Échec : `failed_step` mémorisé ; « Réessayer » reprend à cette étape.
@@ -156,11 +161,13 @@ Points humains de la boucle interne (calculés par `progress()` : `human` / `aut
    supprimé du bridge (DELETE) avant l'appairage ZHA ; il remplace aussi l'ancienne saisie
    « MIGRATE » au lancement. « Migrer les N appareils » (`run/migrate batch=all`) ou « Seulement
    … » (`batch=one`, un lot de 1) envoient `confirm_remove: true` une fois ; ensuite les appareils
-   s'enchaînent sans redemander, seuls les gestes physiques et la revue des automatisations
-   arrêtent le déroulé. « Arrêter après cet appareil » (`run/batch_stop`) termine l'appareil en
+   s'enchaînent sans redemander, seuls les gestes physiques arrêtent le déroulé (les automatisations
+   s'appliquent avec les choix sûrs, récapitulatif à la fin). Option « Pas à pas » (décochée par
+   défaut, `step_by_step`) : pause avant chaque appareil (« Migrer cet appareil », sans redemander la
+   suppression déjà confirmée) et revue des automatisations de chaque appareil. « Arrêter après cet appareil » (`run/batch_stop`) termine l'appareil en
    cours puis rend la main ; un redémarrage de HA annule le lot (à reconfirmer). La simulation
    reste appareil par appareil, sans dialogue ;
-5. par appareil, la validation des automatisations générées. Le geste physique n'est jamais cliqué :
+5. en « pas à pas » seulement, la validation des automatisations générées. Le geste physique n'est jamais cliqué :
    il est détecté.
 
 ## Réglage Hue → équivalent HA/ZHA

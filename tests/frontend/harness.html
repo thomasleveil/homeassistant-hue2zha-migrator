@@ -302,7 +302,7 @@ await test("stepper_one_icon_per_step_and_states", async () => {
   assert(steps[3].querySelector(".spinner"), "no spinner on the active step");
   assert(steps[4].querySelector("ha-icon").getAttribute("icon") === "mdi:rename-box", "todo step without its own icon");
   const human = p.qa("section#run .tag.human").map((e) => e.closest("li").dataset.step);
-  assert(JSON.stringify(human) === '["wait_join","rules"]', JSON.stringify(human));
+  assert(JSON.stringify(human) === '["wait_join"]', JSON.stringify(human));  // t478u: the automations are reviewed only step by step
   // the deletion goes through the bridge API after the Migrate click: never shown as a manual step
   assert(inRun(p, '[data-step="remove_from_hue"] .tag.auto'), "deletion not shown as automatic");
 });

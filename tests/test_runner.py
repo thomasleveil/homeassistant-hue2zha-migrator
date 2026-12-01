@@ -406,7 +406,7 @@ async def test_an_automation_already_on_the_remote_is_a_conflict_left_to_the_use
     backend.rules = {"Dimmer": [{"id": "hue2zha_b1", "alias": "x", "config": {}, "notes": []}]}
     runner, _ = _runner(plan, backend)
     await runner.start(dry_run=False, confirm="MIGRATE")
-    await runner.migrate(confirm_remove=True)
+    await runner.migrate(confirm_remove=True, batch="all", step_by_step=True)
     await runner.wait()
     await runner.apply_rules()
     await runner.wait()

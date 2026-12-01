@@ -288,7 +288,8 @@ class Hue2ZhaManager:
             self._drop_simulation("ended by user")
             self._save()
         elif op == "migrate":
-            await r.migrate(confirm_remove=kw.get("confirm_remove", False), batch=kw.get("batch"))
+            await r.migrate(confirm_remove=kw.get("confirm_remove", False), batch=kw.get("batch"),
+                            step_by_step=kw.get("step_by_step", False))
         elif op == "batch_stop":
             r.stop_batch()
         elif op == "stop":
@@ -386,6 +387,32 @@ class Hue2ZhaManager:
         adopted = self.plan.get("adopted") or {}
         return [p | {"created": p["id"] in created or p["id"] in adopted, "adopted": adopted.get(p["id"]),
                      "audit": rows[p["id"]]} for p in props]
+
+    async def async_batch_helpers(self) -> list[dict]:
+        """The helpers the automations of the devices left to migrate will use (t478u): the panel creates
+        the missing ones at the batch click, so that a batch applies its automations without a review.
+        Their entity ids come from the Hue names only (not from ZHA): known before the devices join."""
+        self._need_plan()
+        backup = self._backup()
+        if not backup:
+            return []
+        batch = plan_mod.to_migrate(self.plan)
+        items = [self.plan["items"][i] for i in batch]
+        migrated = self._migrated() | {it["hue_device_id"] for it in items}
+        remaining = {self.plan["items"][i]["hue_device_id"] for i in plan_mod.execution_order(self.plan)
+                     if self.plan["items"][i]["state"] not in plan_mod.TERMINAL and i not in batch}
+        ctx = context_from_backup(backup, migrated)
+        helpers: dict[str, dict] = {}
+        for b in backup["bridges"]:
+            props = generate(b["resources"], ctx)
+            for it in items:
+                if it["bridge"] != b["entry_id"]:
+                    continue
+                for p in owned_by(props, it["hue_device_id"], remaining=remaining):
+                    if not p.get("disabled"):
+                        for h in p.get("helpers") or []:
+                            helpers.setdefault(h["entity_id"], h)
+        return list(helpers.values())
 
     async def async_create_rules(self, ids: list[str], modes: dict[str, str] | None = None) -> dict:
         if self.run["status"] == "running":

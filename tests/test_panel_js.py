@@ -232,7 +232,7 @@ def test_panel_in_headless_chrome(tmp_path, socket_enabled) -> None:
     try:
         out = subprocess.run(
             [CHROME, "--headless=new", "--no-sandbox", "--disable-gpu", "--no-first-run",
-             f"--user-data-dir={tmp_path / 'profile'}", "--virtual-time-budget=10000", "--dump-dom",
+             f"--user-data-dir={tmp_path / 'profile'}", "--virtual-time-budget=30000", "--dump-dom",
              f"http://127.0.0.1:{server.server_address[1]}/tests/frontend/harness.html"],
             capture_output=True, text=True, timeout=90, check=False).stdout
     finally:

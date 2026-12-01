@@ -115,6 +115,10 @@ async def _rules_list(hass, msg):
     return {"rules": await _mgr(hass).async_rules()}
 
 
+async def _batch_helpers(hass, msg):
+    return {"helpers": await _mgr(hass).async_batch_helpers()}
+
+
 async def _rules_create(hass, msg):
     result = await _mgr(hass).async_create_rules(msg["ids"], msg.get("modes"))
     return {"result": result, "state": await _mgr(hass).async_state()}
@@ -164,7 +168,8 @@ COMMANDS = [
     ({vol.Required("type"): f"{DOMAIN}/run/start", vol.Optional("dry_run", default=True): bool,
       vol.Optional("confirm"): str}, _run("start")),
     ({vol.Required("type"): f"{DOMAIN}/run/migrate", vol.Optional("confirm_remove", default=False): bool,
-      vol.Optional("batch"): vol.In(["all", "one"])}, _run("migrate")),
+      vol.Optional("batch"): vol.In(["all", "one"]), vol.Optional("step_by_step", default=False): bool}, _run("migrate")),
+    ({vol.Required("type"): f"{DOMAIN}/batch/helpers"}, _batch_helpers),
     ({vol.Required("type"): f"{DOMAIN}/run/batch_stop"}, _run("batch_stop")),
     ({vol.Required("type"): f"{DOMAIN}/run/stop"}, _run("stop")),
     ({vol.Required("type"): f"{DOMAIN}/run/gesture_done"}, _run("gesture_done")),
