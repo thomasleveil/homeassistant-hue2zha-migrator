@@ -11,11 +11,27 @@ from .test_panel_api import _by_name, _cmd
 
 
 async def _until_stopped(ws) -> dict:
-    for _ in range(200):
+    for _ in range(400):
         state = (await _cmd(ws, "state"))["result"]
         if state["run"]["status"] not in ("running",):
             return state
     raise AssertionError("run never stopped")
+
+
+async def _migrate_all(ws) -> dict:
+    """Outer loop: click Migrate on each device until the run is done (automations: later)."""
+    state = (await _cmd(ws, "state"))["result"]
+    for _ in range(30):
+        status = state["run"]["status"]
+        if status == "done":
+            return state
+        if status == "review":
+            await _cmd(ws, "run/rules_later")
+        else:
+            msg = await _cmd(ws, "run/migrate", confirm_remove=True)
+            assert msg["success"], msg
+        state = await _until_stopped(ws)
+    raise AssertionError(state["run"]["status"])
 
 
 async def _prepared(ws) -> dict:
@@ -31,8 +47,8 @@ async def test_dry_run_of_a_room_then_real_run_without_error(hass: HomeAssistant
     before = await _prepared(ws)
     real_states = {i: it["state"] for i, it in before["plan"]["items"].items()}
 
-    assert (await _cmd(ws, "run/start", mode="auto", dry_run=True))["success"]
-    state = await _until_stopped(ws)
+    assert (await _cmd(ws, "run/start", dry_run=True))["success"]
+    state = await _migrate_all(ws)
     assert state["run"]["status"] == "done" and state["run"]["dry_run"] is True
     # the real plan is untouched; the simulated states are reported apart
     assert {i: it["state"] for i, it in state["plan"]["items"].items()} == real_states
@@ -47,14 +63,15 @@ async def test_dry_run_of_a_room_then_real_run_without_error(hass: HomeAssistant
     assert msg["result"]["simulation"] is None
     await _cmd(ws, "plan/ack", low_battery=True)
     await _cmd(ws, "plan/only_room", room="Chambre")
-    await _cmd(ws, "run/start", mode="auto", dry_run=True)
-    await _until_stopped(ws)
+    await _cmd(ws, "run/start", dry_run=True)
+    await _migrate_all(ws)
 
-    # then the real run starts directly (step mode: nothing is executed before "Next step")
-    msg = await _cmd(ws, "run/start", mode="step", dry_run=False, confirm="MIGRATE")
+    # then the real run starts directly (nothing is executed before the first "Migrate")
+    msg = await _cmd(ws, "run/start", dry_run=False, confirm="MIGRATE")
     assert msg["success"], msg
     state = msg["result"]
-    assert state["run"]["status"] == "step_ready" and state["run"]["dry_run"] is False
+    assert state["run"]["status"] == "ready" and state["run"]["dry_run"] is False
+    assert state["progress"]["index"] == 1 and state["progress"]["steps"][0]["code"] == "check_backup"
     assert state["simulation"] is None
     assert {c[0] for c in fake_bridge.calls} == {"get"}
 
@@ -63,17 +80,19 @@ async def test_end_simulation_and_start_ends_a_paused_simulation(hass: HomeAssis
                                                                  fake_bridge, hass_ws_client) -> None:
     ws = await hass_ws_client(hass)
     await _prepared(ws)
-    await _cmd(ws, "run/start", mode="step", dry_run=True)
-    state = (await _cmd(ws, "run/next"))["result"]
-    assert state["simulation"] and state["run"]["status"] == "step_ready"
+    await _cmd(ws, "run/start", dry_run=True)
+    await _cmd(ws, "run/migrate")
+    state = await _until_stopped(ws)
+    assert state["simulation"] and state["run"]["status"] in ("ready", "review")
     assert state["controls"]["end_simulation"]["enabled"] is True
     state = (await _cmd(ws, "run/end_simulation"))["result"]
     assert state["simulation"] is None and state["run"]["status"] == "idle"
     assert state["controls"]["end_simulation"] == {"enabled": False, "reason": "no_simulation"}
 
-    await _cmd(ws, "run/start", mode="step", dry_run=True)
-    await _cmd(ws, "run/next")
-    msg = await _cmd(ws, "run/start", mode="step", dry_run=False, confirm="MIGRATE")
+    await _cmd(ws, "run/start", dry_run=True)
+    await _cmd(ws, "run/migrate")
+    await _until_stopped(ws)
+    msg = await _cmd(ws, "run/start", dry_run=False, confirm="MIGRATE")
     assert msg["success"], msg
     assert msg["result"]["simulation"] is None and msg["result"]["run"]["dry_run"] is False
 
@@ -82,8 +101,10 @@ async def test_real_run_in_progress_blocks_regenerate_until_reset(hass: HomeAssi
                                                                   fake_bridge, hass_ws_client) -> None:
     ws = await hass_ws_client(hass)
     await _prepared(ws)
-    await _cmd(ws, "run/start", mode="step", dry_run=False, confirm="MIGRATE")
-    state = (await _cmd(ws, "run/next"))["result"]  # pending -> backup_done: nothing physical yet
+    await _cmd(ws, "run/start", dry_run=False, confirm="MIGRATE")
+    first = (await _cmd(ws, "state"))["result"]["run"]["current"]
+    hass.data["hue2zha"].plan["items"][first]["state"] = "backup_done"  # as after a stop before the deletion
+    state = (await _cmd(ws, "state"))["result"]
     assert any(it["state"] == "backup_done" for it in state["plan"]["items"].values())
     assert state["controls"]["generate"] == {"enabled": False, "reason": "plan_in_progress"}
     assert state["controls"]["reset_plan"]["enabled"] is True
@@ -100,12 +121,13 @@ async def test_real_run_in_progress_blocks_regenerate_until_reset(hass: HomeAssi
 async def test_refusals_carry_a_reason_code(hass: HomeAssistant, home: Path,  # noqa: F811
                                             fake_bridge, hass_ws_client) -> None:
     ws = await hass_ws_client(hass)
-    assert (await _cmd(ws, "run/resume"))["error"]["code"] == "no_plan"
+    assert (await _cmd(ws, "run/migrate"))["error"]["code"] == "no_plan"
     await _prepared(ws)
-    assert (await _cmd(ws, "run/resume"))["error"]["code"] == "not_paused"
-    assert (await _cmd(ws, "run/pause"))["error"]["code"] == "not_running"
-    await _cmd(ws, "run/start", mode="step", dry_run=True)
-    assert (await _cmd(ws, "run/resume"))["error"]["code"] == "step_mode"
+    assert (await _cmd(ws, "run/migrate"))["error"]["code"] == "not_started"
+    assert (await _cmd(ws, "run/stop"))["error"]["code"] == "not_waiting"
+    await _cmd(ws, "run/start", dry_run=False, confirm="MIGRATE")
+    assert (await _cmd(ws, "run/migrate"))["error"]["code"] == "confirm_remove_required"
+    assert (await _cmd(ws, "run/rules_apply"))["error"]["code"] == "no_review"
 
 
 async def test_upgrade_clears_states_left_by_an_old_simulation(hass: HomeAssistant, hass_storage, setup_hue,

@@ -60,6 +60,8 @@ def _command(schema: dict, handler):
 
 def _summary(result: Any) -> Any:
     """What a command produced, without repeating the whole state on every line."""
+    if isinstance(result, dict) and "state" in result and "result" in result:
+        return result["result"]
     if isinstance(result, dict) and "plan" in result:
         plan = result.get("plan") or {}
         return {"devices": len(plan.get("order") or []), "to_migrate": len(result.get("execution_order") or []),
@@ -107,6 +109,20 @@ def _run(op: str):
     return handler
 
 
+async def _rules_list(hass, msg):
+    return {"rules": await _mgr(hass).async_rules()}
+
+
+async def _rules_create(hass, msg):
+    result = await _mgr(hass).async_create_rules(msg["ids"])
+    return {"result": result, "state": await _mgr(hass).async_state()}
+
+
+async def _settings(hass, msg):
+    result = await _mgr(hass).async_reapply_settings(msg.get("item_id"))
+    return {"result": result, "state": await _mgr(hass).async_state()}
+
+
 QUIET = {f"{DOMAIN}/state", f"{DOMAIN}/client/log"}  # polled often / logged by their handler: only failures
 ITEM = {vol.Required("item_id"): str}
 ROOM = {vol.Required("room"): vol.Any(str, None)}  # None: devices outside any Hue room
@@ -124,13 +140,17 @@ COMMANDS = [
     ({vol.Required("type"): f"{DOMAIN}/plan/only_room", **ROOM}, _edit("only_room")),
     ({vol.Required("type"): f"{DOMAIN}/plan/ack", vol.Required("low_battery"): bool}, _edit("ack")),
     ({vol.Required("type"): f"{DOMAIN}/plan/backup", vol.Required("backup_id"): str}, _edit("backup")),
-    ({vol.Required("type"): f"{DOMAIN}/run/start", vol.Required("mode"): vol.In(["auto", "step"]),
-      vol.Optional("dry_run", default=True): bool, vol.Optional("confirm"): str}, _run("start")),
-    ({vol.Required("type"): f"{DOMAIN}/run/next"}, _run("next")),
+    ({vol.Required("type"): f"{DOMAIN}/run/start", vol.Optional("dry_run", default=True): bool,
+      vol.Optional("confirm"): str}, _run("start")),
+    ({vol.Required("type"): f"{DOMAIN}/run/migrate", vol.Optional("confirm_remove", default=False): bool}, _run("migrate")),
+    ({vol.Required("type"): f"{DOMAIN}/run/stop"}, _run("stop")),
+    ({vol.Required("type"): f"{DOMAIN}/run/rules_apply"}, _run("rules_apply")),
+    ({vol.Required("type"): f"{DOMAIN}/run/rules_later"}, _run("rules_later")),
+    ({vol.Required("type"): f"{DOMAIN}/rules/list"}, _rules_list),
+    ({vol.Required("type"): f"{DOMAIN}/rules/create", vol.Required("ids"): [str]}, _rules_create),
+    ({vol.Required("type"): f"{DOMAIN}/device/settings", vol.Optional("item_id"): str}, _settings),
     ({vol.Required("type"): f"{DOMAIN}/run/end_simulation"}, _run("end_simulation")),
     ({vol.Required("type"): f"{DOMAIN}/plan/reset", vol.Optional("confirm", default=False): bool}, _reset),
-    ({vol.Required("type"): f"{DOMAIN}/run/pause"}, _run("pause")),
-    ({vol.Required("type"): f"{DOMAIN}/run/resume"}, _run("resume")),
     ({vol.Required("type"): f"{DOMAIN}/run/skip", **ITEM}, _run("skip")),
     ({vol.Required("type"): f"{DOMAIN}/run/retry", **ITEM}, _run("retry")),
 ]

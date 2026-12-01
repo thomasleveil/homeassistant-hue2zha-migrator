@@ -174,17 +174,20 @@ async def test_dry_run_steps_logged_with_run_id(hass: HomeAssistant, home: Path,
     await _cmd(ws, "backup/create")
     await _cmd(ws, "plan/generate")
     await _cmd(ws, "plan/ack", low_battery=True)
-    assert (await _cmd(ws, "run/start", mode="auto"))["success"]
+    assert (await _cmd(ws, "run/start"))["success"]
     for _ in range(100):
         state = (await _cmd(ws, "state"))["result"]
         if state["run"]["status"] in ("done", "failed"):
             break
+        if state["run"]["status"] in ("ready", "review"):
+            await _cmd(ws, "run/migrate" if state["run"]["status"] == "ready" else "run/rules_later")
     assert state["run"]["status"] == "done"
     run_id = state["run"]["run_id"]
     entries = await _entries(hass, home)
     steps = [e for e in entries if e["op"] == "backend"]
     assert steps and all(e["run_id"] == run_id and e["dry_run"] is True for e in steps)
-    assert {"backup_contains", "hue_device_present", "remove_from_hue", "permit_join", "restore"} <= {
+    assert {"backup_contains", "hue_device_present", "remove_from_hue", "permit_join", "wait_joined", "restore",
+            "apply_settings", "verify"} <= {
         e["step"] for e in steps}
     runner = [e for e in entries if e["op"] == "run"]
     assert any(e["event"] == "start" for e in runner) and any(e["event"] == "done" for e in runner)

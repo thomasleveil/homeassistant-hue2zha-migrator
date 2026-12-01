@@ -113,9 +113,9 @@ async def test_real_run_requires_zha(hass: HomeAssistant, setup_hue, hass_ws_cli
     await _cmd(ws, "backup/create")
     await _cmd(ws, "plan/generate")
     await _cmd(ws, "plan/ack", low_battery=True)
-    msg = await _cmd(ws, "run/start", mode="step", dry_run=False, confirm="MIGRATE")
+    msg = await _cmd(ws, "run/start", dry_run=False, confirm="MIGRATE")
     assert msg["error"]["code"] == "no_zha"
-    assert (await _cmd(ws, "run/start", mode="step"))["success"]  # a simulation stays possible
+    assert (await _cmd(ws, "run/start"))["success"]  # a simulation stays possible
 
 
 async def test_panel_url_is_cache_busted(hass: HomeAssistant, tmp_path) -> None:

@@ -24,6 +24,12 @@ FAKE_HOST = "192.0.2.10"  # TEST-NET-1, never routed
 
 
 @pytest.fixture(autouse=True)
+def fast_simulated_join(monkeypatch):
+    """Simulated pairing waits a few seconds in the panel; none in tests."""
+    monkeypatch.setattr("custom_components.hue2zha.runner.SIM_JOIN_DELAY", 0)
+
+
+@pytest.fixture(autouse=True)
 def auto_enable_custom_integrations(enable_custom_integrations):
     """Let Home Assistant load custom_components/hue2zha."""
     return

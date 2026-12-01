@@ -74,7 +74,7 @@ async def test_plan_edit_and_auto_dry_run(hass: HomeAssistant, home: Path, fake_
     assert items["Tap chambre"]["exclusion_reason"] == "green_power_unsupported"
     assert items["Lampe chambre"]["ha"]["entity_ids"]
 
-    msg = await _cmd(ws, "run/start", mode="auto")
+    msg = await _cmd(ws, "run/start")
     assert not msg["success"] and "backup" in msg["error"]["message"]
 
     backup_id = (await _cmd(ws, "backup/create"))["result"]["id"]
@@ -86,19 +86,25 @@ async def test_plan_edit_and_auto_dry_run(hass: HomeAssistant, home: Path, fake_
     plan = (await _cmd(ws, "plan/flags", item_id=first, keep_last=True))["result"]["plan"]
     assert plan["items"][first]["keep_last"] is True
 
-    msg = await _cmd(ws, "run/start", mode="auto")
+    msg = await _cmd(ws, "run/start")
     assert not msg["success"] and "low_battery" in msg["error"]["message"]
-    msg = await _cmd(ws, "run/start", mode="auto", dry_run=False)
+    msg = await _cmd(ws, "run/start", dry_run=False)
     assert not msg["success"]
     assert (await _cmd(ws, "plan/ack", low_battery=True))["success"]
 
     sub = await _cmd(ws, "subscribe")
     assert sub["success"]
     events: list[dict] = []
-    assert (await _cmd(ws, "run/start", events, mode="auto"))["success"]
-    while not events or events[-1]["run"]["status"] not in ("done", "failed", "waiting_user"):
-        events.append((await ws.receive_json())["event"])
-    assert events[-1]["run"]["status"] == "done"
+    assert (await _cmd(ws, "run/start", events))["success"]
+    for _ in range(40):  # outer loop: one "Migrate" per device; inner steps chained automatically
+        status = (await _cmd(ws, "state"))["result"]["run"]["status"]
+        if status == "done":
+            break
+        if status in ("ready", "review"):
+            await _cmd(ws, "run/migrate" if status == "ready" else "run/rules_later", events)
+        await hass.async_block_till_done()
+    assert (await _cmd(ws, "state"))["result"]["run"]["status"] == "done"
+    assert any(e["run"]["status"] == "running" for e in events)
     await hass.async_block_till_done()
     state = (await _cmd(ws, "state"))["result"]
     sim = state["simulation"]["items"]  # a simulation never changes the real plan
@@ -110,7 +116,7 @@ async def test_plan_edit_and_auto_dry_run(hass: HomeAssistant, home: Path, fake_
     assert hass_storage["hue2zha"]["data"]["run"]["status"] == "done"
 
 
-async def test_restart_keeps_plan_and_pauses(hass: HomeAssistant, hass_storage, setup_hue,
+async def test_restart_keeps_plan_and_waits_for_the_user(hass: HomeAssistant, hass_storage, setup_hue,
                                              hass_ws_client, tmp_path) -> None:
     hass.config.config_dir = str(tmp_path)
     hass_storage["hue2zha"] = {"version": 1, "minor_version": 1, "key": "hue2zha", "data": {
@@ -120,7 +126,7 @@ async def test_restart_keeps_plan_and_pauses(hass: HomeAssistant, hass_storage, 
     assert await async_setup_component(hass, "hue2zha", {"hue2zha": {}})
     ws = await hass_ws_client(hass)
     state = (await _cmd(ws, "state"))["result"]
-    assert state["run"]["status"] == "paused" and state["run"]["paused_reason"] == "restart"
+    assert state["run"]["status"] == "ready" and state["run"]["paused_reason"] == "restart"
     assert state["plan"]["backup_id"] == "x"
 
 
@@ -139,7 +145,8 @@ async def test_real_backend_against_mocks(hass: HomeAssistant, home: Path) -> No
     await backend.permit_join(item)
     assert [c.data for c in calls] == [{"duration": 254}]
 
-    assert await backend.zha_joined(item) is True
+    backend.settle = 0
+    assert await backend.wait_joined(item, 1) is True
     ar.async_get(hass).async_get_or_create("Salon")
     result = await backend.restore(item)
     zha_entry = hass.config_entries.async_entries("zha")[0]
@@ -148,7 +155,10 @@ async def test_real_backend_against_mocks(hass: HomeAssistant, home: Path) -> No
     assert zha_dev.name_by_user == "Ceiling"
     assert ar.async_get(hass).async_get_area(zha_dev.area_id).name == "Salon"
     assert er.async_get(hass).async_get("light.ceiling_from_hue").device_id == zha_dev.id
-    assert result["renamed"] == [{"from": result["renamed"][0]["from"], "to": "light.ceiling_from_hue"}]
+    assert result["renamed"][0] == {"from": result["renamed"][0]["from"], "to": "light.ceiling_from_hue"}
+    # the other ZHA entities are named after the device, not the model
+    assert {r["to"] for r in result["renamed"][1:]} >= {"sensor.ceiling_rssi"}
+    assert not any("signify" in e.entity_id for e in er.async_entries_for_device(er.async_get(hass), zha_dev.id, True))
 
 
 async def test_panel_registered_and_served(hass: HomeAssistant, hass_client, tmp_path) -> None:

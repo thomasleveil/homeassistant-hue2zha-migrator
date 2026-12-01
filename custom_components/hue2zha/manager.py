@@ -18,9 +18,11 @@ from .errors import NoZhaError
 from .ha import coordinator_area, environment, fetch_bridge, hue_bridges, require_hue_bridges, zigbee_devices
 from .normalize import normalize, strip_secrets
 from .oplog import LOG_DIR, LoggedBackend, OpLog
-from .runner import STARTED, DryRunBackend, RunError, Runner, controls, new_run
+from .rules import context_from_backup, generate, hue_leftovers, owned_by
+from .runner import STARTED, DryRunBackend, RunError, Runner, controls, new_run, progress
 
-IN_PROGRESS = {"backup_done", "removing_from_hue", "waiting_pairing", "joined_zha", "failed"}
+IN_PROGRESS = {"backup_done", "removing_from_hue", "waiting_pairing", "joined_zha", "configured", "failed"}
+MIGRATED = {"configured", "restored"}
 
 
 def _yes() -> dict:
@@ -100,11 +102,39 @@ class Hue2ZhaManager:
     def _backend(self, dry_run: bool):
         backup = self._backup()
         if dry_run:
-            backend = DryRunBackend(backup_check=lambda item: backup_contains(backup, item))
+            backend = DryRunBackend(backup_check=lambda item: backup_contains(backup, item),
+                                    rules=lambda item, plan: self._dry_rules(backup, item, plan))
         else:
             backend = HABackend(self.hass, bridges={e.entry_id: b.api for e, b in hue_bridges(self.hass)},
                                 backup=backup, oplog=self.oplog, run_id=self.run.get("run_id"))
         return LoggedBackend(backend, self.oplog, self.run)
+
+    @staticmethod
+    def _dry_rules(backup: dict | None, item: dict, plan: dict) -> list[dict]:
+        """Simulation: the automations the real run would propose (entity ids from the backup)."""
+        if not backup:
+            return []
+        migrated = {it["hue_device_id"] for it in plan["items"].values() if it["state"] in MIGRATED or it["id"] == item["id"]}
+        remaining = {plan["items"][i]["hue_device_id"] for i in plan_mod.execution_order(plan)
+                     if plan["items"][i]["state"] not in plan_mod.TERMINAL and i != item["id"]}
+        resources = [r for b in backup["bridges"] if b["entry_id"] == item["bridge"] for r in b["resources"]]
+        return owned_by(generate(resources, context_from_backup(backup, migrated)), item["hue_device_id"],
+                        remaining=remaining)
+
+    def _migrated(self) -> set[str]:
+        return {it["hue_device_id"] for it in (self.plan or {}).get("items", {}).values() if it["state"] in MIGRATED}
+
+    def _leftovers(self) -> dict | None:
+        """Hue rooms/zones left empty and orphan scenes (real plan only), cached per backup and states."""
+        migrated = self._migrated()
+        if not migrated:
+            return None
+        key = (self.plan.get("backup_id"), frozenset(migrated))
+        if getattr(self, "_leftovers_key", None) != key:
+            backup = self._backup() or {"bridges": []}
+            resources = [r for b in backup["bridges"] for r in b["resources"]]
+            self._leftovers_cache, self._leftovers_key = hue_leftovers(resources, migrated), key
+        return self._leftovers_cache
 
     # --- read -------------------------------------------------------------------------------------
     async def async_state(self) -> dict[str, Any]:
@@ -112,7 +142,10 @@ class Hue2ZhaManager:
         return {"plan": self.plan, "run": self.run, "backups": backups, "environment": environment(self.hass),
                 "rooms": plan_mod.room_summary(self.plan) if self.plan else [],
                 "controls": self.controls(),
-                "simulation": {"items": {i: {"state": it["state"], "error": it["error"]}
+                "progress": progress(self.sim if self.sim is not None else self.plan, self.run) if self.plan else None,
+                "leftovers": await self.hass.async_add_executor_job(self._leftovers) if self.plan else None,
+                "simulation": {"items": {i: {"state": it["state"], "error": it["error"],
+                                             "failed_step": it.get("failed_step"), "rules": it.get("rules")}
                                          for i, it in self.sim["items"].items()}} if self.sim else None,
                 "requires_low_battery_ack": bool(self.plan) and plan_mod.requires_low_battery_ack(self.plan),
                 "execution_order": plan_mod.execution_order(self.plan) if self.plan else []}
@@ -148,8 +181,8 @@ class Hue2ZhaManager:
         return c
 
     def _check_editable(self) -> None:
-        if self.run["status"] in ("running", "waiting_user"):
-            raise RunError("a run is in progress: pause it first", self.run["status"])
+        if self.run["status"] == "running":
+            raise RunError("a device is being migrated: wait for it", self.run["status"])
         if self.sim is not None:  # editing the plan ends a (stopped) simulation: it no longer matches
             self._drop_simulation("plan edited")
 
@@ -161,7 +194,7 @@ class Hue2ZhaManager:
 
     async def async_generate(self) -> dict:
         if self.run["status"] == "running":
-            raise RunError("a run is in progress: pause it first", "running")
+            raise RunError("a device is being migrated: wait for it", "running")
         if self._in_progress():
             raise RunError("a real migration is in progress (devices started): finish it, or reset the plan "
                            "(nothing is undone on the devices)", "plan_in_progress")
@@ -233,33 +266,100 @@ class Hue2ZhaManager:
             self.run = new_run()
             self._make_runner()
             r = self.runner
-            await r.start(kw["mode"], dry_run=dry_run, confirm=kw.get("confirm"))
-            _LOGGER.info("run started: mode=%s dry_run=%s", kw["mode"], dry_run)
+            await r.start(dry_run=dry_run, confirm=kw.get("confirm"))
+            _LOGGER.info("run started: dry_run=%s", dry_run)
         elif op == "end_simulation":
             if self.sim is None:
                 raise RunError("no simulation to end", "no_simulation")
             if self.run["status"] == "running":
-                raise RunError("the simulation is running: pause it first", "running")
+                raise RunError("the simulation is running: wait for the current device", "running")
             self._drop_simulation("ended by user")
             self._save()
-        elif op == "next":
-            await r.next()
-        elif op == "pause":
-            r.pause()
-        elif op == "resume":
-            await r.resume()
+        elif op == "migrate":
+            await r.migrate(confirm_remove=kw.get("confirm_remove", False))
+        elif op == "stop":
+            r.stop()
+        elif op == "rules_apply":
+            await r.apply_rules()
+        elif op == "rules_later":
+            await r.skip_rules()
         elif op == "skip":
             r.skip(kw["item_id"])
         elif op == "retry":
             r.retry(kw["item_id"])
         return self.run
 
+    # --- already migrated devices (real plan): settings again, automations ---------------------------
+    def _real_backend(self) -> HABackend:
+        backup = self._backup()
+        if not backup:
+            raise RunError("the backup of the plan is missing", "no_backup")
+        return HABackend(self.hass, bridges={}, backup=backup, oplog=self.oplog, run_id=self.run.get("run_id"))
+
+    def _settings_from_backup(self, item: dict) -> dict:
+        backup = self._backup() or {"bridges": []}
+        for b in backup["bridges"]:
+            if b["entry_id"] == item["bridge"]:
+                dev = next((d for d in normalize(b["resources"])["devices"] if d["id"] == item["hue_device_id"]), None)
+                if dev:
+                    return {"powerup": dev.get("powerup"), "motion_sensitivity": dev.get("motion_sensitivity")}
+        return {}
+
+    async def async_reapply_settings(self, item_id: str | None = None) -> dict:
+        """Write the settings from the backup again on migrated devices (all of them, or one)."""
+        self._need_plan()
+        if self.run["status"] == "running":
+            raise RunError("a device is being migrated: wait for it", "running")
+        backend = self._real_backend()
+        out = {}
+        for item in self.plan["items"].values():
+            if item["state"] not in MIGRATED or (item_id and item["id"] != item_id):
+                continue
+            target = item | {"settings": item.get("settings") or self._settings_from_backup(item)}
+            out[item["id"]] = await backend.apply_settings(target)
+            item["settings_result"] = out[item["id"]]
+        self.oplog.log("settings_reapplied", detail={"items": list(out)})
+        self._save()
+        return out
+
+    async def async_rules(self) -> list[dict]:
+        """Every automation to (re)create for the devices migrated so far (real plan), with its status."""
+        self._need_plan()
+        backend = self._real_backend()
+        migrated = self._migrated()
+        if not migrated:
+            return []
+        ctx = backend.rules_context(migrated, self.plan)
+        created = {i for it in self.plan["items"].values() if (it.get("rules") or {}).get("status") == "created"
+                   for i in it["rules"]["ids"]}
+        props = []
+        for b in backend.backup["bridges"]:
+            for p in generate(b["resources"], ctx):
+                props.append(p | {"created": p["id"] in created})
+        return props
+
+    async def async_create_rules(self, ids: list[str]) -> dict:
+        if self.run["status"] == "running":
+            raise RunError("a device is being migrated: wait for it", "running")
+        props = [p for p in await self.async_rules() if p["id"] in ids]
+        if not props:
+            raise RunError("no automation to create", "no_rules")
+        result = await self._real_backend().create_rules(props)
+        for item in self.plan["items"].values():
+            if item["state"] in MIGRATED and item["hue_device_id"] in {d for p in props for d in p["devices"]}:
+                rules = item.setdefault("rules", {"status": "none", "ids": []})
+                rules["ids"] = sorted(set(rules.get("ids", [])) | {p["id"] for p in props if item["hue_device_id"] in p["devices"]})
+                rules["status"] = "created"
+        self.oplog.log("rules_created", detail={"ids": [p["id"] for p in props]})
+        self._save()
+        return result
+
     def reset_plan(self, confirm: bool = False) -> None:
         """Forget the plan and the run (backups are kept). Nothing is undone on the devices."""
         if not self.plan:
             raise RunError("no plan", "no_plan")
         if self.run["status"] == "running":
-            raise RunError("a run is in progress: pause it first", "running")
+            raise RunError("a device is being migrated: wait for it", "running")
         if not confirm:
             raise RunError("resetting the plan needs confirm=true", "confirm_required")
         states = {i: it["state"] for i, it in self.plan["items"].items()}
