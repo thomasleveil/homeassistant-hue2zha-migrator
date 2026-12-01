@@ -124,7 +124,7 @@ sont calculés par `runner.progress()` et envoyés au panneau dans l'état.
 - `wait_join` : détection par événements (`EVENT_DEVICE_REGISTRY_UPDATED`,
   `EVENT_ENTITY_REGISTRY_UPDATED`) : appareil ZHA portant la MAC + au moins une entité, puis 3 s
   (`SETTLE`) pour laisser ZHA créer les autres. Délai 300 s → statut `timeout` (journalisé en
-  *warning*, pas en erreur) ; « Attendre encore » rouvre l'appairage sans re-supprimer.
+  *warning*, pas en erreur) ; « Relancer l'appairage » rouvre l'appairage sans re-supprimer ; ce bouton (et « Réessayer » pour une étape en échec) est aussi sur la ligne de l'étape, avec le geste du modèle.
 - `rules` : propositions générées depuis les behaviors Hue ; statut `review` jusqu'à « Créer » ou
   « Plus tard ». Une automatisation est proposée une seule fois, à son appareil source, ou au dernier
   de ses appareils à migrer.

@@ -36,7 +36,7 @@ HA, sans hypothèse sur les appareils. Conception détaillée : [docs/design.md]
    l'intégration Philips Hue retire d'elle-même l'appareil HA et ses entités) et le geste physique
    (reset d'un capteur…), **détecté automatiquement** : l'appairage est vu par les événements des
    registres (appareil ZHA + première entité, puis 3 s), avec compte à rebours (300 s).
-   Délai dépassé : « Attendre encore » (rouvre l'appairage, ne supprime rien une 2e fois) ou Passer.
+   Délai dépassé : « Relancer l'appairage » (rouvre l'appairage, ne supprime rien une 2e fois) ou Passer ; le bouton est en haut de la carte et sur la ligne de l'étape, avec le geste du modèle rappelé.
    Les automatisations générées (boutons, capteurs, scènes) sont montrées une fois par appareil
    (résumé + YAML) : « Créer ces automatisations » ou « Plus tard ».
    **Simulation (dry-run) par défaut** : rien n'est écrit, l'appairage est simulé en quelques
@@ -54,7 +54,7 @@ s'il est grisé, pourquoi :
 | inactif / terminé | Lancer | rien n'est en cours |
 | attend votre clic | Migrer cet appareil, Passer | après Lancer, après chaque appareil, après un redémarrage de HA |
 | en cours | Arrêter d'attendre (pendant l'appairage seulement) | les étapes s'enchaînent seules |
-| appairage non détecté | Attendre encore, Passer | rien n'est supprimé une 2e fois |
+| appairage non détecté | Relancer l'appairage (haut de carte ou ligne de l'étape), Passer | rien n'est supprimé une 2e fois |
 | automatisations à valider | Créer ces automatisations, Plus tard | une validation par appareil |
 | échec | Réessayer (reprend à l'étape en échec), Passer | |
 

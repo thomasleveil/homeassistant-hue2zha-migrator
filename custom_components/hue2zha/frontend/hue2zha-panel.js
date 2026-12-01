@@ -263,7 +263,7 @@ const RUN_I18N = {
     batch_gesture: "gesture needed", batch_auto: "joins by itself", batch_resume: "continues where it stopped",
     batch_stop: "Stop after this device", batch_stopping: "Stops after this device", batch_progress: (i, n) => `Batch ${i} / ${n}`,
     migrate_this: "Migrate this device", resume_this: "Continue this device", skip_this: "Skip",
-    stop_wait: "Stop waiting", wait_again: "Wait again", create_rules: "Create these automations", rules_later: "Later",
+    stop_wait: "Stop waiting", wait_again: "Retry pairing", gesture_reminder: "Gesture for this model:", create_rules: "Create these automations", rules_later: "Later",
     device_n: (n, m) => `Device ${n} / ${m}`, pairing_label: "Pairing", queue_done: "Done", queue_next: "Next", more_n: (n) => `+${n}`,
     pairing_short: { hue_delete_resets: "automatic (the light resets itself)", reset_button_back: "reset button on the back (10 s)",
       reset_button_battery: "reset button in the battery compartment (10 s)", manufacturer_reset: "manufacturer's reset", not_supported: "not supported" },
@@ -280,8 +280,8 @@ const RUN_I18N = {
     wait_left: (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} left`, wait_over: "time is up",
     wait_auto: "Nothing to click: as soon as ZHA sees the device, the next steps run by themselves.",
     gesture_now: "Do this now on the device:",
-    timeout_msg: (it) => `“${it.name}” was not seen in ZHA in time. Check the pairing (distance, reset), then Wait again: pairing reopens, nothing is deleted again.`,
-    stopped_msg: "Waiting stopped. Wait again when ready, or Skip the device.",
+    timeout_msg: (it) => `“${it.name}” was not seen in ZHA in time. Check the pairing (distance, reset), then Retry pairing: pairing reopens, nothing is deleted again.`,
+    stopped_msg: "Waiting stopped. Retry pairing when ready, or Skip the device.",
     failed_msg: (step, err) => `Failed at “${step}”: ${err || "?"}`,
     ready_real: "One click: the deletion from the Hue bridge is confirmed, then everything runs until the pairing, detected automatically.",
     ready_sim: "Simulation: one click runs every step; the pairing is simulated after a few seconds.",
@@ -326,7 +326,7 @@ const RUN_I18N = {
     run_help: {
       idle: "Nothing has started. Check the plan, then Start (a simulation first is recommended).",
       ready: "Click “Migrate this device” (or Skip it).", running: "Running: the next steps chain by themselves.",
-      timeout: "Pairing not detected: Wait again (or Skip the device).", review: "Check the automations, then Create them (or Later).",
+      timeout: "Pairing not detected: Retry pairing (or Skip the device).", review: "Check the automations, then Create them (or Later).",
       failed: "A step failed: Retry (it resumes at that step) or Skip the device.", done: "Finished.",
       done_sim: "Simulation finished: nothing was changed. End the simulation, or uncheck Simulation and Start the real migration.",
       restart: "Home Assistant restarted: nothing continues without you. Click to continue this device.",
@@ -334,7 +334,7 @@ const RUN_I18N = {
     tips: { goto_plan: "Scroll to the plan (section 2)", goto_backup: "Scroll to the backups (section 1)", batch_stop: "Finish the current device, then stop the batch (never in the middle of a device)",
       batch_all: "Confirm once: every listed device is deleted from the bridge then paired, one after the other", batch_one: "Only the first device (a batch of one)", batch_cancel: "Close, nothing is done",
       migrate: "Run every step of this device; only the pairing gesture (if any) needs you", migrate_resume: "Continue this device from its current step",
-      wait_again: "Reopen ZHA pairing and wait again (nothing is deleted again)", stop: "Stop waiting for the pairing", gesture_done: "Say the gesture is done: in simulation it stands for the join; for real it reopens pairing, the step ends only when ZHA sees the device", skip_current: "Leave this device as it is and go to the next one",
+      wait_again: "Retry pairing: reopen ZHA pairing and wait again (nothing is deleted again)", stop: "Stop waiting for the pairing", gesture_done: "Say the gesture is done: in simulation it stands for the join; for real it reopens pairing, the step ends only when ZHA sees the device", skip_current: "Leave this device as it is and go to the next one",
       create_rules: "Create the scenes and the automation(s) shown above in Home Assistant", rules_later: "Do not create them now (they stay available in “Automations of the migrated devices”)",
       reapply: "Write the settings saved in the backup again on the migrated devices", rules_list: "Show the automations generated for the devices migrated so far" },
     why: { no_batch: "no batch in progress", batch_stopping: "already stops after this device", not_running: "only while a device is being migrated",
@@ -361,7 +361,7 @@ const RUN_I18N = {
     batch_gesture: "geste requis", batch_auto: "rejoint seul", batch_resume: "reprend où il s'était arrêté",
     batch_stop: "Arrêter après cet appareil", batch_stopping: "S'arrête après cet appareil", batch_progress: (i, n) => `Lot ${i} / ${n}`,
     migrate_this: "Migrer cet appareil", resume_this: "Continuer cet appareil", skip_this: "Passer",
-    stop_wait: "Arrêter d'attendre", wait_again: "Attendre encore", create_rules: "Créer ces automatisations", rules_later: "Plus tard",
+    stop_wait: "Arrêter d'attendre", wait_again: "Relancer l'appairage", gesture_reminder: "Geste pour ce modèle :", create_rules: "Créer ces automatisations", rules_later: "Plus tard",
     device_n: (n, m) => `Appareil ${n} / ${m}`, pairing_label: "Appairage", queue_done: "Faits", queue_next: "Ensuite", more_n: (n) => `+${n}`,
     pairing_short: { hue_delete_resets: "automatique (la lampe se réinitialise)", reset_button_back: "bouton reset au dos (10 s)",
       reset_button_battery: "bouton reset sous la pile (10 s)", manufacturer_reset: "reset du fabricant", not_supported: "non géré" },
@@ -378,8 +378,8 @@ const RUN_I18N = {
     wait_left: (s) => `encore ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`, wait_over: "délai écoulé",
     wait_auto: "Rien à cliquer : dès que ZHA voit l'appareil, la suite s'enchaîne toute seule.",
     gesture_now: "Faites maintenant sur l'appareil :",
-    timeout_msg: (it) => `« ${it.name} » n'a pas été vu dans ZHA à temps. Vérifiez l'appairage (distance, reset), puis « Attendre encore » : l'appairage est rouvert, rien n'est supprimé une deuxième fois.`,
-    stopped_msg: "Attente arrêtée. « Attendre encore » quand vous êtes prêt, ou passez l'appareil.",
+    timeout_msg: (it) => `« ${it.name} » n'a pas été vu dans ZHA à temps. Vérifiez l'appairage (distance, reset), puis « Relancer l'appairage » : l'appairage est rouvert, rien n'est supprimé une deuxième fois.`,
+    stopped_msg: "Attente arrêtée. « Relancer l'appairage » quand vous êtes prêt, ou passez l'appareil.",
     failed_msg: (step, err) => `Échec à l'étape « ${step} » : ${err || "?"}`,
     ready_real: "Un seul clic : la suppression du bridge Hue est confirmée, puis tout s'enchaîne jusqu'à l'appairage, détecté automatiquement.",
     ready_sim: "Simulation : un clic enchaîne toutes les étapes ; l'appairage est simulé après quelques secondes.",
@@ -424,7 +424,7 @@ const RUN_I18N = {
     run_help: {
       idle: "Rien n'a commencé. Vérifiez le plan, puis Lancer (une simulation d'abord est conseillée).",
       ready: "Cliquez « Migrer cet appareil » (ou passez-le).", running: "En cours : les étapes suivantes s'enchaînent seules.",
-      timeout: "Appairage non détecté : « Attendre encore » (ou passez l'appareil).", review: "Vérifiez les automatisations, puis Créer (ou Plus tard).",
+      timeout: "Appairage non détecté : « Relancer l'appairage » (ou passez l'appareil).", review: "Vérifiez les automatisations, puis Créer (ou Plus tard).",
       failed: "Une étape a échoué : Réessayer (reprend à cette étape) ou passez l'appareil.", done: "Terminé.",
       done_sim: "Simulation terminée : rien n'a été modifié. Terminez la simulation, ou décochez Simulation et lancez la vraie migration.",
       restart: "Home Assistant a redémarré : rien ne continue sans vous. Cliquez pour continuer cet appareil.",
@@ -432,7 +432,7 @@ const RUN_I18N = {
     tips: { goto_plan: "Aller au plan (section 2)", goto_backup: "Aller aux sauvegardes (section 1)", batch_stop: "Termine l'appareil en cours, puis arrête le lot (jamais au milieu d'un appareil)",
       batch_all: "Une seule confirmation : chaque appareil listé est supprimé du bridge puis appairé, l'un après l'autre", batch_one: "Seulement le premier appareil (un lot de 1)", batch_cancel: "Fermer, rien n'est fait",
       migrate: "Enchaîne toutes les étapes de cet appareil ; seul le geste d'appairage (s'il y en a un) vous attend", migrate_resume: "Continue cet appareil à partir de son étape actuelle",
-      wait_again: "Rouvre l'appairage ZHA et attend encore (rien n'est supprimé une deuxième fois)", stop: "Arrêter d'attendre l'appairage", gesture_done: "Signaler le geste fait : en simulation il tient lieu d'appairage ; en réel il rouvre l'appairage, l'étape ne finit que quand ZHA voit l'appareil", skip_current: "Laisser cet appareil tel quel et passer au suivant",
+      wait_again: "Relancer l'appairage : rouvre l'appairage ZHA et attend encore (rien n'est supprimé une deuxième fois)", stop: "Arrêter d'attendre l'appairage", gesture_done: "Signaler le geste fait : en simulation il tient lieu d'appairage ; en réel il rouvre l'appairage, l'étape ne finit que quand ZHA voit l'appareil", skip_current: "Laisser cet appareil tel quel et passer au suivant",
       create_rules: "Crée dans Home Assistant les scènes et automatisation(s) affichées ci-dessus", rules_later: "Ne pas les créer maintenant (elles restent dans « Automatisations des appareils migrés »)",
       reapply: "Réécrit sur les appareils migrés les réglages enregistrés dans la sauvegarde", rules_list: "Affiche les automatisations générées pour les appareils déjà migrés" },
     why: { no_batch: "aucun lot en cours", batch_stopping: "s'arrête déjà après cet appareil", not_running: "seulement pendant la migration d'un appareil",
@@ -1279,6 +1279,24 @@ class Hue2ZhaPanel extends HTMLElement {
     return out.join("");
   }
 
+  // On the row of a failed / timed-out step: the same retry as the top of the card (t477u: the top
+  // one was not seen), and for the pairing, the gesture of this model as a reminder.
+  _rowRetry(v, cur, s) {
+    const t = this.t, out = [];
+    const pairing = ["wait_join", "pairing"].includes(s.code) && cur.pairing && cur.pairing.method !== "not_supported";
+    if (pairing) out.push(`<div class="gesture-reminder"><b>${esc(t.gesture_reminder)}</b> ${esc(t.steps.pairing(cur.pairing))}</div>`);
+    if (s.status === "timeout" && v.run.status === "timeout") {
+      const mig = v.c("migrate");
+      out.push(this._btn("migrate", `<ha-icon icon="mdi:timer-refresh-outline"></ha-icon> ${t.wait_again}`,
+        { disabled: !mig.enabled, tip: t.tips.wait_again, why: this._why(mig.reason), cls: "primary" }));
+    } else if (s.status === "failed") {
+      const r = this._itemCtl(cur.id, "retry");
+      if (r) out.push(this._btn("retry", `<ha-icon icon="mdi:refresh"></ha-icon> ${pairing ? t.wait_again : t.retry}`,
+        { id: cur.id, disabled: !r.enabled, tip: t.tips.retry, why: this._why(r.reason), cls: "primary" }));
+    }
+    return out.length ? `<div class="row-retry">${out.join("")}</div>` : "";
+  }
+
   _stepLabel(code) {
     return this.t.step_names[code] || code;
   }
@@ -1307,9 +1325,9 @@ class Hue2ZhaPanel extends HTMLElement {
           : `<div>${esc(t.steps.pairing(cur.pairing))}</div><div class="hint">${t.wait_auto} ${this._countdown(v.run)}</div>`;
         detail = s.status === "active"
           ? cta
-          : `<div class="warn">${esc(v.run.wait && v.run.wait.stopped ? t.stopped_msg : t.timeout_msg(cur))}</div>`;
+          : `<div class="warn">${esc(v.run.wait && v.run.wait.stopped ? t.stopped_msg : t.timeout_msg(cur))}</div>${this._rowRetry(v, cur, s)}`;
       } else if (s.status === "failed" && cur) {
-        detail = `<div class="err">${esc(t.failed_msg(this._stepLabel(s.code), cur.error))}</div>`;
+        detail = `<div class="err">${esc(t.failed_msg(this._stepLabel(s.code), cur.error))}</div>${this._rowRetry(v, cur, s)}`;
       }
       const human = s.human ? `<span class="tag human">${esc(t.human[s.human])}</span>` : "";
       const auto = s.auto ? `<span class="tag auto">${esc(t.auto[s.auto] || s.auto)}</span>` : "";
@@ -1488,7 +1506,7 @@ class Hue2ZhaPanel extends HTMLElement {
       .mode-banner { margin: 0 0 8px; padding: 6px 12px; font-weight: bold; color: #fff; background: var(--h2z-sim); border-radius: 8px; }
       .mode-banner.real { background: var(--h2z-real); }
       .current-dev { padding: 8px; border-radius: 8px; background: var(--h2z-bg2); }
-      .next-step { margin: 6px 0 0; font-size: 15px; } .gesture { font-size: 15px; } .buttons button { font-size: 14px; padding: 4px 10px; }
+      .next-step { margin: 6px 0 0; font-size: 15px; } .row-retry { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } .row-retry .gesture-reminder { flex-basis: 100%; } .gesture { font-size: 15px; } .buttons button { font-size: 14px; padding: 4px 10px; }
       .toast .help { flex-basis: 100%; font-size: 13px; } .toast { flex-wrap: wrap; }
       .tag { font-size: 11px; padding: 1px 6px; border-radius: 8px; color: var(--h2z-text); background: var(--h2z-bg2); border: 1px solid transparent; }
       .tag.sim { background: color-mix(in srgb, var(--h2z-sim) 22%, var(--h2z-card)); border-color: var(--h2z-sim); }
