@@ -147,8 +147,15 @@ Points humains de la boucle interne (calculés par `progress()` : `human` / `aut
 1. sauvegarde faite (obligatoire, sinon refus de lancer) ;
 2. confirmation des piles faibles ;
 3. passage en mode réel : `dry_run: false` + `confirm: "MIGRATE"` ; sinon tout est simulé ;
-4. par appareil, le clic « Migrer » vaut confirmation de la suppression du bridge
-   (`confirm_remove: true` exigé côté serveur en réel) ;
+4. par **lot**, une seule confirmation en mode réel : un dialogue dans le panneau (pas de
+   `confirm()` natif, qui ne suit pas le thème) liste les N appareils et rappelle que chacun est
+   supprimé du bridge (DELETE) avant l'appairage ZHA ; il remplace aussi l'ancienne saisie
+   « MIGRATE » au lancement. « Migrer les N appareils » (`run/migrate batch=all`) ou « Seulement
+   … » (`batch=one`, un lot de 1) envoient `confirm_remove: true` une fois ; ensuite les appareils
+   s'enchaînent sans redemander, seuls les gestes physiques et la revue des automatisations
+   arrêtent le déroulé. « Arrêter après cet appareil » (`run/batch_stop`) termine l'appareil en
+   cours puis rend la main ; un redémarrage de HA annule le lot (à reconfirmer). La simulation
+   reste appareil par appareil, sans dialogue ;
 5. par appareil, la validation des automatisations générées. Le geste physique n'est jamais cliqué :
    il est détecté.
 

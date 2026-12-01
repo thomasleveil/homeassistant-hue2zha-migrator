@@ -351,7 +351,8 @@ await test("real_migrate_opens_one_in_panel_dialog_for_the_whole_batch", async (
   const n = states.run_real_ready.to_migrate.length;
   assert(dlg.querySelectorAll("li.batch-item").length === n, `listed ${dlg.querySelectorAll("li.batch-item").length} for ${n}`);
   assert(/Lamp A/.test(dlg.textContent) && /deleted from the Hue bridge \(DELETE\)/.test(dlg.textContent) && /before/.test(dlg.textContent), dlg.textContent);
-  assert(/gesture/.test(dlg.querySelector("li.batch-item:last-child").textContent) || n < 3, "gesture devices not flagged");
+  const gestures = states.run_real_ready.to_migrate.filter((id) => states.run_real_ready.plan.items[id].needs_user_action).length;
+  assert(gestures > 0 && dlg.querySelectorAll("li.batch-item .tag.human").length === gestures, `gesture devices flagged: ${dlg.querySelectorAll("li.batch-item .tag.human").length}/${gestures}`);
   assert(!sentTypes(p).includes("hue2zha/run/migrate"), "sent before the dialog was confirmed");
   dlg.querySelector('[data-act="batch_ok"][data-id="all"]').click(); await sleep(40);
   const m = p.sent.find((x) => x.type === "hue2zha/run/migrate");

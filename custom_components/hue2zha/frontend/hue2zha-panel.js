@@ -16,7 +16,6 @@ const I18N = {
     up: "Move up", down: "Move down", drag: "Drag to reorder",
     run: "3. Run", dry_run: "Simulation (dry-run)",
     start: "Start", skip: "Skip this device", retry: "Retry",
-    confirm_real: "Type MIGRATE to run for real (devices will be removed from the Hue bridge):",
     progress: "Progress", current: "Current device", log: "Log", status: "Status", none: "—",
     to_migrate: "to migrate", skipped_n: "excluded",
     no_room: "No Hue room", room_all: "Include / exclude every device of this room", only_room: "Migrate only this room",
@@ -45,7 +44,6 @@ const I18N = {
     recent: "Last actions", no_current: "No device to process right now.", show_in_plan: "Show in the plan", end_simulation: "End the simulation", reset_plan: "Reset the plan",
     reset_done: "Plan reset. Click “Generate the plan” to start again from the current state.",
     sim_tag: "simulation", sim_prefix: "Simulation (nothing will be done): ",
-    confirm_destructive: (it) => `REAL MODE\n\nDelete “${it.name}” from the Hue bridge “${it.bridge_title}” now?\n\nIt will no longer be controlled by Hue and must then be paired to ZHA (the next steps guide you).`,
     confirm_reset: "Reset the plan?\n\nThe plan and the run are forgotten (backups are kept). Nothing is undone on the devices: devices already removed from the Hue bridge stay removed, devices already in ZHA stay there.\n\nThen click “Generate the plan”: it starts from the current state of the bridge and of ZHA.",
     log_events: {
       transition: (e) => `${e.name}: ${I18N.en.states[e.state] || e.state}`,
@@ -138,7 +136,6 @@ const I18N = {
     up: "Monter", down: "Descendre", drag: "Glisser pour réordonner",
     run: "3. Exécution", dry_run: "Simulation (aucune écriture)",
     start: "Lancer", skip: "Ignorer cet appareil", retry: "Réessayer",
-    confirm_real: "Tapez MIGRATE pour lancer pour de vrai (les appareils seront retirés du bridge Hue) :",
     progress: "Progression", current: "Appareil en cours", log: "Journal", status: "Statut", none: "—",
     to_migrate: "à migrer", skipped_n: "exclus",
     no_room: "Sans pièce Hue", room_all: "Inclure / exclure tous les appareils de cette pièce", only_room: "Migrer seulement cette pièce",
@@ -167,7 +164,6 @@ const I18N = {
     recent: "Dernières actions", no_current: "Aucun appareil à traiter pour l'instant.", show_in_plan: "Voir dans le plan", end_simulation: "Terminer la simulation", reset_plan: "Réinitialiser le plan",
     reset_done: "Plan réinitialisé. Cliquez « Générer le plan » pour repartir de l'état actuel.",
     sim_tag: "simulation", sim_prefix: "Simulation (rien ne sera fait) : ",
-    confirm_destructive: (it) => `MODE RÉEL\n\nSupprimer « ${it.name} » du bridge Hue « ${it.bridge_title} » maintenant ?\n\nIl ne sera plus piloté par Hue et devra ensuite être appairé à ZHA (les étapes suivantes vous guident).`,
     confirm_reset: "Réinitialiser le plan ?\n\nLe plan et l'exécution sont oubliés (les sauvegardes sont gardées). Rien n'est annulé sur les appareils : ceux déjà retirés du bridge Hue le restent, ceux déjà dans ZHA y restent.\n\nCliquez ensuite « Générer le plan » : il repart de l'état actuel du bridge et de ZHA.",
     log_events: {
       transition: (e) => `${e.name} : ${I18N.fr.states[e.state] || e.state}`,
@@ -252,6 +248,12 @@ const I18N = {
 const RUN_I18N = {
   en: {
     start: "Start", skip: "Skip", retry: "Retry",
+    batch_title: (n) => `REAL MODE — migrate ${n} device(s)?`,
+    batch_intro: "Each device below is deleted from the Hue bridge (DELETE) before being paired to ZHA. They follow one another without asking again: only a physical gesture (“Action required” block) or the review of automations waits for you.",
+    batch_stop_hint: "You can stop between two devices with “Stop after this device”.",
+    batch_all: (n) => `Migrate the ${n} devices`, batch_one: (name) => `Only “${name}”`, batch_single: "Migrate this device", batch_cancel: "Cancel",
+    batch_gesture: "gesture needed", batch_auto: "joins by itself", batch_resume: "continues where it stopped",
+    batch_stop: "Stop after this device", batch_stopping: "Stops after this device", batch_progress: (i, n) => `Batch ${i} / ${n}`,
     migrate_this: "Migrate this device", resume_this: "Continue this device", skip_this: "Skip",
     stop_wait: "Stop waiting", wait_again: "Wait again", create_rules: "Create these automations", rules_later: "Later",
     device_n: (n, m) => `Device ${n} / ${m}`, pairing_label: "Pairing", queue_done: "Done", queue_next: "Next", more_n: (n) => `+${n}`,
@@ -305,7 +307,6 @@ const RUN_I18N = {
     confirm_reapply: "Write the Hue settings from the backup (power-on behaviour, motion sensitivity) on every migrated device?",
     confirm_rules: (names) => `Create these automations and scenes in Home Assistant?\n\n${names.join("\n")}\n\nAn automation with the same id is replaced.`,
     reapplied: (n) => `Settings written on ${n} device(s)`, rules_done: (n) => `${n} automation(s) created`,
-    confirm_destructive: (it, auto) => `REAL MODE — migrate “${it.name}”?\n\n1. It is deleted from the Hue bridge “${it.bridge_title}” (DELETE on the bridge). The Philips Hue integration then removes its Home Assistant device and entities by itself.\n2. ZHA pairing opens: ${auto ? "the light resets itself and joins, nothing to do." : "you will do the gesture shown on the device."}\n3. The pairing is detected automatically, then the name, area, entity IDs and Hue settings are restored.\n\nOK = start (no other click until the pairing).`,
     log_events: {
       start: (e) => `Run started (${e.detail && e.detail.dry_run ? "simulation" : "REAL"})`, device_start: (e) => `${e.name}: started`,
       joined: (e) => `${e.name}: detected in ZHA`, join_timeout: (e) => `${e.name}: not seen in ZHA in time`, wait_stopped: (e) => `${e.name}: waiting stopped`,
@@ -322,11 +323,14 @@ const RUN_I18N = {
       done_sim: "Simulation finished: nothing was changed. End the simulation, or uncheck Simulation and Start the real migration.",
       restart: "Home Assistant restarted: nothing continues without you. Click to continue this device.",
     },
-    tips: { migrate: "Run every step of this device; only the pairing gesture (if any) needs you", migrate_resume: "Continue this device from its current step",
+    tips: { batch_stop: "Finish the current device, then stop the batch (never in the middle of a device)",
+      batch_all: "Confirm once: every listed device is deleted from the bridge then paired, one after the other", batch_one: "Only the first device (a batch of one)", batch_cancel: "Close, nothing is done",
+      migrate: "Run every step of this device; only the pairing gesture (if any) needs you", migrate_resume: "Continue this device from its current step",
       wait_again: "Reopen ZHA pairing and wait again (nothing is deleted again)", stop: "Stop waiting for the pairing", gesture_done: "Say the gesture is done: in simulation it stands for the join; for real it reopens pairing, the step ends only when ZHA sees the device", skip_current: "Leave this device as it is and go to the next one",
       create_rules: "Create the scenes and the automation(s) shown above in Home Assistant", rules_later: "Do not create them now (they stay available in “Automations of the migrated devices”)",
       reapply: "Write the settings saved in the backup again on the migrated devices", rules_list: "Show the automations generated for the devices migrated so far" },
-    why: { not_waiting: "only while waiting for the pairing", no_review: "no automation to validate", review: "validate the automations first (Create or Later)",
+    why: { no_batch: "no batch in progress", batch_stopping: "already stops after this device", not_running: "only while a device is being migrated",
+      not_waiting: "only while waiting for the pairing", no_review: "no automation to validate", review: "validate the automations first (Create or Later)",
       confirm_remove_required: "the deletion from the Hue bridge must be confirmed", running: "a device is being migrated: wait for it",
       helpers_missing: "the helpers of the automation are missing", not_started: "click Start first", failed_device: "a device failed: Retry or Skip it first" },
     err_help: { helpers_missing: "Click Create again: the panel creates the missing helpers first.", confirm_remove_required: "Click “Migrate this device” and confirm the deletion.", running: "Wait for the current device.", review: "Create the automations or click Later." },
@@ -334,6 +338,12 @@ const RUN_I18N = {
   },
   fr: {
     start: "Lancer", skip: "Passer", retry: "Réessayer",
+    batch_title: (n) => `MODE RÉEL — migrer ${n} appareil(s) ?`,
+    batch_intro: "Chaque appareil ci-dessous est supprimé du bridge Hue (DELETE) avant d'être appairé à ZHA. Ils s'enchaînent sans redemander : seuls un geste physique (bloc « Action requise ») ou la revue des automatisations vous attendent.",
+    batch_stop_hint: "Vous pouvez arrêter entre deux appareils avec « Arrêter après cet appareil ».",
+    batch_all: (n) => `Migrer les ${n} appareils`, batch_one: (name) => `Seulement « ${name} »`, batch_single: "Migrer cet appareil", batch_cancel: "Annuler",
+    batch_gesture: "geste requis", batch_auto: "rejoint seul", batch_resume: "reprend où il s'était arrêté",
+    batch_stop: "Arrêter après cet appareil", batch_stopping: "S'arrête après cet appareil", batch_progress: (i, n) => `Lot ${i} / ${n}`,
     migrate_this: "Migrer cet appareil", resume_this: "Continuer cet appareil", skip_this: "Passer",
     stop_wait: "Arrêter d'attendre", wait_again: "Attendre encore", create_rules: "Créer ces automatisations", rules_later: "Plus tard",
     device_n: (n, m) => `Appareil ${n} / ${m}`, pairing_label: "Appairage", queue_done: "Faits", queue_next: "Ensuite", more_n: (n) => `+${n}`,
@@ -387,7 +397,6 @@ const RUN_I18N = {
     confirm_reapply: "Écrire les réglages Hue de la sauvegarde (comportement au rallumage, sensibilité) sur tous les appareils migrés ?",
     confirm_rules: (names) => `Créer ces automatisations et scènes dans Home Assistant ?\n\n${names.join("\n")}\n\nUne automatisation de même id est remplacée.`,
     reapplied: (n) => `Réglages écrits sur ${n} appareil(s)`, rules_done: (n) => `${n} automatisation(s) créée(s)`,
-    confirm_destructive: (it, auto) => `MODE RÉEL — migrer « ${it.name} » ?\n\n1. Il est supprimé du bridge Hue « ${it.bridge_title} » (DELETE sur le bridge). L'intégration Philips Hue retire alors d'elle-même son appareil et ses entités de Home Assistant.\n2. L'appairage ZHA s'ouvre : ${auto ? "la lampe se réinitialise et rejoint seule, rien à faire." : "vous ferez le geste indiqué sur l'appareil."}\n3. L'appairage est détecté automatiquement, puis le nom, la pièce, les entity_id et les réglages Hue sont repris.\n\nOK = démarrer (aucun autre clic jusqu'à l'appairage).`,
     log_events: {
       start: (e) => `Exécution lancée (${e.detail && e.detail.dry_run ? "simulation" : "RÉEL"})`, device_start: (e) => `${e.name} : démarré`,
       joined: (e) => `${e.name} : détecté dans ZHA`, join_timeout: (e) => `${e.name} : pas vu dans ZHA à temps`, wait_stopped: (e) => `${e.name} : attente arrêtée`,
@@ -404,11 +413,14 @@ const RUN_I18N = {
       done_sim: "Simulation terminée : rien n'a été modifié. Terminez la simulation, ou décochez Simulation et lancez la vraie migration.",
       restart: "Home Assistant a redémarré : rien ne continue sans vous. Cliquez pour continuer cet appareil.",
     },
-    tips: { migrate: "Enchaîne toutes les étapes de cet appareil ; seul le geste d'appairage (s'il y en a un) vous attend", migrate_resume: "Continue cet appareil à partir de son étape actuelle",
+    tips: { batch_stop: "Termine l'appareil en cours, puis arrête le lot (jamais au milieu d'un appareil)",
+      batch_all: "Une seule confirmation : chaque appareil listé est supprimé du bridge puis appairé, l'un après l'autre", batch_one: "Seulement le premier appareil (un lot de 1)", batch_cancel: "Fermer, rien n'est fait",
+      migrate: "Enchaîne toutes les étapes de cet appareil ; seul le geste d'appairage (s'il y en a un) vous attend", migrate_resume: "Continue cet appareil à partir de son étape actuelle",
       wait_again: "Rouvre l'appairage ZHA et attend encore (rien n'est supprimé une deuxième fois)", stop: "Arrêter d'attendre l'appairage", gesture_done: "Signaler le geste fait : en simulation il tient lieu d'appairage ; en réel il rouvre l'appairage, l'étape ne finit que quand ZHA voit l'appareil", skip_current: "Laisser cet appareil tel quel et passer au suivant",
       create_rules: "Crée dans Home Assistant les scènes et automatisation(s) affichées ci-dessus", rules_later: "Ne pas les créer maintenant (elles restent dans « Automatisations des appareils migrés »)",
       reapply: "Réécrit sur les appareils migrés les réglages enregistrés dans la sauvegarde", rules_list: "Affiche les automatisations générées pour les appareils déjà migrés" },
-    why: { not_waiting: "seulement pendant l'attente de l'appairage", no_review: "aucune automatisation à valider", review: "validez d'abord les automatisations (Créer ou Plus tard)",
+    why: { no_batch: "aucun lot en cours", batch_stopping: "s'arrête déjà après cet appareil", not_running: "seulement pendant la migration d'un appareil",
+      not_waiting: "seulement pendant l'attente de l'appairage", no_review: "aucune automatisation à valider", review: "validez d'abord les automatisations (Créer ou Plus tard)",
       confirm_remove_required: "la suppression du bridge Hue doit être confirmée", running: "un appareil est en cours de migration : attendez-le",
       helpers_missing: "les entrées d'aide de l'automatisation manquent", not_started: "cliquez d'abord Lancer", failed_device: "un appareil a échoué : réessayez-le ou passez-le" },
     err_help: { helpers_missing: "Cliquez à nouveau Créer : le panneau crée d'abord les entrées d'aide manquantes.", confirm_remove_required: "Cliquez « Migrer cet appareil » et confirmez la suppression.", running: "Attendez la fin de l'appareil en cours.", review: "Créez les automatisations ou cliquez Plus tard." },
@@ -524,6 +536,7 @@ class Hue2ZhaPanel extends HTMLElement {
       if (r) e.dataTransfer.setData("text/plain", r.dataset.id);
     });
     root.addEventListener("dragover", (e) => e.preventDefault());
+    root.addEventListener("keydown", (e) => { if (e.key === "Escape" && this._batchDlg) this._closeBatch(); });
     root.addEventListener("drop", (e) => this._onDrop(e));
   }
 
@@ -673,13 +686,46 @@ class Hue2ZhaPanel extends HTMLElement {
   }
 
   async _start() {
-    const data = { dry_run: this._dry };
-    if (!this._dry) {
-      const answer = prompt(this.t.confirm_real);
-      if (answer !== "MIGRATE") return;
-      data.confirm = answer;
-    }
-    await this._call("run/start", data, { busy: "start" });
+    if (!this._dry) { this._openBatch(true); return; }  // real: the batch dialog is the only confirmation
+    await this._call("run/start", { dry_run: true }, { busy: "start" });
+  }
+
+  // Real mode: ONE in-panel dialog per batch (Thomas: a native confirm per device, with 50 devices, is a
+  // pain; and it does not follow the theme). It lists the devices; then they chain without asking again.
+  _openBatch(start) {
+    const st = this._state, ids = st.to_migrate || st.execution_order || [];
+    if (!ids.length) return;
+    this._batchDlg = { start, ids };
+    this._render();
+    const ok = this.shadowRoot.querySelector('.modal [data-act="batch_ok"]');
+    if (ok) ok.focus();
+  }
+
+  _closeBatch() { this._batchDlg = null; this._render(); }
+
+  async _batchOk(mode) {
+    const dlg = this._batchDlg;
+    if (!dlg) return;
+    this._closeBatch();
+    if (dlg.start && !(await this._call("run/start", { dry_run: false, confirm: "MIGRATE" }, { busy: "start" }))) return;
+    await this._call("run/migrate", { confirm_remove: true, batch: mode }, { busy: "migrate" });
+  }
+
+  _batchDialog() {
+    const dlg = this._batchDlg;
+    if (!dlg) return "";
+    const t = this.t, items = this._state.plan.items, first = items[dlg.ids[0]];
+    const rows = dlg.ids.map((id) => { const it = items[id];
+      return `<li class="batch-item"><ha-icon icon="${esc(iconOf(it))}"></ha-icon> <b>${esc(it.name)}</b> <small>${esc([it.room, it.model_id].filter(Boolean).join(" · "))}</small>
+        <span class="tag ${it.needs_user_action ? "human" : ""}">${esc(!["pending", "backup_done"].includes(it.state) ? t.batch_resume : it.needs_user_action ? t.batch_gesture : t.batch_auto)}</span></li>`; }).join("");
+    const n = dlg.ids.length;
+    const buttons = n > 1
+      ? this._btn("batch_ok", t.batch_all(n), { id: "all", tip: t.tips.batch_all, cls: "primary danger" }) + this._btn("batch_ok", t.batch_one(first.name), { id: "one", tip: t.tips.batch_one })
+      : this._btn("batch_ok", t.batch_single, { id: "one", tip: t.tips.batch_all, cls: "primary danger" });
+    return `<div class="modal-backdrop" data-act="batch_cancel"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="batch-title">
+      <h2 id="batch-title">${esc(t.batch_title(n))}</h2><p>${esc(t.batch_intro)}</p>
+      <ol class="batch-list">${rows}</ol><p class="hint">${esc(t.batch_stop_hint)}</p>
+      <div class="buttons">${buttons}${this._btn("batch_cancel", t.batch_cancel, { tip: t.tips.batch_cancel })}</div></div></div>`;
   }
 
   // --- events ---------------------------------------------------------------------------------
@@ -702,6 +748,9 @@ class Hue2ZhaPanel extends HTMLElement {
       start: () => this._start(),
       migrate: () => this._migrate(),
       stop: () => this._call("run/stop", {}, { busy: "stop" }),
+      batch_ok: () => this._batchOk(id),
+      batch_cancel: () => { if (!el.classList.contains("modal-backdrop") || ev.target === el) this._closeBatch(); },
+      batch_stop: () => this._call("run/batch_stop", {}, { busy: "batch_stop" }),
       gesture_done: () => this._call("run/gesture_done", {}, { busy: "gesture_done" }),
       rules_apply: () => this._applyRules(),
       rules_later: () => this._call("run/rules_later", {}, { busy: "rules_later" }),
@@ -751,9 +800,9 @@ class Hue2ZhaPanel extends HTMLElement {
   // Real mode: the single click on "Migrate this device" is the confirmation of the deletion from the
   // bridge (checked again by the server). The pairing gesture needs no click: it is detected.
   async _migrate() {
-    const v = this._runView(), mig = v.c("migrate"), cur = v.pr.item ? this._item(v.pr.item) : null;
-    if (mig.confirm_remove && cur && !confirm(this.t.confirm_destructive(cur, !cur.needs_user_action))) return;
-    await this._call("run/migrate", { confirm_remove: Boolean(mig.confirm_remove) }, { busy: "migrate" });
+    const v = this._runView(), mig = v.c("migrate");
+    if (!v.dry && v.run.status === "ready") { this._openBatch(false); return; }  // real: one dialog for the batch
+    await this._call("run/migrate", { confirm_remove: Boolean(mig.confirm_remove) }, { busy: "migrate" });  // wait again, simulation
   }
 
   // Helpers (input_number / input_datetime / input_boolean) used by the automations: created with the
@@ -1170,6 +1219,11 @@ class Hue2ZhaPanel extends HTMLElement {
     if (st === "timeout") out.push(this._btn("migrate", `<ha-icon icon="mdi:timer-refresh-outline"></ha-icon> ${t.wait_again}`,
       { disabled: !mig.enabled, tip: t.tips.wait_again, why: this._why(mig.reason), cls: "primary" }));
     if (st === "running" && v.c("stop").enabled) out.push(this._btn("stop", t.stop_wait, { tip: t.tips.stop }));
+    if (["running", "review"].includes(st) && v.run.batch) {
+      const b = v.c("batch_stop");
+      out.push(this._btn("batch_stop", `<ha-icon icon="mdi:stop-circle-outline"></ha-icon> ${v.run.batch.stop ? t.batch_stopping : t.batch_stop}`,
+        { disabled: !b.enabled, tip: t.tips.batch_stop, why: this._why(b.reason) }));
+    }
     if (st === "failed" && id) {
       const r = this._itemCtl(id, "retry");
       out.push(this._btn("retry", `<ha-icon icon="mdi:refresh"></ha-icon> ${t.retry}`, { id, disabled: !r.enabled, tip: t.tips.retry, why: this._why(r.reason), cls: "primary" }));
@@ -1320,6 +1374,7 @@ class Hue2ZhaPanel extends HTMLElement {
       <div class="mode-banner ${v.dry ? "sim" : "real"}">${v.dry ? t.banner_sim : t.banner_real}</div>
       <div class="bar-line"><b>${esc(t.run_status[v.run.status] || v.run.status)}</b>
         <progress max="${v.pr.total || 1}" value="${done}"></progress> ${done} / ${v.pr.total}
+        ${v.run.batch ? `<span class="tag">${esc(t.batch_progress(Math.min(v.run.batch.total, v.run.batch.ids.filter((i) => ["restored", "skipped"].includes((this._item(i) || {}).state)).length + 1), v.run.batch.total))}</span>` : ""}
         ${cur && v.run.status !== "done" ? `· <ha-icon class="dev" icon="${esc(iconOf(cur))}"></ha-icon> <b>${esc(cur.name)}</b> <span class="minis">${mini}</span>
           ${active ? `<small>${esc(this._stepLabel(active.code))}</small>` : ""} ${v.run.status === "running" ? this._countdown(v.run) : ""}` : ""}
         <span class="bar-actions">${this._actions(v, { compact: true })}${this._btn("goto_run", t.bar_details, { tip: t.tips.goto_run })}</span></div>
@@ -1365,7 +1420,7 @@ class Hue2ZhaPanel extends HTMLElement {
     if (!this._hass) return;
     const t = this.t;
     const body = this._state
-      ? this._emptySection() + this._runBar() + this._backupSection() + this._planSection() + this._runSection() + this._auditSection() + this._diagSection()
+      ? this._emptySection() + this._runBar() + this._backupSection() + this._planSection() + this._runSection() + this._auditSection() + this._diagSection() + this._batchDialog()
       : `<p><span class="spinner"></span> ${t.busy}</p>`;
     const toasts = this._toasts.map((x) => `<div class="toast ${x.kind}" role="${x.kind === "error" ? "alert" : "status"}">
       <span>${x.html}</span><button class="x" data-act="close_toast" data-id="${x.id}" title="${esc(t.tips.close)}" aria-label="${esc(t.tips.close)}">×</button></div>`).join("");
@@ -1400,6 +1455,11 @@ class Hue2ZhaPanel extends HTMLElement {
       .tag.sim { background: color-mix(in srgb, var(--h2z-sim) 22%, var(--h2z-card)); border-color: var(--h2z-sim); }
       .tag.warn, .tag.human { background: color-mix(in srgb, var(--h2z-warn) 22%, var(--h2z-card)); border-color: var(--h2z-warn); }
       .tag.ok { background: color-mix(in srgb, var(--h2z-ok) 22%, var(--h2z-card)); border-color: var(--h2z-ok); }
+      .modal-backdrop { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, .55); display: flex; align-items: center; justify-content: center; }
+      .modal { background: var(--h2z-card); color: var(--h2z-text); width: min(640px, calc(100% - 32px)); max-height: 85vh; overflow: auto; border-radius: 12px;
+        padding: 12px 20px 16px; border-top: 6px solid var(--h2z-real); box-shadow: 0 8px 32px rgba(0, 0, 0, .5); }
+      .modal h2 { margin: 6px 0; font-size: 20px; } ol.batch-list { padding-left: 24px; margin: 8px 0; } li.batch-item { margin: 4px 0; } li.batch-item ha-icon { --mdc-icon-size: 18px; }
+      button.primary.danger { background: color-mix(in srgb, var(--h2z-real) 85%, #000); }
       .tag.err { background: color-mix(in srgb, var(--h2z-err) 20%, var(--h2z-card)); border-color: var(--h2z-err); }
       .audit > div { margin: 3px 0; } .audit code, .audit-devices code { font-size: 12px; } label.file input { color: var(--h2z-text); }
       table.audit-devices td { font-size: 13px; } .rules-list > li { margin: 8px 0; padding: 6px 0; border-bottom: 1px solid var(--divider-color, color-mix(in srgb, var(--h2z-text) 15%, transparent)); }

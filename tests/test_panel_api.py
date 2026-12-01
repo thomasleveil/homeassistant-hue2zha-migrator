@@ -212,3 +212,22 @@ async def test_reuse_an_old_backup_import_audit_and_plan_without_the_bridge(
         assert _by_name(plan["result"]["plan"])  # the devices of the backup, the bridge never read
     unknown = await _cmd(ws, "audit/run", backup_id="hue2zha_backup_20000101T000000Z")
     assert not unknown["success"] and unknown["error"]["code"] == "unknown_backup"
+
+
+async def test_batch_commands_through_the_websocket(
+        hass: HomeAssistant, home: Path, fake_bridge, hass_ws_client) -> None:  # noqa: F811
+    ws = await hass_ws_client(hass)
+    await _cmd(ws, "backup/create")
+    await _cmd(ws, "plan/generate")
+    await _cmd(ws, "plan/ack", low_battery=True)
+    assert (await _cmd(ws, "run/start", dry_run=True))["success"]
+    bad = await _cmd(ws, "run/migrate", batch="everything")
+    assert not bad["success"] and bad["error"]["code"] == "invalid_format"
+    early = await _cmd(ws, "run/batch_stop")
+    assert not early["success"] and early["error"]["code"] == "no_batch"
+    msg = await _cmd(ws, "run/migrate", batch="all")
+    assert msg["success"], msg
+    run = msg["result"]["run"]
+    assert run["batch"]["mode"] == "all" and run["batch"]["total"] == len(msg["result"]["to_migrate"])
+    stop = await _cmd(ws, "run/batch_stop")
+    assert stop["success"] and stop["result"]["run"]["batch"]["stop"] is True
