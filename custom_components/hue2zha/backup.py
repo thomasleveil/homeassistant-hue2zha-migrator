@@ -62,11 +62,37 @@ def _write(directory: Path, now: datetime, data: dict) -> dict:
     return _meta(path, data)
 
 
+def import_backup(directory: Path, content: str, filename: str | None = None) -> dict:
+    """Validate a hue2zha backup file and copy it into the backups folder (secrets stripped again)."""
+    from .runner import RunError
+
+    try:
+        data = json.loads(content)
+        assert isinstance(data, dict) and isinstance(data.get("bridges"), list)
+        for b in data["bridges"]:
+            assert isinstance(b, dict) and isinstance(b.get("resources"), list) and b.get("entry_id")
+        ha = data.setdefault("ha", {})
+        assert isinstance(ha, dict)
+        ha.setdefault("devices", {})
+        ha.setdefault("areas", [])
+    except (ValueError, AssertionError) as err:
+        raise RunError("not a hue2zha backup (JSON with bridges[].resources expected)", "invalid_backup") from err
+    now = datetime.now(UTC)
+    meta = data.setdefault("meta", {})
+    meta.setdefault("format", FORMAT)
+    meta.setdefault("created_at", now.isoformat())
+    meta["imported_at"], meta["imported_from"] = now.isoformat(), (filename or "")[:120]
+    for b in data["bridges"]:
+        b["resources"] = strip_secrets(b["resources"])
+        b.setdefault("title", b["entry_id"])
+    return _write(directory, now, data) | {"imported": True}
+
+
 def _meta(path: Path, data: dict) -> dict:
     return {"id": path.stem, "created_at": data["meta"]["created_at"], "size": path.stat().st_size,
             "bridges": [b["title"] for b in data["bridges"]],
             "resources": sum(len(b["resources"]) for b in data["bridges"]),
-            "ha_devices": len(data["ha"]["devices"])}
+            "ha_devices": len(data["ha"]["devices"]), "imported": "imported_at" in data["meta"]}
 
 
 def list_backups(directory: Path) -> list[dict]:

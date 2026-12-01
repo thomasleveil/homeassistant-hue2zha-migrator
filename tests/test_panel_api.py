@@ -187,8 +187,8 @@ async def test_config_flow_single_instance(hass: HomeAssistant, tmp_path) -> Non
     assert again["type"] == "abort" and again["reason"] == "single_instance_allowed"
 
 
-async def test_reuse_an_old_backup_import_audit_and_plan_without_the_bridge(  # noqa: F811
-        hass: HomeAssistant, home: Path, fake_bridge, hass_ws_client) -> None:
+async def test_reuse_an_old_backup_import_audit_and_plan_without_the_bridge(
+        hass: HomeAssistant, home: Path, fake_bridge, hass_ws_client) -> None:  # noqa: F811
     ws = await hass_ws_client(hass)
     meta = (await _cmd(ws, "backup/create"))["result"]
     raw = (home / "backups" / f"{meta['id']}.json").read_text()
@@ -208,7 +208,7 @@ async def test_reuse_an_old_backup_import_audit_and_plan_without_the_bridge(  # 
         assert audit["result"]["backup_id"] == new_id and "rules" in audit["result"] and "extra" in audit["result"]
         plan = await _cmd(ws, "plan/generate", backup_id=new_id)
         assert plan["success"], plan
-        assert plan["result"]["backup_id"] == new_id and plan["result"]["source"] == "backup"
-        assert _by_name(plan["result"])  # the devices of the backup, the bridge never read
+        assert plan["result"]["plan"]["backup_id"] == new_id and plan["result"]["plan"]["source"] == "backup"
+        assert _by_name(plan["result"]["plan"])  # the devices of the backup, the bridge never read
     unknown = await _cmd(ws, "audit/run", backup_id="hue2zha_backup_20000101T000000Z")
     assert not unknown["success"] and unknown["error"]["code"] == "unknown_backup"

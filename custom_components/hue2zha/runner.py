@@ -57,7 +57,7 @@ class Backend(Protocol):
     async def restore(self, item: dict) -> Any: ...
     async def apply_settings(self, item: dict) -> Any: ...
     async def rules_for(self, item: dict, plan: dict) -> list[dict]: ...
-    async def create_rules(self, proposals: list[dict]) -> Any: ...
+    async def create_rules(self, proposals: list[dict], modes: dict[str, str] | None = None) -> Any: ...
     async def verify(self, item: dict) -> Any: ...
 
 
@@ -106,7 +106,7 @@ class DryRunBackend:
     async def rules_for(self, item: dict, plan: dict) -> list[dict]:
         return self._rules(item, plan) if self._rules else []
 
-    async def create_rules(self, proposals: list[dict]) -> dict:
+    async def create_rules(self, proposals: list[dict], modes: dict[str, str] | None = None) -> dict:
         return {"would_create": [p["id"] for p in proposals]}
 
     async def verify(self, item: dict) -> str:
@@ -476,8 +476,12 @@ class Runner:
             if create:
                 result = await backend.create_rules(proposals)
                 self._did(backend, item, result)
-                item["rules"] = {"status": "created", "ids": [p["id"] for p in proposals]}
-                self._log("rules_created", item, [p["id"] for p in proposals])
+                conflicts = (result.get("conflicts") or []) if isinstance(result, dict) else []
+                ids = [p["id"] for p in proposals]
+                # another automation already fires on this remote: nothing written, the user chooses
+                # (adopt / update / replace) in "Automations of the migrated devices"
+                item["rules"] = {"status": "conflict" if conflicts else "created", "ids": ids, "conflicts": conflicts}
+                self._log("rules_conflict" if conflicts else "rules_created", item, conflicts or ids)
             else:
                 item["rules"] = {"status": "later", "ids": [p["id"] for p in proposals]}
                 self._log("rules_later", item, [p["id"] for p in proposals])

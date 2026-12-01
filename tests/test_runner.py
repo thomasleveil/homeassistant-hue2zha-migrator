@@ -67,9 +67,12 @@ class MockBackend:
     async def rules_for(self, item, plan):
         return self.rules.get(item["name"], [])
 
-    async def create_rules(self, proposals):
+    conflicts: tuple = ()
+
+    async def create_rules(self, proposals, modes=None):
         self.calls.append(("create_rules", ",".join(p["id"] for p in proposals)))
-        return {"created": [p["id"] for p in proposals]}
+        return {"created": [p["id"] for p in proposals if p["id"] not in self.conflicts],
+                "conflicts": [p["id"] for p in proposals if p["id"] in self.conflicts]}
 
     async def verify(self, item):
         self.calls.append(("verify", item["name"]))
@@ -383,3 +386,24 @@ async def test_start_preconditions() -> None:
     plan["acks"]["low_battery"] = True
     with pytest.raises(RunError, match="confirm"):
         await runner.start(dry_run=False)
+
+
+async def test_an_automation_already_on_the_remote_is_a_conflict_left_to_the_user() -> None:
+    """Made by hand before: nothing written in the inner loop, the device ends with rules status conflict
+    (adopt / update / replace offered in "Automations of the migrated devices")."""
+    plan = _plan()
+    set_flags(plan, plan["order"][0], excluded=True)
+    set_flags(plan, plan["order"][1], excluded=True)
+    backend = MockBackend()
+    backend.conflicts = ("hue2zha_b1",)
+    backend.rules = {"Dimmer": [{"id": "hue2zha_b1", "alias": "x", "config": {}, "notes": []}]}
+    runner, _ = _runner(plan, backend)
+    await runner.start(dry_run=False, confirm="MIGRATE")
+    await runner.migrate(confirm_remove=True)
+    await runner.wait()
+    await runner.apply_rules()
+    await runner.wait()
+    dimmer = plan["items"][plan["order"][2]]
+    assert dimmer["state"] == "restored"
+    assert dimmer["rules"] == {"status": "conflict", "ids": ["hue2zha_b1"], "conflicts": ["hue2zha_b1"]}
+    assert any(e["event"] == "rules_conflict" for e in runner.run["log"])

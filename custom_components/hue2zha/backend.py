@@ -26,6 +26,8 @@ SETTLE = 3.0  # after the first entity appears, let ZHA create the others before
 HUE_LIGHT_ENDPOINT = 11  # Hue bulbs expose their light clusters on endpoint 11
 # Hue-only entities with no ZHA counterpart (their role moves elsewhere): never "to do by hand".
 HUE_ONLY_SUFFIXES = ("_zigbee_connectivity",)
+# ZCL StartUpOnOff values -> ZHA select options
+START_UP_ON_OFF_OPTIONS = {0: "Off", 1: "On", 2: "Toggle", 0xFF: "PreviousValue"}
 
 
 class HABackend:
@@ -225,21 +227,58 @@ class HABackend:
                      if plan["items"][i]["state"] not in TERMINAL and i != item["id"]}
         ctx = self.rules_context(migrated, plan)
         resources = [r for b in self.backup["bridges"] if b["entry_id"] == item["bridge"] for r in b["resources"]]
-        return owned_by(generate(resources, ctx), item["hue_device_id"], remaining=remaining)
+        from .audit import audit_rules
 
-    async def create_rules(self, proposals: list[dict]) -> dict:
-        """Scenes to scenes.yaml, automations to automations.yaml (same id: replaced, never duplicated),
-        then reload both. Same files and reloads as the Home Assistant scene/automation editors."""
+        proposals = owned_by(generate(resources, ctx), item["hue_device_id"], remaining=remaining)
+        rows = audit_rules(proposals, await self.ha_snapshot())  # already there? made by hand on this remote?
+        return [p | {"audit": rows[p["id"]]} for p in proposals]
+
+    async def ha_snapshot(self) -> dict:
+        """What exists now: automations.yaml, scenes.yaml, helper states, automation entity ids."""
+        automations = await self.hass.async_add_executor_job(_load_list, self.hass.config.path("automations.yaml"))
+        scenes = await self.hass.async_add_executor_job(_load_list, self.hass.config.path("scenes.yaml"))
+        ent_reg = er.async_get(self.hass)
+        autos = {e.unique_id: e.entity_id for e in ent_reg.entities.values()
+                 if e.domain == "automation" and e.platform == "automation"}
+        for a in automations:  # not loaded yet (or never reloaded): the id HA will give it
+            autos.setdefault(a.get("id"), None)
+        states = {s.entity_id for s in self.hass.states.async_all(
+            ("input_number", "input_boolean", "input_datetime", "input_text", "input_select"))}
+        return {"automations": automations, "scenes": scenes, "states": states, "automation_entities": autos}
+
+    async def create_rules(self, proposals: list[dict], modes: dict[str, str] | None = None) -> dict:
+        """Scenes to scenes.yaml, automations to automations.yaml, then reload both (same files and reloads
+        as the Home Assistant editors). Idempotent and adoptive: an automation already fired by the same
+        remote (made by hand, blueprint...) is never doubled: without a choice it is reported as a conflict
+        and nothing is written; "adopt" keeps it as is, "update" rewrites it under its own id with its own
+        helpers, "replace" writes the generated one and disables the others. Scene entities added by the
+        user are kept, except by "replace"."""
+        from .audit import adapt, audit_rules
         from .rules import slug
         from .runner import RunError
 
+        modes = modes or {}
         proposals = [p for p in proposals if not p.get("disabled")]  # disabled on Hue: listed, never created
-        missing = sorted({h["entity_id"] for p in proposals for h in p.get("helpers") or []
+        snapshot = await self.ha_snapshot()
+        rows = audit_rules(proposals, snapshot)
+        write, adopted, conflicts, disable = [], {}, [], []
+        for p in proposals:
+            row, mode = rows[p["id"]], modes.get(p["id"])
+            if mode == "adopt":
+                adopted[p["id"]] = next((a["id"] for a in row["automations"]), None)
+                continue
+            if row["status"] == "conflict" and mode not in ("update", "replace"):
+                conflicts.append(p["id"])
+                continue
+            q = adapt(p, row, snapshot, "replace" if mode == "replace" else "update")
+            write.append(q)
+            disable += [d for d in q["disable"] if d not in disable]
+        missing = sorted({h["entity_id"] for p in write for h in p.get("helpers") or []
                           if self.hass.states.get(h["entity_id"]) is None})
         if missing:  # created first by the panel (Settings > Helpers API); without them the automation half-works
             raise RunError(f"helpers missing: {', '.join(missing)}", "helpers_missing")
-        scenes = list({sc["id"]: sc for p in proposals for sc in p.get("scenes") or []}.values())
-        configs = [p["config"] for p in proposals]
+        scenes = list({sc["id"]: sc for p in write for sc in p.get("scenes") or []}.values())
+        configs = [p["config"] for p in write]
         if scenes:
             with self._ha_call("ha_api", "scenes.yaml", input={"ids": [sc["id"] for sc in scenes]}):
                 await self.hass.async_add_executor_job(_write_by_id, self.hass.config.path("scenes.yaml"), scenes)
@@ -248,10 +287,102 @@ class HABackend:
             real = {f"scene.{slug(sc['name'])}": ent_reg.async_get_entity_id("scene", "homeassistant", sc["id"])
                     for sc in scenes}
             configs = [_replace_ids(c, {k: v for k, v in real.items() if v and v != k}) for c in configs]
-        with self._ha_call("ha_api", "automations.yaml", input={"ids": [c["id"] for c in configs]}):
-            await self.hass.async_add_executor_job(_write_by_id, self.hass.config.path("automations.yaml"), configs)
-            await self.hass.services.async_call("automation", "reload", {}, blocking=True)
-        return {"created": [c["id"] for c in configs], "scenes": [sc["id"] for sc in scenes]}
+        if configs:
+            with self._ha_call("ha_api", "automations.yaml", input={"ids": [c["id"] for c in configs]}):
+                await self.hass.async_add_executor_job(_write_by_id, self.hass.config.path("automations.yaml"), configs)
+                await self.hass.services.async_call("automation", "reload", {}, blocking=True)
+        for entity_id in disable:  # two automations on the same remote would both fire
+            with self._ha_call("ha_api", "automation.turn_off", input={"entity_id": entity_id}):
+                await self.hass.services.async_call("automation", "turn_off", {"entity_id": entity_id}, blocking=True)
+        return {"created": [c["id"] for c in configs], "scenes": [sc["id"] for sc in scenes], "adopted": adopted,
+                "conflicts": conflicts, "disabled": disable}
+
+    def _device_name_area(self, device: dr.DeviceEntry | None) -> tuple[str | None, str | None]:
+        if device is None:
+            return None, None
+        area = ar.async_get(self.hass).async_get_area(device.area_id) if device.area_id else None
+        return device.name_by_user or device.name, area.name if area else None
+
+    def _settings_audit(self, device: dr.DeviceEntry, item: dict) -> list[dict]:
+        """Start-up settings and motion sensitivity from the backup vs the ZHA config entities' states
+        (what ZHA last read; no Zigbee read here)."""
+        settings = item.get("settings") or {}
+        out = []
+        writes, _ = powerup_writes(settings.get("powerup"))
+        for w in writes:
+            entity_id = self._entity(device, "select" if w["name"] == "start_up_on_off" else "number", w["name"])
+            want: Any = w["value"]
+            if w["name"] == "start_up_on_off":
+                want = START_UP_ON_OFF_OPTIONS.get(w["value"], w["value"])
+            state = self.hass.states.get(entity_id) if entity_id else None
+            have: Any = state.state if state else None
+            if have is not None and w["name"] != "start_up_on_off":
+                try:
+                    have = int(float(have))
+                except ValueError:
+                    pass
+            status = "not_checked" if have in (None, "unknown", "unavailable") else "identical" if have == want else "different"
+            out.append({"name": w["name"], "backup": want, "ha": have, "status": status, "entity_id": entity_id})
+        option = motion_sensitivity_option(item.get("model_id"), settings.get("motion_sensitivity"))
+        if option:
+            entity_id = self._entity(device, "select", "motion_sensitivity")
+            state = self.hass.states.get(entity_id) if entity_id else None
+            have = state.state if state else None
+            status = "not_checked" if have in (None, "unknown", "unavailable") else "identical" if have == option else "different"
+            out.append({"name": "motion_sensitivity", "backup": option, "ha": have, "status": status, "entity_id": entity_id})
+        return out
+
+    async def audit_backup(self) -> dict:
+        """Backup (the only source: the Hue bridge may be empty or gone) vs Home Assistant now: every device
+        (in ZHA / still on Hue / missing, name, area, settings), every automation and scene the backup
+        produces for the devices now in ZHA (missing / identical / different / conflict), and the hue2zha
+        objects of Home Assistant the backup does not produce."""
+        from .audit import audit_rules, extra_in_ha
+        from .normalize import normalize
+        from .plan import build_plan
+        from .rules import generate
+
+        backup = self.backup or {"bridges": [], "ha": {"devices": {}}}
+        views = (backup.get("ha") or {}).get("devices") or {}
+        bridges = [{"entry_id": b["entry_id"], "title": b.get("title"), "norm": normalize(b["resources"]), "ha": views}
+                   for b in backup["bridges"]]
+        plan = build_plan(bridges)
+        dev_reg = dr.async_get(self.hass)
+        devices, migrated = [], set()
+        for item in plan["items"].values():
+            zha = self._zha_device(item["mac"]) if item.get("mac") and item["category"] != "green_power" else None
+            hue = dev_reg.async_get_device(identifiers={("hue", item["hue_device_id"])})
+            view = item.get("ha") or {}
+            name, area = self._device_name_area(zha or hue)
+            row: dict[str, Any] = {"id": item["id"], "hue_device_id": item["hue_device_id"], "mac": item.get("mac"),
+                                   "name": {"backup": view.get("name") or item["name"], "ha": name},
+                                   "area": {"backup": view.get("area"), "ha": area},
+                                   "hue_name": item["name"], "room": item["room"], "category": item["category"],
+                                   "icon": item.get("icon"), "still_on_hue": hue is not None,
+                                   "where": "zha" if zha else "hue" if hue else "missing", "settings": []}
+            for key in ("name", "area"):
+                f = row[key]
+                f["status"] = "missing" if f["ha"] is None and f["backup"] is not None else \
+                    "identical" if (f["ha"] or "").casefold() == (f["backup"] or "").casefold() else "different"
+            if zha is not None:
+                migrated.add(item["hue_device_id"])
+                row["settings"] = self._settings_audit(zha, item)
+            fields = [row["name"]["status"], row["area"]["status"]] + [s["status"] for s in row["settings"]]
+            row["status"] = "missing" if row["where"] == "missing" else \
+                "different" if "different" in fields or "missing" in fields else "identical"
+            devices.append(row)
+        ctx = self.rules_context(migrated, plan)
+        proposals = [p for b in backup["bridges"] for p in generate(b["resources"], ctx)]
+        snapshot = await self.ha_snapshot()
+        rows = audit_rules(proposals, snapshot)
+        rules = [p | {"audit": rows[p["id"]]} for p in proposals]
+        summary: dict[str, dict[str, int]] = {"devices": {}, "rules": {}}
+        for d in devices:
+            summary["devices"][d["status"]] = summary["devices"].get(d["status"], 0) + 1
+        for r in rules:
+            summary["rules"][r["audit"]["status"]] = summary["rules"].get(r["audit"]["status"], 0) + 1
+        return {"devices": devices, "rules": rules, "extra": extra_in_ha(proposals, snapshot), "summary": summary,
+                "migrated": sorted(migrated)}
 
     async def restore(self, item: dict) -> dict:
         """Name, area, then entity_ids (one entity per domain on both sides, target id free)."""
@@ -361,6 +492,17 @@ def _replace_ids(obj: Any, mapping: dict[str, str]) -> Any:
     if isinstance(obj, list):
         return [_replace_ids(v, mapping) for v in obj]
     return mapping.get(obj, obj) if isinstance(obj, str) else obj
+
+
+def _load_list(path: str) -> list[dict]:
+    import json
+    import os
+
+    from homeassistant.util.yaml import load_yaml
+
+    data = load_yaml(path) if os.path.exists(path) else []
+    # plain types (HA's loader returns Node* subclasses that a plain yaml dump refuses)
+    return [a for a in json.loads(json.dumps(data or [], default=str)) if isinstance(a, dict)]
 
 
 def _write_by_id(path: str, configs: list[dict]) -> None:

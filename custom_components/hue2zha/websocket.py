@@ -31,6 +31,8 @@ def _command(schema: dict, handler):
     async def _ws(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
         oplog = _mgr(hass).oplog
         data = {k: v for k, v in msg.items() if k not in ("id", "type")}
+        if isinstance(data.get("content"), str):  # an imported file: its size in the log, not its body
+            data["content"] = f"<{len(data['content'])} chars>"
         quiet = msg["type"] in QUIET
         start = time.monotonic()
 
@@ -87,7 +89,7 @@ async def _backup(hass, msg):
 
 
 async def _generate(hass, msg):
-    await _mgr(hass).async_generate()
+    await _mgr(hass).async_generate(msg.get("backup_id"))
     return await _mgr(hass).async_state()
 
 
@@ -114,8 +116,21 @@ async def _rules_list(hass, msg):
 
 
 async def _rules_create(hass, msg):
-    result = await _mgr(hass).async_create_rules(msg["ids"])
+    result = await _mgr(hass).async_create_rules(msg["ids"], msg.get("modes"))
     return {"result": result, "state": await _mgr(hass).async_state()}
+
+
+async def _backup_import(hass, msg):
+    return await _mgr(hass).async_import_backup(msg["content"], msg.get("filename"))
+
+
+async def _audit(hass, msg):
+    return await _mgr(hass).async_audit(msg["backup_id"])
+
+
+async def _audit_apply(hass, msg):
+    result = await _mgr(hass).async_audit_apply(msg["backup_id"], msg["ids"], msg.get("modes"))
+    return {"result": result, "audit": await _mgr(hass).async_audit(msg["backup_id"])}
 
 
 async def _settings(hass, msg):
@@ -125,13 +140,19 @@ async def _settings(hass, msg):
 
 QUIET = {f"{DOMAIN}/state", f"{DOMAIN}/client/log"}  # polled often / logged by their handler: only failures
 ITEM = {vol.Required("item_id"): str}
+MODES = ["adopt", "update", "replace"]  # an automation already on the remote: never a second one
 ROOM = {vol.Required("room"): vol.Any(str, None)}  # None: devices outside any Hue room
 COMMANDS = [
     ({vol.Required("type"): f"{DOMAIN}/state"}, _state),
     ({vol.Required("type"): f"{DOMAIN}/client/log", vol.Required("level"): vol.In(["info", "warning", "error"]),
       vol.Required("message"): vol.All(str, vol.Length(max=4000)), vol.Optional("context"): dict}, _client_log),
     ({vol.Required("type"): f"{DOMAIN}/backup/create"}, _backup),
-    ({vol.Required("type"): f"{DOMAIN}/plan/generate"}, _generate),
+    ({vol.Required("type"): f"{DOMAIN}/plan/generate", vol.Optional("backup_id"): str}, _generate),
+    ({vol.Required("type"): f"{DOMAIN}/backup/import", vol.Required("content"): vol.All(str, vol.Length(max=20_000_000)),
+      vol.Optional("filename"): str}, _backup_import),
+    ({vol.Required("type"): f"{DOMAIN}/audit/run", vol.Required("backup_id"): str}, _audit),
+    ({vol.Required("type"): f"{DOMAIN}/audit/apply", vol.Required("backup_id"): str, vol.Required("ids"): [str],
+      vol.Optional("modes"): {str: vol.In(MODES)}}, _audit_apply),
     ({vol.Required("type"): f"{DOMAIN}/plan/move", **ITEM, vol.Required("delta"): int}, _edit("move")),
     ({vol.Required("type"): f"{DOMAIN}/plan/reorder", vol.Required("order"): [str]}, _edit("reorder")),
     ({vol.Required("type"): f"{DOMAIN}/plan/flags", **ITEM, vol.Optional("excluded"): bool,
@@ -148,7 +169,8 @@ COMMANDS = [
     ({vol.Required("type"): f"{DOMAIN}/run/rules_apply"}, _run("rules_apply")),
     ({vol.Required("type"): f"{DOMAIN}/run/rules_later"}, _run("rules_later")),
     ({vol.Required("type"): f"{DOMAIN}/rules/list"}, _rules_list),
-    ({vol.Required("type"): f"{DOMAIN}/rules/create", vol.Required("ids"): [str]}, _rules_create),
+    ({vol.Required("type"): f"{DOMAIN}/rules/create", vol.Required("ids"): [str],
+      vol.Optional("modes"): {str: vol.In(MODES)}}, _rules_create),
     ({vol.Required("type"): f"{DOMAIN}/device/settings", vol.Optional("item_id"): str}, _settings),
     ({vol.Required("type"): f"{DOMAIN}/run/end_simulation"}, _run("end_simulation")),
     ({vol.Required("type"): f"{DOMAIN}/plan/reset", vol.Optional("confirm", default=False): bool}, _reset),

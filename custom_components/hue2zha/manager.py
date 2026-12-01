@@ -11,8 +11,9 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
 
 from . import plan as plan_mod
+from .audit import audit_rules
 from .backend import HABackend
-from .backup import async_create_backup, backup_contains, backup_dir, list_backups, load_backup
+from .backup import async_create_backup, backup_contains, backup_dir, import_backup, list_backups, load_backup
 from .const import DOMAIN, EVENT_PROGRESS, STORAGE_KEY, STORAGE_VERSION
 from .errors import NoZhaError
 from .ha import coordinator_area, environment, fetch_bridge, hue_bridges, require_hue_bridges, zigbee_devices
@@ -193,7 +194,8 @@ class Hue2ZhaManager:
         self._make_runner()
         self.oplog.log("simulation_end", detail=why)
 
-    async def async_generate(self) -> dict:
+    async def async_generate(self, backup_id: str | None = None) -> dict:
+        """Plan from the Hue bridges, or from a backup alone (bridge already emptied or gone)."""
         if self.run["status"] == "running":
             raise RunError("a device is being migrated: wait for it", "running")
         if self._in_progress():
@@ -201,14 +203,23 @@ class Hue2ZhaManager:
                            "(nothing is undone on the devices)", "plan_in_progress")
         bridges = []
         ha_hue = zigbee_devices(self.hass, "hue", detailed=True)
-        for entry, bridge in require_hue_bridges(self.hass):
-            resources, _ = await fetch_bridge(entry, bridge, self.oplog)
-            bridges.append({"entry_id": entry.entry_id, "title": entry.title,
-                            "norm": normalize(strip_secrets(resources)), "ha": ha_hue})
+        if backup_id:
+            backup = await self._load_backup(backup_id)
+            ha = {**((backup.get("ha") or {}).get("devices") or {}), **ha_hue}
+            bridges = [{"entry_id": b["entry_id"], "title": b.get("title"), "norm": normalize(b["resources"]), "ha": ha}
+                       for b in backup["bridges"]]
+        else:
+            for entry, bridge in require_hue_bridges(self.hass):
+                resources, _ = await fetch_bridge(entry, bridge, self.oplog)
+                bridges.append({"entry_id": entry.entry_id, "title": entry.title,
+                                "norm": normalize(strip_secrets(resources)), "ha": ha_hue})
         new = plan_mod.build_plan(bridges, coordinator_area=coordinator_area(self.hass),
                                   zha_macs=set(zigbee_devices(self.hass, "zha")))
-        backups = await self.hass.async_add_executor_job(list_backups, backup_dir(self.hass))
-        new["backup_id"] = backups[0]["id"] if backups else None
+        if backup_id:
+            new["backup_id"], new["source"] = backup_id, "backup"
+        else:
+            backups = await self.hass.async_add_executor_job(list_backups, backup_dir(self.hass))
+            new["backup_id"], new["source"] = (backups[0]["id"] if backups else None), "bridge"
         self.plan, self.sim, self.run = new, None, new_run()
         self._make_runner()
         self._save()
@@ -325,8 +336,41 @@ class Hue2ZhaManager:
         self._save()
         return out
 
+    async def _load_backup(self, backup_id: str) -> dict:
+        backup = await self.hass.async_add_executor_job(load_backup, backup_dir(self.hass), backup_id)
+        if backup is None:
+            raise RunError(f"unknown backup {backup_id}", "unknown_backup")
+        return backup
+
+    async def async_import_backup(self, content: str, filename: str | None = None) -> dict:
+        """An old backup file (hue2zha JSON) copied into the backups folder, to audit or plan from."""
+        meta = await self.hass.async_add_executor_job(import_backup, backup_dir(self.hass), content, filename)
+        self.oplog.log("backup_imported", detail={"id": meta["id"], "filename": filename})
+        return meta
+
+    async def async_audit(self, backup_id: str) -> dict:
+        """Backup vs Home Assistant now, the backup as the only source (no bridge read)."""
+        backup = await self._load_backup(backup_id)
+        audit = await HABackend(self.hass, bridges={}, backup=backup, oplog=self.oplog).audit_backup()
+        self.oplog.log("audit", detail={"backup_id": backup_id, "summary": audit["summary"]})
+        return audit | {"backup_id": backup_id, "created_at": backup["meta"].get("created_at")}
+
+    async def async_audit_apply(self, backup_id: str, ids: list[str], modes: dict[str, str] | None = None) -> dict:
+        """Create what is missing / update / adopt / replace, from the audit of a backup (idempotent)."""
+        if self.run["status"] == "running":
+            raise RunError("a device is being migrated: wait for it", "running")
+        backup = await self._load_backup(backup_id)
+        backend = HABackend(self.hass, bridges={}, backup=backup, oplog=self.oplog)
+        props = [r for r in (await backend.audit_backup())["rules"] if r["id"] in ids]
+        if not props:
+            raise RunError("no automation to create", "no_rules")
+        result = await backend.create_rules(props, modes)
+        self.oplog.log("audit_applied", detail={"backup_id": backup_id, "modes": modes or {}, "result": result})
+        return result
+
     async def async_rules(self) -> list[dict]:
-        """Every automation to (re)create for the devices migrated so far (real plan), with its status."""
+        """Every automation to (re)create for the devices migrated so far (real plan), with its status
+        and its audit against what exists in Home Assistant (already there, made by hand, different)."""
         self._need_plan()
         backend = self._real_backend()
         migrated = self._migrated()
@@ -335,25 +379,31 @@ class Hue2ZhaManager:
         ctx = backend.rules_context(migrated, self.plan)
         created = {i for it in self.plan["items"].values() if (it.get("rules") or {}).get("status") == "created"
                    for i in it["rules"]["ids"]}
-        props = []
-        for b in backend.backup["bridges"]:
-            for p in generate(b["resources"], ctx):
-                props.append(p | {"created": p["id"] in created})
-        return props
+        props = [p for b in backend.backup["bridges"] for p in generate(b["resources"], ctx)]
+        rows = audit_rules(props, await backend.ha_snapshot())
+        adopted = self.plan.get("adopted") or {}
+        return [p | {"created": p["id"] in created or p["id"] in adopted, "adopted": adopted.get(p["id"]),
+                     "audit": rows[p["id"]]} for p in props]
 
-    async def async_create_rules(self, ids: list[str]) -> dict:
+    async def async_create_rules(self, ids: list[str], modes: dict[str, str] | None = None) -> dict:
         if self.run["status"] == "running":
             raise RunError("a device is being migrated: wait for it", "running")
         props = [p for p in await self.async_rules() if p["id"] in ids]
         if not props:
             raise RunError("no automation to create", "no_rules")
-        result = await self._real_backend().create_rules(props)
+        result = await self._real_backend().create_rules(props, modes)
+        done = set(result.get("adopted") or {}) | {p["id"] for p in props if p["id"] not in (result.get("conflicts") or [])
+                                                   and not p.get("disabled")}
+        self.plan.setdefault("adopted", {}).update(result.get("adopted") or {})
         for item in self.plan["items"].values():
-            if item["state"] in MIGRATED and item["hue_device_id"] in {d for p in props for d in p["devices"]}:
+            mine = {p["id"] for p in props if item["hue_device_id"] in p["devices"]} & done
+            if item["state"] in MIGRATED and mine:
                 rules = item.setdefault("rules", {"status": "none", "ids": []})
-                rules["ids"] = sorted(set(rules.get("ids", [])) | {p["id"] for p in props if item["hue_device_id"] in p["devices"]})
-                rules["status"] = "created"
-        self.oplog.log("rules_created", detail={"ids": [p["id"] for p in props]})
+                rules["ids"] = sorted(set(rules.get("ids", [])) | mine)
+                rules["conflicts"] = [c for c in rules.get("conflicts") or [] if c not in mine]
+                rules["status"] = "conflict" if rules["conflicts"] else "created"
+        self.oplog.log("rules_created", detail={"ids": sorted(done), "modes": modes or {},
+                                                "conflicts": result.get("conflicts") or []})
         self._save()
         return result
 
