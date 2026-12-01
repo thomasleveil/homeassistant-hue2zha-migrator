@@ -111,6 +111,15 @@ async def test_create_rules_refuses_while_helpers_are_missing(hass: HomeAssistan
     assert (await _backend(hass).create_rules([prop]))["created"] == ["hue2zha_x"]
 
 
+async def test_create_rules_never_creates_a_rule_disabled_on_hue(hass: HomeAssistant, tmp_path) -> None:
+    hass.config.config_dir = str(tmp_path)
+    async_mock_service(hass, "automation", "reload")
+    on = {"id": "hue2zha_on", "config": {"id": "hue2zha_on", "alias": "on", "triggers": [], "actions": []}}
+    off = {"id": "hue2zha_off", "disabled": True, "config": {"id": "hue2zha_off", "alias": "off", "triggers": [], "actions": []}}
+    assert (await _backend(hass).create_rules([on, off]))["created"] == ["hue2zha_on"]
+    assert [a["id"] for a in yaml.safe_load((tmp_path / "automations.yaml").read_text())] == ["hue2zha_on"]
+
+
 async def test_create_rules_writes_the_scenes_first(hass: HomeAssistant, tmp_path) -> None:
     hass.config.config_dir = str(tmp_path)
     scene_reloads = async_mock_service(hass, "scene", "reload")

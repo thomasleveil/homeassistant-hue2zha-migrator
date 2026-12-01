@@ -153,3 +153,51 @@ class HueHome:
              "enabled": True, "metadata": {"name": name}, "status": "running", "configuration": cfg}
         self.resources.append(b)
         return b
+
+    # --- raw behaviors, in the exact shapes of a real bridge backup (2026-12-01) --------------------
+    @staticmethod
+    def recall(sc: dict) -> dict:
+        return {"action": {"recall": {"rid": sc["id"], "rtype": sc["type"]}}}
+
+    @staticmethod
+    def slots(*slots: tuple[int, int, list[dict]]) -> list[dict]:
+        return [{"actions": [HueHome.recall(s) for s in scenes], "start_time": {"hour": h, "minute": m}} for h, m, scenes in slots]
+
+    @staticmethod
+    def where(*groups: dict) -> list[dict]:
+        return [{"group": {"rid": g["id"], "rtype": g["type"]}} for g in groups]
+
+    def accessory(self, name: str, dev: dict, buttons: dict[int, dict], *, where: list[dict] | None = None,
+                  enabled: bool = True) -> dict:
+        """Hue Accessories behavior; `buttons` by control_id, each with the raw Hue event configs."""
+        by_cid = {b["metadata"]["control_id"]: b["id"] for b in self.svc(dev, "button")}
+        cfg: dict = {"buttons": {by_cid[cid]: bc for cid, bc in buttons.items()},
+                     "device": {"rid": dev["id"], "rtype": "device"}, "model_id": dev["product_data"]["model_id"]}
+        if where:
+            cfg["where"] = where
+        return self.raw_behavior(name, "67d9395b-4403-42cc-b5f0-740b699d67c6", cfg, enabled=enabled)
+
+    def raw_behavior(self, name: str, script_id: str, cfg: dict, *, enabled: bool = True) -> dict:
+        b = {"id": self._id(), "type": "behavior_instance", "script_id": script_id, "enabled": enabled,
+             "metadata": {"name": name}, "status": "running" if enabled else "disabled", "configuration": cfg}
+        self.resources.append(b)
+        return b
+
+    def smart_scene(self, name: str, room: str, slots: list[tuple[str | int, int, dict]]) -> dict:
+        """slots: [(hour or "sunset", minute, scene)]"""
+        ts = [{"start_time": {"kind": "sunset", "time": {"hour": 0, "minute": 0, "second": 0}} if h == "sunset"
+               else {"kind": "time", "time": {"hour": h, "minute": m, "second": 0}},
+               "target": {"rid": sc["id"], "rtype": "scene"}} for h, m, sc in slots]
+        s = {"id": self._id(), "type": "smart_scene", "metadata": {"name": name},
+             "group": {"rid": self.room(room)["id"], "rtype": "room"},
+             "week_timeslots": [{"timeslots": ts, "recurrence": ["monday"]}], "state": "inactive"}
+        self.resources.append(s)
+        return s
+
+    def service_group(self, name: str, sensors: list[dict]) -> dict:
+        children = []
+        for dev in sensors:
+            children += [{"rid": r["id"], "rtype": r["type"]} for r in self.svc(dev, "motion")]
+        g = {"id": self._id(), "type": "service_group", "metadata": {"name": name}, "children": children, "services": []}
+        self.resources.append(g)
+        return g
