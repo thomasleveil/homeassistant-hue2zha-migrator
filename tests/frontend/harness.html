@@ -143,6 +143,22 @@ await test("only_room_button_sends_command_and_toasts", async () => {
   assert(toast && toast.textContent.includes("Chambre"), toast ? toast.textContent : "no toast");
 });
 
+await test("only_room_toast_counts_exactly_the_devices_of_the_room", async () => {
+  // bug: a device of another room already migrated was counted ("2 device(s)" for a room of one)
+  const plan = JSON.parse(JSON.stringify(state.plan));
+  const ids = plan.order;
+  const salon = ids.filter((i) => plan.items[i].room === "Salon"), chambre = ids.filter((i) => plan.items[i].room === "Chambre" && !plan.items[i].excluded);
+  plan.items[salon[0]].state = "restored";
+  plan.items[salon[1]].state = "waiting_pairing";
+  salon.slice(2).forEach((i) => { plan.items[i].excluded = true; });
+  const res = { ...state, plan, execution_order: [...salon.slice(0, 2), ...chambre], to_migrate: [salon[1], ...chambre] };
+  const p = mount({ responses: { "hue2zha/plan/only_room": () => Promise.resolve(res) } }); await sleep(50);
+  p.q('[data-act="only_room"][data-room="Chambre"]').click(); await sleep(50);
+  const toast = p.q(".toast.success");
+  assert(toast && toast.textContent.includes(`Only “Chambre”: ${chambre.length} device(s) to migrate`), toast ? toast.textContent : "no toast");
+  assert(/\+ 1 already started outside this room/.test(toast.textContent), toast.textContent);
+});
+
 await test("room_actions_busy_while_pending", async () => {
   let resolve;
   const p = mount({ responses: { "hue2zha/plan/only_room": () => new Promise((r) => { resolve = r; }) } }); await sleep(50);

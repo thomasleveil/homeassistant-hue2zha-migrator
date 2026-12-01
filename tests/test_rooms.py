@@ -16,6 +16,7 @@ from custom_components.hue2zha.plan import (
     room_summary,
     set_flags,
     set_room,
+    to_migrate,
     transition,
 )
 
@@ -111,6 +112,18 @@ def test_only_room_excludes_everything_else() -> None:
     fresh = _plan()
     only_room(fresh, None)  # devices without a Hue room form their own group
     assert _migrated(fresh) == ["Lone"]
+
+
+def test_only_room_counts_only_the_devices_left_to_migrate() -> None:
+    """Bug 01/12/2026 (room "TV", one plug): the toast said 2 devices, because a device of another room
+    already migrated (restored, never excluded) stayed in the execution order."""
+    plan = _plan()
+    done = plan["items"][_id(plan, "Salon 1")]
+    for state in ("backup_done", "removing_from_hue", "waiting_pairing", "joined_zha", "configured", "restored"):
+        transition(done, state)
+    only_room(plan, "Chambre")
+    assert _migrated(plan) == ["Chambre 1", "Salon 1"]  # the order keeps it (done list of the progress)
+    assert [plan["items"][i]["name"] for i in to_migrate(plan)] == ["Chambre 1"]
 
 
 def test_errors() -> None:
