@@ -50,7 +50,23 @@ class Hue2ZhaManager:
         self.plan = data.get("plan")
         self.sim = data.get("sim") if self.plan else None
         self.run = data.get("run") or new_run()
+        if self.plan and "sim" not in data and self.run.get("dry_run") and self.run.get("status") != "idle":
+            self._clear_legacy_simulation()
         self._make_runner()
+
+    def _clear_legacy_simulation(self) -> None:
+        """Up to 0.3 a simulation wrote its states into the real plan (a real run would then skip those
+        devices as if migrated). Put them back: pending, or skipped when excluded."""
+        cleared = {}
+        for item_id, item in self.plan["items"].items():
+            target = "skipped" if item["excluded"] else "pending"
+            if item["state"] != target:
+                cleared[item_id] = item["state"]
+                item["state"], item["error"] = target, None
+                item["history"] = [*item.get("history", []), {"state": target, "note": "simulation states cleared"}]
+        self.run = new_run()
+        self.oplog.log("legacy_simulation_cleared", detail={"items": cleared})
+        _LOGGER.warning("hue2zha: states left by an old simulation cleared on %d device(s)", len(cleared))
 
     def _make_runner(self) -> None:
         target = self.sim if self.sim is not None else self.plan

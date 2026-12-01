@@ -115,12 +115,13 @@ async def test_restart_keeps_plan_and_pauses(hass: HomeAssistant, hass_storage, 
     hass.config.config_dir = str(tmp_path)
     hass_storage["hue2zha"] = {"version": 1, "minor_version": 1, "key": "hue2zha", "data": {
         "plan": {"version": 1, "order": [], "items": {}, "acks": {}, "backup_id": "x", "room_order": []},
-        "run": {"status": "running", "mode": "auto", "dry_run": True, "current": None, "log": []}}}
+        "run": {"status": "running", "mode": "auto", "dry_run": False, "current": None, "log": []}}}
     await setup_hue()
     assert await async_setup_component(hass, "hue2zha", {"hue2zha": {}})
     ws = await hass_ws_client(hass)
     state = (await _cmd(ws, "state"))["result"]
-    assert state["run"]["status"] == "paused" and state["plan"]["backup_id"] == "x"
+    assert state["run"]["status"] == "paused" and state["run"]["paused_reason"] == "restart"
+    assert state["plan"]["backup_id"] == "x"
 
 
 async def test_real_backend_against_mocks(hass: HomeAssistant, home: Path) -> None:  # noqa: F811

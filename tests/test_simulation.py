@@ -106,3 +106,36 @@ async def test_refusals_carry_a_reason_code(hass: HomeAssistant, home: Path,  # 
     assert (await _cmd(ws, "run/pause"))["error"]["code"] == "not_running"
     await _cmd(ws, "run/start", mode="step", dry_run=True)
     assert (await _cmd(ws, "run/resume"))["error"]["code"] == "step_mode"
+
+
+async def test_upgrade_clears_states_left_by_an_old_simulation(hass: HomeAssistant, hass_storage, setup_hue,
+                                                               hass_ws_client, tmp_path) -> None:
+    """Before 0.4 a simulation wrote its states into the real plan: a real run would then skip those
+    devices as if they were migrated. On load they are put back to pending (excluded ones: skipped)."""
+    from homeassistant.setup import async_setup_component
+
+    from custom_components.hue2zha.normalize import normalize
+    from custom_components.hue2zha.plan import build_plan, set_flags
+
+    from .hue_factory import HueHome
+
+    h = HueHome()
+    h.light("A", "Bureau")
+    h.light("B", "Bureau")
+    h.light("C", "Salon")
+    plan = build_plan([{"entry_id": "e", "title": "Hue", "norm": normalize(h.resources), "ha": {}}])
+    a, b, c = plan["order"]
+    set_flags(plan, c, excluded=True)
+    plan["items"][a]["state"], plan["items"][b]["state"] = "restored", "waiting_pairing"
+    hass.config.config_dir = str(tmp_path)
+    hass_storage["hue2zha"] = {"version": 1, "minor_version": 1, "key": "hue2zha", "data": {
+        "plan": plan, "run": {"status": "done", "mode": "auto", "dry_run": True, "current": None, "log": []}}}
+    await setup_hue()
+    assert await async_setup_component(hass, "hue2zha", {"hue2zha": {}})
+    ws = await hass_ws_client(hass)
+    state = (await _cmd(ws, "state"))["result"]
+    items = state["plan"]["items"]
+    assert (items[a]["state"], items[b]["state"], items[c]["state"]) == ("pending", "pending", "skipped")
+    assert state["run"]["status"] == "idle" and state["simulation"] is None
+    assert state["controls"]["generate"]["enabled"] is True
+    assert len(state["execution_order"]) == 2
