@@ -28,7 +28,7 @@ HA, sans hypothèse sur les appareils. Conception détaillée : [docs/design.md]
    Le mode réel demande de décocher la simulation et de taper `MIGRATE`. Il n'a jamais été
    essayé sur du vrai matériel (voir TODO.md).
 
-**Exécution en confiance.** La carte « 3. Exécution » reste collée en haut de l'écran : bandeau
+**Exécution en confiance.** Une barre de statut (non numérotée) reste collée en haut dès qu’une exécution ou simulation existe ; les sections sont 1. Sauvegarde, 2. Plan, 3. Exécution de l'écran : bandeau
 SIMULATION (bleu) ou MODE RÉEL (rouge), boutons, statut expliqué, progression x/N, appareil en cours
 (icône, nom, pièce, état) et **prochaine étape décrite avant de cliquer** (« Supprimer « Bureau » du
 bridge Hue — la lampe se réinitialise… »), dernières actions en clair. La ligne en cours est surlignée

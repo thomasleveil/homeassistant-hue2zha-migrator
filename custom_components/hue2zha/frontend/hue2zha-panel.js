@@ -38,6 +38,8 @@ const I18N = {
       zha_not_loaded: "ZHA is configured but not loaded: backup, plan and simulation work, a real migration is impossible.",
       add_hue: "Add the Philips Hue integration", open_hue: "Open the Philips Hue integration", add_zha: "Add ZHA", open_zha: "Open ZHA",
     },
+    colon: ":", bar_details: "Go to Run", run_needs_plan: "Generate the plan (step 2) first: the run follows it.",
+    backup_meta: (n, kib) => `${n} resources, ${kib} KB`,
     banner_sim: "SIMULATION — nothing is written to the Hue bridge, ZHA or Home Assistant",
     banner_real: "REAL MODE — devices are deleted from the Hue bridge and paired to ZHA",
     next_label: "Next step", recent: "Last actions", no_current: "No device to process right now.", show_in_plan: "Show in the plan",
@@ -69,7 +71,7 @@ const I18N = {
       step_ready: "Step by step mode: read the next step below, then click Next step.",
       paused_user: "Paused by you. Resume continues automatically; Next step does a single action.",
       paused_restart: "Paused automatically because Home Assistant restarted: nothing continues without you. Resume to continue.",
-      waiting_user: "Waiting for you: do the action shown on the device, then continue (or Skip the device).",
+      waiting_user: "Do the action shown on the device, then click “Done on the device — continue” (or Skip the device).",
       failed: "A device failed: Retry it or Skip it, then Resume.",
       done: "Finished.",
       done_sim: "Simulation finished: nothing was changed. End the simulation, or uncheck Simulation and Start the real migration.",
@@ -92,7 +94,7 @@ const I18N = {
       retry: "Put this failed device back to “pending” and try its migration again", skip: "Leave this device as it is and go on with the next one (to check by hand)",
       end_simulation: "End the simulation: its results are discarded; the real plan was never modified",
       reset_plan: "Forget the plan and the run (backups are kept). Nothing is undone on the devices.",
-      goto_current: "Scroll to this device in the plan", close: "Close this message", sim_tag: "State reached in the simulation (the real state is on the left)",
+      goto_current: "Scroll to this device in the plan", goto_run: "Go to section 3 (Run): options, all buttons and the log", close: "Close this message", sim_tag: "State reached in the simulation (the real state is on the left)",
       pseudo: "Replace MAC/IEEE addresses, identifiers and IP addresses by tokens in the report", diagnostics: "Download a zip with the logs, the plan, the state and the versions",
       goto_ack: "Show the low-battery confirmation",
     },
@@ -151,7 +153,7 @@ const I18N = {
   },
   fr: {
     title: "Migration Hue → ZHA",
-    intro: "Sauvegardez la configuration Hue, relisez le plan, ajustez l'ordre, puis lancez-le en simulation (dry-run) ou pour de vrai.",
+    intro: "Sauvegardez la configuration Hue, relisez le plan, ajustez l'ordre, puis lancez-le en simulation (sans rien écrire) ou pour de vrai.",
     dry_banner: "Simulation : rien n'est écrit sur le bridge Hue, ZHA ou Home Assistant. Les actions sont seulement décrites dans le journal.",
     real_banner: "MODE RÉEL : les appareils seront supprimés du bridge Hue et appairés à ZHA.",
     backup: "1. Sauvegarde", create_backup: "Créer une sauvegarde", download: "Télécharger", no_backup: "Aucune sauvegarde. Elle est obligatoire avant de lancer.",
@@ -161,7 +163,7 @@ const I18N = {
     col_order: "#", col_name: "Appareil", col_room: "Pièce", col_kind: "Type", col_battery: "Pile", col_state: "État",
     col_actions: "Ordre / options", excluded: "Exclure", keep_last: "Garder à la fin", details: "Ce qui sera fait",
     up: "Monter", down: "Descendre", drag: "Glisser pour réordonner",
-    run: "3. Exécution", mode: "Mode", auto: "Automatique", step: "Pas à pas", dry_run: "Simulation (dry-run)",
+    run: "3. Exécution", mode: "Mode", auto: "Automatique", step: "Pas à pas", dry_run: "Simulation (aucune écriture)",
     start: "Lancer", next: "Étape suivante", pause: "Pause", resume: "Reprendre", skip: "Ignorer cet appareil", retry: "Réessayer",
     confirm_real: "Tapez MIGRATE pour lancer pour de vrai (les appareils seront retirés du bridge Hue) :",
     progress: "Progression", current: "Appareil en cours", log: "Journal", status: "Statut", none: "—",
@@ -185,6 +187,8 @@ const I18N = {
       zha_not_loaded: "ZHA est configurée mais n'est pas chargée : sauvegarde, plan et simulation fonctionnent, la migration réelle est impossible.",
       add_hue: "Ajouter l'intégration Philips Hue", open_hue: "Ouvrir l'intégration Philips Hue", add_zha: "Ajouter ZHA", open_zha: "Ouvrir ZHA",
     },
+    colon: "\u00a0:", bar_details: "Aller à l'exécution", run_needs_plan: "Générez d'abord le plan (étape 2) : l'exécution le suit.",
+    backup_meta: (n, kib) => `${n} ressources, ${kib} Ko`,
     banner_sim: "SIMULATION — rien n'est écrit sur le bridge Hue, ZHA ou Home Assistant",
     banner_real: "MODE RÉEL — les appareils sont supprimés du bridge Hue et appairés à ZHA",
     next_label: "Prochaine étape", recent: "Dernières actions", no_current: "Aucun appareil à traiter pour l'instant.", show_in_plan: "Voir dans le plan",
@@ -216,7 +220,7 @@ const I18N = {
       step_ready: "Mode pas à pas : lisez la prochaine étape ci-dessous, puis cliquez « Étape suivante ».",
       paused_user: "En pause à votre demande. Reprendre continue automatiquement ; « Étape suivante » fait une seule action.",
       paused_restart: "Mise en pause automatique au redémarrage de Home Assistant : rien ne continue sans vous. Cliquez Reprendre pour continuer.",
-      waiting_user: "En attente de votre action : faites ce qui est indiqué sur l'appareil, puis continuez (ou ignorez l'appareil).",
+      waiting_user: "Faites l'action indiquée sur l'appareil, puis cliquez « C'est fait sur l'appareil — continuer » (ou ignorez l'appareil).",
       failed: "Un appareil a échoué : réessayez-le ou ignorez-le, puis Reprendre.",
       done: "Terminé.",
       done_sim: "Simulation terminée : rien n'a été modifié. Terminez la simulation, ou décochez Simulation et lancez la migration réelle.",
@@ -239,7 +243,7 @@ const I18N = {
       retry: "Remettre cet appareil en échec « à faire » et retenter sa migration", skip: "Laisser cet appareil tel quel et passer au suivant (à vérifier à la main)",
       end_simulation: "Terminer la simulation : ses résultats sont abandonnés ; le plan réel n'a jamais été modifié",
       reset_plan: "Oublier le plan et l'exécution (les sauvegardes sont gardées). Rien n'est annulé sur les appareils.",
-      goto_current: "Faire défiler jusqu'à cet appareil dans le plan", close: "Fermer ce message", sim_tag: "État atteint dans la simulation (l'état réel est à gauche)",
+      goto_current: "Faire défiler jusqu'à cet appareil dans le plan", goto_run: "Aller à la section 3 (Exécution) : options, tous les boutons et le journal", close: "Fermer ce message", sim_tag: "État atteint dans la simulation (l'état réel est à gauche)",
       pseudo: "Remplacer les adresses MAC/IEEE, identifiants et adresses IP par des jetons dans le rapport", diagnostics: "Télécharger un zip avec les journaux, le plan, l'état et les versions",
       goto_ack: "Afficher la confirmation des piles faibles",
     },
@@ -345,6 +349,10 @@ class Hue2ZhaPanel extends HTMLElement {
 
   set narrow(_v) {}
   set panel(_v) {}
+
+  get _lang() {
+    return this._hass?.language || "en";
+  }
 
   get t() {
     return (this._hass?.language || "en").startsWith("fr") ? I18N.fr : I18N.en;
@@ -508,6 +516,7 @@ class Hue2ZhaPanel extends HTMLElement {
       end_simulation: () => this._call("run/end_simulation", {}, { busy: "end_simulation" }),
       reset_plan: () => this._resetPlan(),
       goto_current: () => this._scrollTo(this._state?.run?.current, true),
+      goto_run: () => { const r = this.shadowRoot.getElementById("run"); if (r) r.scrollIntoView({ behavior: "smooth", block: "start" }); },
       goto_ack: () => { const b = this.shadowRoot.querySelector('[data-act="ack"]'); if (b) { b.scrollIntoView({ block: "center" }); b.focus(); } },
     };
     actions[act]?.();
@@ -640,8 +649,8 @@ class Hue2ZhaPanel extends HTMLElement {
   _backupSection() {
     const t = this.t, st = this._state;
     const rows = (st.backups || []).map((b) => `
-      <li><b>${esc(b.id)}</b> — ${esc(new Date(b.created_at).toLocaleString())}, ${esc(b.bridges.join(", "))},
-        ${b.resources} res., ${(b.size / 1024).toFixed(0)} KiB
+      <li><b>${esc(b.id)}</b> — ${esc(new Date(b.created_at).toLocaleString(this._lang))}, ${esc(b.bridges.join(", "))},
+        ${esc(t.backup_meta(b.resources, (b.size / 1024).toFixed(0)))}
         ${this._btn("download", t.download, { id: b.id, tip: t.tips.download })}
         ${st.plan && st.plan.backup_id === b.id ? `<span class="tag ok">${t.use_backup}</span>`
           : st.plan ? this._btn("use_backup", t.select, { id: b.id, tip: t.tips.use_backup, disabled: this._runActive, why: this._why("run_in_progress_edit") }) : ""}
@@ -675,12 +684,12 @@ class Hue2ZhaPanel extends HTMLElement {
       const why = !editable ? this._why("not_editable") : this._why("run_in_progress_edit");
       const warn = it.warnings.map((w) => `<span class="tag warn">${esc(t.warnings[w] || w)}</span>`).join(" ");
       const reason = it.exclusion_reason ? `<span class="tag">${esc(t.reasons[it.exclusion_reason] || it.exclusion_reason)}</span>` : "";
-      const battery = it.battery != null ? `${it.battery} %` : t.none;
+      const battery = it.battery != null ? `${it.battery}\u00a0%` : t.none;
       const sim = st.simulation && st.simulation.items[id];
-      const simTag = sim && sim.state !== it.state ? ` <span class="tag sim" title="${esc(t.tips.sim_tag)}">${t.sim_tag} : ${esc(t.states[sim.state] || sim.state)}</span>` : "";
+      const simTag = sim && sim.state !== it.state ? ` <span class="tag sim" title="${esc(t.tips.sim_tag)}">${t.sim_tag}${t.colon} ${esc(t.states[sim.state] || sim.state)}</span>` : "";
       const ic = itemCtl[id];
       const runBtns = ic && (started || it.state === "failed") ? `
-          ${it.state === "failed" || started ? this._btn("retry", t.retry, { id, disabled: !ic.retry.enabled, tip: t.tips.retry, why: this._why(ic.retry.reason) }) : ""}
+          ${it.state === "failed" ? this._btn("retry", t.retry, { id, disabled: !ic.retry.enabled, tip: t.tips.retry, why: this._why(ic.retry.reason) }) : ""}
           ${this._btn("skip", t.skip, { id, disabled: !ic.skip.enabled, tip: t.tips.skip, why: this._why(ic.skip.reason) })}` : "";
       return `${head}<tr data-id="${esc(id)}" draggable="${can}" class="${exec.has(id) ? "" : "dim"} ${st.run.current === id ? "current" : ""}">
         <td title="${esc(can ? t.drag : why)}">${can ? "☰ " : ""}${pos[id] || t.none}</td>
@@ -701,7 +710,7 @@ class Hue2ZhaPanel extends HTMLElement {
     }).join("");
     const excluded = plan.order.length - st.execution_order.length;
     return `<section><h2>${t.plan}</h2>
-      <p>${st.execution_order.length} ${t.to_migrate}, ${excluded} ${t.skipped_n}. ${t.rooms} : ${plan.room_order.map((r) => esc(r ?? t.none)).join(" → ")}</p>
+      <p>${st.execution_order.length} ${t.to_migrate}, ${excluded} ${t.skipped_n}. ${t.rooms}${t.colon} ${plan.room_order.map((r) => esc(r ?? t.none)).join(" → ")}</p>
       ${st.requires_low_battery_ack ? `<p class="warn">${this._box("ack", ` ${t.ack_low}`, { checked: plan.acks.low_battery, disabled: locked, tip: t.tips.ack, why: this._why("run_in_progress_edit") })}</p>` : ""}
       ${this._generateBtn(t.regenerate, t.tips.regenerate)}
       <table><thead><tr><th>${t.col_order}</th><th>${t.col_name}</th><th>${t.col_room}</th><th>${t.col_kind}</th>
@@ -743,61 +752,91 @@ class Hue2ZhaPanel extends HTMLElement {
     const t = this.t;
     const what = t.log_events[e.event] ? t.log_events[e.event](e) : e.event;
     const detail = typeof e.detail === "string" ? e.detail : "";
-    return `<li><small>${esc(new Date(e.at).toLocaleTimeString())}</small> ${esc(what)}${detail && e.event !== "transition" ? ` — ${esc(detail)}` : ""}</li>`;
+    return `<li><small>${esc(new Date(e.at).toLocaleTimeString(this._lang))}</small> ${esc(what)}${detail && e.event !== "transition" ? ` — ${esc(detail)}` : ""}</li>`;
   }
 
-  // Sticky card: mode, buttons, current device, what the next click does, progress, last actions.
-  _runSection() {
+  _runView() {
     const t = this.t, st = this._state, plan = st.plan, run = st.run;
-    if (!plan) return "";
-    if (!this._env.can_run) this._dry = true;
     const items = (id) => (st.simulation && st.simulation.items[id]) || plan.items[id];
     const total = st.execution_order.length;
     const done = st.execution_order.filter((id) => ["restored", "skipped"].includes(items(id).state)).length;
-    const cur = this._current();
     const idle = ["idle", "done"].includes(run.status);
-    const dry = idle ? this._dry : run.dry_run;
-    const c = (n) => this._ctl(n);
-    const start = c("start");
+    const dry = idle && !st.simulation ? this._dry : run.dry_run;
     const helpKey = run.status === "paused" ? (run.paused_reason === "restart" ? "paused_restart" : "paused_user")
       : run.status === "done" && run.dry_run && st.simulation ? "done_sim" : run.status;
+    return { t, st, plan, run, total, done, idle, dry, helpKey, cur: this._current(), c: (n) => this._ctl(n) };
+  }
+
+  _runBtn(name, v) {
+    const t = this.t, ctl = v.c(name);
+    const label = name === "resume" && v.run.status === "waiting_user" ? t.resume_done : t[name];
+    const tip = name === "resume" && v.run.status === "waiting_user" ? t.tips.resume_waiting
+      : name === "start" && ctl.note === "ends_simulation" ? t.tips.start_ends_sim : t.tips[name];
+    return this._btn(name, label, { disabled: !ctl.enabled, tip, why: this._why(ctl.reason) });
+  }
+
+  _hasRun() {
+    const st = this._state;
+    return Boolean(st && st.plan && (st.run.status !== "idle" || st.simulation));
+  }
+
+  // Compact sticky status bar (not a numbered section): only while a run or a simulation exists.
+  // Mode, status, progress, current device, what the next click does, and the actions possible now.
+  _runBar() {
+    if (!this._hasRun()) return "";
+    const v = this._runView(), t = v.t;
+    const actions = ["next", "pause", "resume"].filter((n) => v.c(n).enabled).map((n) => this._runBtn(n, v)).join("");
+    const gesture = v.run.status === "waiting_user" && v.cur
+      ? `<span class="next-step gesture"><b>${t.action_needed}${t.colon}</b> ${esc(t.steps.pairing(v.cur.pairing))}</span>` : "";
+    const next = gesture || (v.cur ? `<span class="next-step"><b>${t.next_label}${t.colon}</b> ${esc(this._nextStepText(v.cur, v.dry))}</span>` : "");
+    return `<div class="run-bar ${v.dry ? "sim" : "real"}" role="status">
+      <div class="mode-banner ${v.dry ? "sim" : "real"}">${v.dry ? t.banner_sim : t.banner_real}</div>
+      <div class="bar-line"><b>${esc(t.run_status[v.run.status] || v.run.status)}</b>
+        <progress max="${v.total || 1}" value="${v.done}"></progress> ${v.done} / ${v.total}
+        ${v.cur ? `· <ha-icon class="dev" icon="${esc(iconOf(v.cur))}"></ha-icon> <b>${esc(v.cur.name)}</b> (${esc(v.cur.room || t.no_room)})` : ""}
+        <span class="bar-actions">${actions}${this._btn("goto_run", t.bar_details, { tip: t.tips.goto_run })}</span></div>
+      <div class="bar-line">${next || `<span class="run-help">${esc(t.run_help[v.helpKey] || "")}</span>`}</div>
+    </div>`;
+  }
+
+  // 3. Run, in the flow after the plan: options, all run buttons, status explained, device detail, log.
+  _runSection() {
+    const t = this.t, st = this._state;
+    if (!st.plan) return `<section class="run none"><h2>${t.run}</h2><p class="hint">${t.run_needs_plan}</p></section>`;
+    if (!this._env.can_run) this._dry = true;
+    const v = this._runView();
     let prompt = "";
-    if (run.status === "waiting_user" && cur) {
-      const last = (run.log || []).slice(-1)[0];
+    if (v.run.status === "waiting_user" && v.cur) {
+      const last = (v.run.log || []).slice(-1)[0];
       prompt = last && last.event === "join_timeout" ? `<p class="warn">${t.join_timeout}</p>`
-        : `<p class="warn gesture"><b>${t.action_needed} — ${esc(cur.name)}</b><br>${esc(t.steps.pairing(cur.pairing))}</p>`;
+        : `<p class="warn gesture"><b>${t.action_needed} — ${esc(v.cur.name)}</b><br>${esc(t.steps.pairing(v.cur.pairing))}</p>`;
     }
-    const resumeTip = run.status === "waiting_user" ? t.tips.resume_waiting : t.tips.resume;
-    const optWhy = this._why("run_options");
-    const curBlock = cur ? `<div class="current-dev"><ha-icon class="dev" icon="${esc(iconOf(cur))}"></ha-icon>
-        <b>${esc(cur.name)}</b> · ${esc(cur.room || t.no_room)} · <small>${esc(cur.model_id || "")}</small>
-        · <span class="state ${esc(cur.state)}">${esc(t.states[cur.state] || cur.state)}</span>
-        ${this._btn("goto_current", t.show_in_plan, { tip: t.tips.goto_current })}
-        <p class="next-step"><b>${t.next_label} :</b> ${esc(this._nextStepText(cur, dry))}</p></div>`
-      : `<p class="current-dev">${t.no_current}</p>`;
-    const recent = (run.log || []).slice(-5).reverse().map((e) => this._logLine(e)).join("");
-    const full = (run.log || []).slice(-40).reverse().map((e) => this._logLine(e)).join("");
-    return `<section class="run-card ${dry ? "sim" : "real"}">
-      <div class="mode-banner ${dry ? "sim" : "real"}">${dry ? t.banner_sim : t.banner_real}</div>
+    const optWhy = this._why("run_options"), optOff = !v.idle;
+    const modeTip = this._tipText(t.tips.mode, optOff, optWhy);
+    const curBlock = v.cur ? `<div class="current-dev"><ha-icon class="dev" icon="${esc(iconOf(v.cur))}"></ha-icon>
+        <b>${esc(v.cur.name)}</b> · ${esc(v.cur.room || t.no_room)} · <small>${esc(v.cur.model_id || "")}</small>
+        · <span class="state ${esc(v.cur.state)}">${esc(t.states[v.cur.state] || v.cur.state)}</span>
+        ${this._btn("goto_current", t.show_in_plan, { tip: t.tips.goto_current })}</div>` : "";
+    const recent = (v.run.log || []).slice(-5).reverse().map((e) => this._logLine(e)).join("");
+    const full = (v.run.log || []).slice(-40).reverse().map((e) => this._logLine(e)).join("");
+    return `<section class="run ${v.dry ? "sim" : "real"}" id="run">
       <h2>${t.run}</h2>
+      <div class="mode-banner ${v.dry ? "sim" : "real"}">${v.dry ? t.banner_sim : t.banner_real}</div>
       <div class="options">
-        <label title="${esc(this._tipText(t.tips.mode, !idle, optWhy))}">${t.mode} <select data-act="mode" ${idle ? "" : "disabled"}
-          title="${esc(this._tipText(t.tips.mode, !idle, optWhy))}" aria-label="${esc(`${t.mode}: ${this._tipText(t.tips.mode, !idle, optWhy)}`)}">
+        <label title="${esc(modeTip)}">${t.mode} <select data-act="mode" ${optOff ? "disabled" : ""}
+          title="${esc(modeTip)}" aria-label="${esc(`${t.mode}: ${modeTip}`)}">
           <option value="step" ${this._mode === "step" ? "selected" : ""}>${t.step}</option>
           <option value="auto" ${this._mode === "auto" ? "selected" : ""}>${t.auto}</option></select></label>
-        ${this._box("dry", ` ${t.dry_run}`, { checked: dry, disabled: !idle || !this._env.can_run, tip: t.tips.dry,
+        ${this._box("dry", ` ${t.dry_run}`, { checked: v.dry, disabled: optOff || !this._env.can_run, tip: t.tips.dry,
           why: !this._env.can_run ? this._why("no_zha_real") : optWhy })}
       </div>
       <div class="buttons">
-        ${this._btn("start", t.start, { disabled: !start.enabled, tip: start.note === "ends_simulation" ? t.tips.start_ends_sim : t.tips.start, why: this._why(start.reason) })}
-        ${this._btn("next", t.next, { disabled: !c("next").enabled, tip: t.tips.next, why: this._why(c("next").reason) })}
-        ${this._btn("pause", t.pause, { disabled: !c("pause").enabled, tip: t.tips.pause, why: this._why(c("pause").reason) })}
-        ${this._btn("resume", run.status === "waiting_user" ? t.resume_done : t.resume, { disabled: !c("resume").enabled, tip: resumeTip, why: this._why(c("resume").reason) })}
-        ${c("simulation") === true ? this._btn("end_simulation", t.end_simulation, { disabled: !c("end_simulation").enabled, tip: t.tips.end_simulation, why: this._why(c("end_simulation").reason) }) : ""}
-        ${!idle || c("generate").reason === "plan_in_progress" ? this._btn("reset_plan", t.reset_plan, { disabled: !c("reset_plan").enabled, tip: t.tips.reset_plan, why: this._why(c("reset_plan").reason) }) : ""}
+        ${["start", "next", "pause", "resume"].map((n) => this._runBtn(n, v)).join("")}
+        ${v.c("simulation") === true ? this._btn("end_simulation", t.end_simulation, { disabled: !v.c("end_simulation").enabled, tip: t.tips.end_simulation, why: this._why(v.c("end_simulation").reason) }) : ""}
+        ${!v.idle || v.c("generate").reason === "plan_in_progress" ? this._btn("reset_plan", t.reset_plan, { disabled: !v.c("reset_plan").enabled, tip: t.tips.reset_plan, why: this._why(v.c("reset_plan").reason) }) : ""}
       </div>
-      <p>${t.status} : <b>${esc(t.run_status[run.status] || run.status)}</b> — <span class="run-help">${esc(t.run_help[helpKey] || "")}</span></p>
-      <p><progress max="${total || 1}" value="${done}"></progress> ${done} / ${total}</p>
+      <p>${t.status}${t.colon} <b>${esc(t.run_status[v.run.status] || v.run.status)}</b> — <span class="run-help">${esc(t.run_help[v.helpKey] || "")}</span></p>
+      <p><progress max="${v.total || 1}" value="${v.done}"></progress> ${v.done} / ${v.total}</p>
       ${curBlock}
       ${prompt}
       ${recent ? `<h3>${t.recent}</h3><ul class="log recent">${recent}</ul>
@@ -809,7 +848,7 @@ class Hue2ZhaPanel extends HTMLElement {
     if (!this._hass) return;
     const t = this.t;
     const body = this._state
-      ? this._emptySection() + this._backupSection() + this._runSection() + this._planSection() + this._diagSection()
+      ? this._emptySection() + this._runBar() + this._backupSection() + this._planSection() + this._runSection() + this._diagSection()
       : `<p><span class="spinner"></span> ${t.busy}</p>`;
     const toasts = this._toasts.map((x) => `<div class="toast ${x.kind}" role="${x.kind === "error" ? "alert" : "status"}">
       <span>${x.html}</span><button class="x" data-act="close_toast" data-id="${x.id}" title="${esc(t.tips.close)}" aria-label="${esc(t.tips.close)}">×</button></div>`).join("");
@@ -820,9 +859,13 @@ class Hue2ZhaPanel extends HTMLElement {
       a.cta { display: inline-block; margin: 0 0 8px; padding: 6px 12px; border-radius: 8px; background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); text-decoration: none; }
       table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: 6px; border-bottom: 1px solid var(--divider-color, #ddd); vertical-align: top; }
       tr.room td { background: var(--secondary-background-color, #f2f2f2); padding-top: 10px; } tr.room label { font-size: 15px; margin-right: 8px; }
-      section.run-card { position: sticky; top: 0; z-index: 5; max-height: 45vh; overflow: auto; border: 3px solid #1565c0; }
-      section.run-card.real { border-color: #c62828; }
-      .mode-banner { margin: -12px -16px 8px; padding: 8px 16px; font-weight: bold; color: #fff; background: #1565c0; border-radius: 9px 9px 0 0; letter-spacing: .02em; }
+      .run-bar { position: sticky; top: 0; z-index: 5; margin: 0 0 12px; border-radius: 12px; overflow: hidden; background: var(--card-background-color, #fff);
+        box-shadow: 0 2px 8px rgba(0,0,0,.25); border: 2px solid #1565c0; } .run-bar.real { border-color: #c62828; }
+      .run-bar .mode-banner { margin: 0; border-radius: 0; padding: 4px 12px; font-size: 13px; }
+      .bar-line { padding: 4px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; } .bar-line progress { width: 120px; }
+      .bar-actions { margin-left: auto; } .bar-line .next-step { margin: 0; font-size: 14px; }
+      section.run { border-top: 4px solid #1565c0; } section.run.none { border-top: 0; } td { white-space: normal; } section.run.real { border-top-color: #c62828; }
+      .mode-banner { margin: 0 0 8px; padding: 6px 12px; font-weight: bold; color: #fff; background: #1565c0; border-radius: 8px; }
       .mode-banner.real { background: #c62828; }
       .current-dev { padding: 8px; border-radius: 8px; background: var(--secondary-background-color, #f5f5f5); }
       .next-step { margin: 6px 0 0; font-size: 15px; } .gesture { font-size: 15px; } .buttons button { font-size: 14px; padding: 4px 10px; }

@@ -123,7 +123,7 @@ def test_panel_in_headless_chrome(tmp_path, socket_enabled) -> None:
     assert match, out[-2000:]
     results = json.loads(match.group(1).replace("&quot;", '"'))
     failures = {k: v for k, v in results.items() if v != "ok"}
-    assert len(results) >= 35 and not failures, failures
+    assert len(results) >= 36 and not failures, failures
 
 
 class _Quiet(SimpleHTTPRequestHandler):

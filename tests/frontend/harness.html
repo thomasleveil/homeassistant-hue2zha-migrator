@@ -377,5 +377,14 @@ await test("no_english_left_in_french", async () => {
   }
 });
 
+await test("english_typography_and_waiting_gesture_in_bar", async () => {
+  const p = mount({ base: states.run_real_waiting }); await sleep(30);
+  const text = [...p.el.shadowRoot.children].filter((e) => e.tagName !== "STYLE").map((e) => e.textContent).join(" ");
+  assert(!/[A-Za-z] :/.test(text), `French-style colon in English: ${(text.match(/.{20}[A-Za-z] :.{10}/) || [""])[0]}`);
+  assert(/reset/i.test(p.q(".run-bar .gesture").textContent), "gesture instruction missing from the bar");
+  const id = states.run_real_waiting.plan.order[0];
+  assert(!p.q(`[data-act="retry"][data-id="${id}"]`), "retry shown for a device that did not fail");
+});
+
 document.getElementById("result").textContent = JSON.stringify(results);
 </script></body></html>
