@@ -82,7 +82,8 @@ def test_migrated_button_toggles_cycles_time_slots_and_dims_like_hue() -> None:
     assert set(scenes) == {"hue2zha_sejour_cuisine_day", "hue2zha_sejour_cuisine_night"}
     day = scenes["hue2zha_sejour_cuisine_day"]
     assert day["name"] == "hue2zha – Séjour+Cuisine Day"
-    assert day["entities"]["light.lamp_a"] == {"state": "on", "brightness": 254, "color_temp_kelvin": 4000}
+    assert day["entities"]["light.lamp_a"] == {"state": "on", "brightness": 254, "color_mode": "color_temp", "color_temp_kelvin": 4000}
+    assert day["entities"]["light.kitchen"]["color_mode"] == "xy"
     assert day["entities"]["light.lamp_b"]["brightness"] == 127
     assert day["entities"]["light.kitchen"]["xy_color"] == [0.3, 0.3]
     assert scenes["hue2zha_sejour_cuisine_night"]["entities"]["light.lamp_b"] == {"state": "off"}

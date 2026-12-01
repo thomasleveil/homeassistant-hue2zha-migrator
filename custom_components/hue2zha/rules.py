@@ -124,10 +124,10 @@ class _Gen:
             if (a.get("dimming") or {}).get("brightness") is not None:
                 st["brightness"] = max(self.floor(lid), min(254, round(a["dimming"]["brightness"] * 2.54)))
             if (a.get("color_temperature") or {}).get("mirek"):
-                st["color_temp_kelvin"] = round(1_000_000 / a["color_temperature"]["mirek"])
+                st |= {"color_mode": "color_temp", "color_temp_kelvin": round(1_000_000 / a["color_temperature"]["mirek"])}
             elif (a.get("color") or {}).get("xy"):
                 xy = a["color"]["xy"]
-                st["xy_color"] = [round(xy["x"], 4), round(xy["y"], 4)]
+                st |= {"color_mode": "xy", "xy_color": [round(xy["x"], 4), round(xy["y"], 4)]}
             entities[ent] = st
         return entities, partial, res
 
