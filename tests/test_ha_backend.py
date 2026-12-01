@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 
+import pytest
 import yaml
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
@@ -12,6 +13,7 @@ from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry, async_mock_service
 
 from custom_components.hue2zha.backend import HABackend
+from custom_components.hue2zha.runner import RunError
 
 MAC = "00:17:88:01:fe:00:00:01"
 PREVIOUS = {"preset": "powerfail", "on": {"mode": "previous"}, "dimming": {"mode": "previous"},
@@ -93,6 +95,20 @@ async def test_create_rules_writes_automations_yaml_and_reloads(hass: HomeAssist
     await backend.create_rules([prop])  # same id: replaced, never duplicated
     data = yaml.safe_load((tmp_path / "automations.yaml").read_text())
     assert [a["id"] for a in data] == ["mine", "hue2zha_x"] and data[1]["alias"].endswith("(v2)")
+
+
+async def test_create_rules_refuses_while_helpers_are_missing(hass: HomeAssistant, tmp_path) -> None:
+    """Helpers (input_number, input_boolean…) are created by the panel through the standard helper API."""
+    hass.config.config_dir = str(tmp_path)
+    async_mock_service(hass, "automation", "reload")
+    helper = {"domain": "input_boolean", "name": "hue2zha b variation montante",
+              "entity_id": "input_boolean.hue2zha_b_variation_montante", "config": {}, "value": None}
+    prop = {"id": "hue2zha_x", "helpers": [helper], "config": {"id": "hue2zha_x", "alias": "x", "triggers": [], "actions": []}}
+    with pytest.raises(RunError) as err:
+        await _backend(hass).create_rules([prop])
+    assert err.value.reason == "helpers_missing" and not (tmp_path / "automations.yaml").exists()
+    hass.states.async_set("input_boolean.hue2zha_b_variation_montante", "off")
+    assert (await _backend(hass).create_rules([prop]))["created"] == ["hue2zha_x"]
 
 
 async def test_create_rules_writes_the_scenes_first(hass: HomeAssistant, tmp_path) -> None:
