@@ -96,3 +96,11 @@ def test_hue2zha_objects_in_ha_that_the_backup_does_not_produce() -> None:
     ha = _ha([MANUAL, {"id": "other", "alias": "x", "triggers": []}], [SCENE_WITH_CORNER, {"id": "hue2zha_old", "name": "old", "entities": {}}])
     extra = extra_in_ha([GEN], ha)
     assert extra == {"automations": [], "scenes": ["hue2zha_old"]}  # the manual one is matched (same remote)
+
+
+def test_a_zha_event_automation_keyed_by_ieee_is_on_the_same_remote() -> None:
+    by_ieee = {"id": "mine", "alias": "zha_event by ieee",
+               "triggers": [{"trigger": "event", "event_type": "zha_event", "event_data": {"device_ieee": "00:17:88:01:0b:00:00:01"}}]}
+    ha = _ha([by_ieee]) | {"device_aliases": {"00:17:88:01:0b:00:00:01": ZHA}}
+    row = audit_rules([GEN], ha)["hue2zha_b1"]
+    assert row["status"] == "conflict" and [a["id"] for a in row["automations"]] == ["mine"]
