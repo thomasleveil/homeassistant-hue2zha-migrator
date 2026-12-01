@@ -93,7 +93,7 @@ def test_migrated_button_toggles_cycles_time_slots_and_dims_like_hue() -> None:
     assert set(variables["lights"]) == {"light.lamp_a", "light.lamp_b", "light.kitchen"}
     assert "0 if 420 <= m < 1320 else 1" in variables["slot"]
     text = str(cfg)
-    assert "| float(0) | int" in text and "| int(0) +" not in text  # '4.0' | int(0) gives 0 in HA
+    assert "| float(-1) | int(-1)" in text and "| int(0) +" not in text  # '4.0' | int(0) gives 0 in HA
     helpers = {hp["entity_id"]: hp for hp in p["helpers"]}
     # index and cycle window shared by every remote of these lights; the rest per remote
     assert set(helpers) == {"input_number.hue2zha_sejour_cuisine_index_scene", "input_number.hue2zha_sejour_cuisine_fenetre_cycle",

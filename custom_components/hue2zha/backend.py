@@ -184,6 +184,13 @@ class HABackend:
             current = ent_reg.async_get_entity_id("light", "hue", uid)
             if current:
                 ctx["light_entities"][uid] = current
+        dev_reg = dr.async_get(self.hass)
+        for b in (self.backup or {}).get("bridges", []):  # devices without entities (Green Power Tap)
+            for r in b.get("resources", []):
+                if r.get("type") == "device" and r["id"] not in ctx["hue_device_ids"]:
+                    device = dev_reg.async_get_device(identifiers={("hue", r["id"])})
+                    if device:
+                        ctx["hue_device_ids"][r["id"]] = device.id
         for item in plan["items"].values():
             if item["hue_device_id"] not in migrated or not item.get("mac"):
                 continue
@@ -226,6 +233,7 @@ class HABackend:
         from .rules import slug
         from .runner import RunError
 
+        proposals = [p for p in proposals if not p.get("disabled")]  # disabled on Hue: listed, never created
         missing = sorted({h["entity_id"] for p in proposals for h in p.get("helpers") or []
                           if self.hass.states.get(h["entity_id"]) is None})
         if missing:  # created first by the panel (Settings > Helpers API); without them the automation half-works

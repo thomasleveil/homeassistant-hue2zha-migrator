@@ -75,8 +75,9 @@ def test_rwl021_dimmer_on_cycles_off_toggles_plus_minus_step_and_hold() -> None:
 def test_scene_index_shared_by_remotes_driving_the_same_lights() -> None:
     h, k1, k2, dim, _ = _kitchen()
     btn = h.button("Bouton cuisine", "Cuisine")
-    bright = next(r for r in h.resources if r.get("type") == "scene" and r["metadata"]["name"] == "Lumineux")
-    h.accessory("Smart button cuisine", btn, {1: {"on_short_release": {TBE: {"slots": h.slots((7, 0, [bright])),
+    bright, dimmed = (next(r for r in h.resources if r.get("type") == "scene" and r["metadata"]["name"] == n)
+                      for n in ("Lumineux", "Atténué"))
+    h.accessory("Smart button cuisine", btn, {1: {"on_short_release": {TBE: {"slots": h.slots((7, 0, [bright]), (20, 0, [dimmed])),
                                                                          "with_off": {"enabled": True}}}}},
                 where=h.where(h.room("Cuisine")))
     props = generate(h.resources, _ctx(h, [k1, k2], [k1, k2, dim, btn], zha={dim["id"]: "d", btn["id"]: "b"}))

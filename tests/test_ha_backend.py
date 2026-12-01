@@ -165,3 +165,14 @@ async def test_rules_use_the_current_entity_ids_of_lights_left_on_hue(hass: Home
     b = HABackend(hass, bridges={}, backup=backup)
     ctx = b.rules_context(set(), {"items": {}})
     assert ctx["light_entities"]["light-k"] == "light.cuisine_renamed"
+
+
+async def test_rules_find_the_hue_device_of_a_tap_without_entities(hass: HomeAssistant) -> None:
+    """A Green Power Tap has no entity in the backup: its Home Assistant device comes from the registry
+    (Hue identifiers are the v2 device ids), else its hue_event trigger had no device."""
+    hue = MockConfigEntry(domain="hue", title="Hue")
+    hue.add_to_hass(hass)
+    dev = dr.async_get(hass).async_get_or_create(config_entry_id=hue.entry_id, identifiers={("hue", "dev-tap")})
+    backup = {"bridges": [{"entry_id": "e", "resources": [{"id": "dev-tap", "type": "device", "services": []}]}], "ha": {"devices": {}}}
+    ctx = HABackend(hass, bridges={}, backup=backup).rules_context(set(), {"items": {}})
+    assert ctx["hue_device_ids"]["dev-tap"] == dev.id
