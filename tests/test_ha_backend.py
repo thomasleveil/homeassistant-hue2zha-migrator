@@ -93,3 +93,36 @@ async def test_create_rules_writes_automations_yaml_and_reloads(hass: HomeAssist
     await backend.create_rules([prop])  # same id: replaced, never duplicated
     data = yaml.safe_load((tmp_path / "automations.yaml").read_text())
     assert [a["id"] for a in data] == ["mine", "hue2zha_x"] and data[1]["alias"].endswith("(v2)")
+
+
+async def test_create_rules_writes_the_scenes_first(hass: HomeAssistant, tmp_path) -> None:
+    hass.config.config_dir = str(tmp_path)
+    scene_reloads = async_mock_service(hass, "scene", "reload")
+    async_mock_service(hass, "automation", "reload")
+    scene = {"id": "hue2zha_s1", "name": "Séjour Lecture", "entities": {"light.lamp_a": {"state": "on", "brightness": 200}}}
+    prop = {"id": "hue2zha_x", "scenes": [scene], "config": {"id": "hue2zha_x", "alias": "x", "triggers": [],
+            "actions": [{"action": "scene.turn_on", "target": {"entity_id": "scene.sejour_lecture"}}]}}
+    out = await _backend(hass).create_rules([prop])
+    assert out["scenes"] == ["hue2zha_s1"] and len(scene_reloads) == 1
+    assert yaml.safe_load((tmp_path / "scenes.yaml").read_text()) == [scene]
+
+
+async def test_restore_renames_battery_and_secondary_entities(hass: HomeAssistant) -> None:
+    entry = _zha(hass)
+    dev = dr.async_get(hass).async_get_or_create(config_entry_id=entry.entry_id, connections={(dr.CONNECTION_ZIGBEE, MAC)},
+                                                 manufacturer="Signify Netherlands B.V.", model="RDM005")
+    reg = er.async_get(hass)
+    reg.async_get_or_create("sensor", "zha", "b", device_id=dev.id, config_entry=entry, original_device_class="battery",
+                            suggested_object_id="signify_netherlands_b_v_rdm005_battery")
+    reg.async_get_or_create("sensor", "zha", "r", device_id=dev.id, config_entry=entry,
+                            suggested_object_id="signify_netherlands_b_v_rdm005_rssi")
+    reg.async_get_or_create("sensor", "zha", "l", device_id=dev.id, config_entry=entry,
+                            suggested_object_id="signify_netherlands_b_v_rdm005_lqi")
+    item = {"mac": MAC, "ha": {"name": "bouton bureau", "area": None,
+                               "entity_ids": ["event.bouton_bureau_button_1", "sensor.bouton_bureau_battery",
+                                              "sensor.bouton_bureau_zigbee_connectivity"]}}
+    result = await _backend(hass).restore(item)
+    ids = {e.entity_id for e in er.async_entries_for_device(reg, dev.id, True)}
+    assert ids == {"sensor.bouton_bureau_battery", "sensor.bouton_bureau_rssi", "sensor.bouton_bureau_lqi"}
+    assert set(result["hue_only"]) == {"event.bouton_bureau_button_1", "sensor.bouton_bureau_zigbee_connectivity"}
+    assert result["manual"] == []

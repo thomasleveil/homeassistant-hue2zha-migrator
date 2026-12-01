@@ -196,7 +196,8 @@ class LoggingHueApi:
 class LoggedBackend:
     """Wraps a runner backend (dry-run or real): one log entry per step, with run, device and mode."""
 
-    STEPS = ("backup_contains", "hue_device_present", "remove_from_hue", "permit_join", "zha_joined", "restore")
+    STEPS = ("backup_contains", "hue_device_present", "remove_from_hue", "permit_join", "wait_joined", "restore",
+             "apply_settings", "create_rules", "verify")
 
     def __init__(self, backend: Any, oplog: OpLog | None, run: dict) -> None:
         self._backend = backend

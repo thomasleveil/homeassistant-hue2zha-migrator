@@ -104,10 +104,10 @@ class HueHome:
         self.resources.append(z)
         return z
 
-    def scene(self, name: str, room: str, states: dict) -> dict:
-        """states: {light device: {"on": bool, "brightness": %, "mirek": int, "xy": (x, y)}}"""
+    def scene(self, name: str, room: str, states: list[tuple[dict, dict]]) -> dict:
+        """states: [(light device, {"on": bool, "brightness": %, "mirek": int, "xy": (x, y)})]"""
         actions = []
-        for dev, st in states.items():
+        for dev, st in states:
             a = {"on": {"on": st.get("on", True)}}
             if "brightness" in st:
                 a["dimming"] = {"brightness": st["brightness"]}

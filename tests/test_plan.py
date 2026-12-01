@@ -144,10 +144,10 @@ def test_state_machine() -> None:
     plan = build_plan([_bridge(h)])
     item = plan["items"][plan["order"][0]]
 
-    for state in ("backup_done", "removing_from_hue", "waiting_pairing", "joined_zha", "restored"):
+    for state in ("backup_done", "removing_from_hue", "waiting_pairing", "joined_zha", "configured", "restored"):
         transition(item, state, now="t")
     assert [e["state"] for e in item["history"]] == [
-        "backup_done", "removing_from_hue", "waiting_pairing", "joined_zha", "restored"]
+        "backup_done", "removing_from_hue", "waiting_pairing", "joined_zha", "configured", "restored"]
     with pytest.raises(InvalidTransition):
         transition(item, "pending")
 

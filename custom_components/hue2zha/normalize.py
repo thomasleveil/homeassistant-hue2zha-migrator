@@ -55,6 +55,7 @@ def normalize(resources: list[dict]) -> dict[str, Any]:
     power = _owned_by(by_type, "device_power")
     zgp = _owned_by(by_type, "zgp_connectivity")
     motion_res = _owned_by(by_type, "motion")
+    light_res = _owned_by(by_type, "light")
 
     device_room: dict[str, str] = {}
     light_owner = {lid: (l.get("owner") or {}).get("rid") for lid, l in by_type.get("light", {}).items()}
@@ -104,6 +105,7 @@ def normalize(resources: list[dict]) -> dict[str, Any]:
             "battery": (power[dev["id"]][0].get("power_state") if has_battery else None),
             "services": services,
             "lights": [s["rid"] for s in dev.get("services", []) if s["rtype"] == "light"],
+            "powerup": next((l.get("powerup") for l in light_res.get(dev["id"], []) if l.get("powerup")), None),
             "motion_sensitivity": next((m.get("sensitivity", {}).get("sensitivity")
                                         for m in motion_res.get(dev["id"], [])), None),
         })

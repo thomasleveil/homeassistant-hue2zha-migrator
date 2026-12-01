@@ -15,14 +15,15 @@ PLAN_VERSION = 1
 LOW_BATTERY_THRESHOLD = 15
 ROUTER_CATEGORIES = {"light", "plug", "router_other"}
 
-STATES = ("pending", "backup_done", "removing_from_hue", "waiting_pairing", "joined_zha",
+STATES = ("pending", "backup_done", "removing_from_hue", "waiting_pairing", "joined_zha", "configured",
           "restored", "failed", "skipped")
 TRANSITIONS: dict[str, set[str]] = {
     "pending": {"backup_done", "skipped", "failed"},
     "backup_done": {"removing_from_hue", "skipped", "failed"},
     "removing_from_hue": {"waiting_pairing", "failed"},
     "waiting_pairing": {"joined_zha", "skipped", "failed"},
-    "joined_zha": {"restored", "failed"},
+    "joined_zha": {"configured", "failed"},  # configured: name, area, entity IDs and settings restored
+    "configured": {"restored", "failed"},  # restored: automations reviewed (created or left for later), verified
     "restored": set(),
     "failed": {"pending", "skipped"},  # skipped: the user gives up on it (state left to check by hand)
     "skipped": {"pending"},
@@ -152,6 +153,7 @@ def _item(bridge: dict, dev: dict, zha_macs: set[str], threshold: int) -> dict:
         "warnings": [], "state": "pending", "error": None, "history": [],
         "pairing": _pairing(dev, category),
         "icon": icon_for(dev.get("model_id"), dev.get("archetype"), category),
+        "settings": {"powerup": dev.get("powerup"), "motion_sensitivity": dev.get("motion_sensitivity")},
     }
     item["needs_user_action"] = item["pairing"]["method"] in MANUAL_PAIRING
     if category == "green_power":
