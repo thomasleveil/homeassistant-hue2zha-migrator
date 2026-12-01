@@ -55,7 +55,7 @@ panneau en/fr), état et historique.
 ### Machine à états par appareil
 
 ```
-pending → backup_done → removing_from_hue → waiting_pairing → joined_zha → restored
+pending → backup_done → removing_from_hue → waiting_pairing → joined_zha → configured → restored
    │            │                                  │              │
    └──────── skipped ◄─────────────────────────────┘              │
  tout état non terminal ─────────► failed ──(réessayer)──► pending
@@ -67,9 +67,11 @@ Chaque transition est vérifiée (table `TRANSITIONS`), horodatée et rejouable 
 - `removing_from_hue` : si l'appareil n'est plus sur le bridge, on ne refait pas la suppression.
 - `waiting_pairing` → `joined_zha` : on constate la présence de l'IEEE (= MAC Hue) dans ZHA ;
   si elle y est déjà, on avance sans rien faire.
-- `restored` : nom, zone, entity_ids appliqués s'ils ne le sont pas déjà.
-Au redémarrage de HA, une exécution « running » repasse en « paused » : jamais de reprise
-automatique sans l'utilisateur.
+- `configured` : nom, zone, entity_ids appliqués (entités secondaires renommées d'après l'appareil),
+  puis réglages Hue écrits (avec relecture).
+- `restored` : automatisations créées ou reportées, vérification faite.
+Au redémarrage de HA, une exécution en cours repasse en « attend votre clic » (`paused_reason:
+restart`) : jamais de reprise automatique sans l'utilisateur.
 
 ## Plan par défaut (modifiable)
 
@@ -113,19 +115,67 @@ Pour chaque appareil, le panneau liste ce qui sera fait :
 
 ## Exécution
 
-- **Pas à pas** : chaque clic « Étape suivante » fait une seule transition.
-- **Automatique** : enchaîne les transitions ; s'arrête quand une action physique est
-  nécessaire (reset d'un appareil sur pile), quand la MAC n'arrive pas avant le délai, en
-  cas d'erreur, ou sur « Pause ». « Reprendre » relance la boucle.
-- Progression : événement bus `hue2zha_progress` et abonnement WebSocket
-  `hue2zha/subscribe` (état du run + item modifié).
+Deux boucles. **Externe** : un appareil à la fois, sur clic « Migrer cet appareil » (statut
+`ready`). **Interne** : les étapes `check_backup`, `remove_from_hue`, `permit_join`, `wait_join`,
+`restore`, `settings`, `rules`, `verify` s'enchaînent sans clic (`running`). L'état de chaque étape
+(`todo` / `active` / `done` / `failed` / `timeout` / `skipped`) et le point humain qu'elle demande
+sont calculés par `runner.progress()` et envoyés au panneau dans l'état.
+
+- `wait_join` : détection par événements (`EVENT_DEVICE_REGISTRY_UPDATED`,
+  `EVENT_ENTITY_REGISTRY_UPDATED`) : appareil ZHA portant la MAC + au moins une entité, puis 3 s
+  (`SETTLE`) pour laisser ZHA créer les autres. Délai 300 s → statut `timeout` (journalisé en
+  *warning*, pas en erreur) ; « Attendre encore » rouvre l'appairage sans re-supprimer.
+- `rules` : propositions générées depuis les behaviors Hue ; statut `review` jusqu'à « Créer » ou
+  « Plus tard ». Une automatisation est proposée une seule fois, à son appareil source, ou au dernier
+  de ses appareils à migrer.
+- Échec : `failed_step` mémorisé ; « Réessayer » reprend à cette étape.
+- Progression : événement bus `hue2zha_progress` et abonnement WebSocket `hue2zha/subscribe`.
 
 ### Points de confirmation
 
-1. sauvegarde faite et téléchargeable (obligatoire, sinon refus de lancer) ;
+1. sauvegarde faite (obligatoire, sinon refus de lancer) ;
 2. confirmation des piles faibles ;
 3. passage en mode réel : `dry_run: false` + `confirm: "MIGRATE"` ; sinon tout est simulé ;
-4. pour chaque appareil nécessitant un geste (reset), attente du clic de l'utilisateur.
+4. par appareil, le clic « Migrer » vaut confirmation de la suppression du bridge
+   (`confirm_remove: true` exigé côté serveur en réel) ;
+5. par appareil, la validation des automatisations générées. Le geste physique n'est jamais cliqué :
+   il est détecté.
+
+## Réglage Hue → équivalent HA/ZHA
+
+Légende : **couvert** (reproduit fidèlement), **approché** (comportement voisin, dit dans les notes
+de la proposition), **impossible** (signalé, rien n'est écrit).
+
+| Réglage Hue | Équivalent HA / ZHA | Statut |
+|---|---|---|
+| Nom de l'appareil, pièce | `name_by_user`, zone HA (registre des appareils) | couvert |
+| entity_id des entités Hue | renommage des entités ZHA (lumière, batterie, luminosité, température) | couvert |
+| Entités secondaires ZHA (`*_rssi`, `*_lqi`…) | renommées d'après le nom de l'appareil | couvert |
+| Entités propres à Hue (`event.*`, `*_zigbee_connectivity`) | aucune (listées « Hue seulement ») | impossible |
+| Powerup « safety » | valeurs écrites telles que la sauvegarde les décrit (`on`, luminosité, mirek) dans les attributs de démarrage | couvert |
+| Powerup « powerfail » / last_on_state | `start_up_on_off` = PreviousValue (0xFF), niveau 0xFF, temp. 0xFFFF (`zha.set_zigbee_cluster_attribute`, ep 11, relu après écriture) | couvert |
+| Powerup custom : on/off, niveau, température | attributs ZCL de démarrage correspondants | couvert |
+| Powerup custom : couleur xy | pas d'attribut de démarrage xy en ZCL : couleur précédente gardée (`powerup_color_xy_unsupported`) | impossible |
+| Sensibilité du capteur de mouvement | select ZHA `motion_sensitivity` (SML001 3 niveaux, SML002+ 5 niveaux) | couvert |
+| Seuils lumière du capteur (`dark_threshold`) | condition `numeric_state` lux = 10^((v−1)/10000) ; ≥ 65534 = toujours sombre | couvert |
+| Décalage lever/coucher (offset) | ignoré, heures fixes (`daylight_offset_ignored`) | approché |
+| Scène Hue | scène HA lumière par lumière : luminosité %×2,54, mirek → kelvin, xy, `color_mode` | couvert |
+| Luminosité 0 % d'une scène | plancher de la lampe : max(3, min_dim_level×2,54) ; jamais le niveau 1 (invisible en ZHA) | couvert |
+| Même créneau sur plusieurs pièces | une scène HA fusionnée (« hue2zha – Séjour+Cuisine Lecture ») | couvert |
+| Scène dynamique / effets | scène fixe, effets non recréés (`dynamic_scene_static`, `scene_effects_dropped`) | approché |
+| Smart scene | scène du premier créneau (`smart_scene_approx`) | approché |
+| Bouton : appui court, `time_based_extended` + `with_off` | 1er appui : tout éteint → scène du créneau courant, sinon extinction ; appuis suivants dans une fenêtre (input_number, 8 s) → créneau suivant (index en input_number, modulo) ; déclencheur `remote_button_short_press` seul | couvert |
+| Bouton : appui long `dim_alternate` | baisse d'abord, alternance à chaque relâchement (input_boolean sans `initial`), retour à la baisse après un appui court ou 10 s (input_number) ; plancher 3 | couvert |
+| Bouton : `dim_up` / `dim_down`, `all_off`, `recall_single` | `light.turn_on` ±15 %, `light.turn_off`, `scene.turn_on` | couvert |
+| Bouton : `scene_cycle` | première scène seulement (`scene_cycle_first_only`) | approché |
+| Bouton resté sur Hue (Tap Green Power…) | déclencheur `hue_event` ; seules les lampes migrées sont pilotées, le bridge garde les autres | couvert |
+| Règle de capteur : créneaux, extinction après N min | déclencheurs `state` on / off `for`, `choose` par créneau, mode `restart` | couvert |
+
+Les entrées d'aide (input_number, input_datetime, input_boolean) sont créées par le panneau via
+l'API standard des entrées (comme Paramètres > Entrées), seulement si elles manquent, sans valeur
+`initial` ; le serveur refuse de créer l'automatisation tant qu'elles manquent (`helpers_missing`).
+Les modèles Jinja lisent les input_number avec `| float(0) | int` (`'4.0' | int(0)` vaut 0 dans HA).
+Les scènes visent les entity_id finaux : entités ZHA après renommage, entités Hue actuelles (registre).
 
 ### Dry-run (par défaut)
 

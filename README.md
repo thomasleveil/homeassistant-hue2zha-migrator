@@ -23,29 +23,45 @@ HA, sans hypothèse sur les appareils. Conception détaillée : [docs/design.md]
    capteur, scènes et automatisations à recréer). Monter/descendre ou glisser-déposer, exclure,
    « garder à la fin » (lampes routeurs à garder côté Hue pour le maillage). Exclus d'office :
    appareils déjà dans ZHA, Green Power (Hue Tap). Piles faibles : confirmation demandée.
-3. **Exécution** : pas à pas ou automatique, pause/reprise, progression et journal en direct.
-   **Simulation (dry-run) par défaut** : rien n'est écrit, le journal décrit ce qui serait fait.
-   Le mode réel demande de décocher la simulation et de taper `MIGRATE`. Il n'a jamais été
-   essayé sur du vrai matériel (voir TODO.md).
+3. **Exécution**, en deux boucles :
+   - **par appareil** : une carte « Appareil N/M » (icône, nom, pièce, type, méthode d'appairage)
+     avec « Migrer cet appareil » / « Passer », et la file (faits ✓ / ensuite) ;
+   - **par étape** : un stepper (vérifier la sauvegarde → supprimer du bridge Hue → ouvrir
+     l'appairage → appairage détecté → nom/pièce/entity_id → réglages Hue → automatisations →
+     vérification), une icône par étape : à faire, en cours (spinner), fait (check verte),
+     échec (croix rouge + Réessayer/Passer).
 
-**Exécution en confiance.** Une barre de statut (non numérotée) reste collée en haut dès qu’une exécution ou simulation existe ; les sections sont 1. Sauvegarde, 2. Plan, 3. Exécution de l'écran : bandeau
-SIMULATION (bleu) ou MODE RÉEL (rouge), boutons, statut expliqué, progression x/N, appareil en cours
-(icône, nom, pièce, état) et **prochaine étape décrite avant de cliquer** (« Supprimer « Bureau » du
-bridge Hue — la lampe se réinitialise… »), dernières actions en clair. La ligne en cours est surlignée
-et la page la suit. En mode réel, la suppression du bridge et chaque geste physique demandé
-(reset d'un capteur…) sont confirmés.
+   Les étapes automatiques s'enchaînent seules. Il n'y a que deux points humains : le clic
+   « Migrer cet appareil » (en réel il confirme la suppression : DELETE sur le bridge Hue, après quoi
+   l'intégration Philips Hue retire d'elle-même l'appareil HA et ses entités) et le geste physique
+   (reset d'un capteur…), **détecté automatiquement** : l'appairage est vu par les événements des
+   registres (appareil ZHA + première entité, puis 3 s), avec compte à rebours (300 s).
+   Délai dépassé : « Attendre encore » (rouvre l'appairage, ne supprime rien une 2e fois) ou Passer.
+   Les automatisations générées (boutons, capteurs, scènes) sont montrées une fois par appareil
+   (résumé + YAML) : « Créer ces automatisations » ou « Plus tard ».
+   **Simulation (dry-run) par défaut** : rien n'est écrit, l'appairage est simulé en quelques
+   secondes. Le mode réel demande de décocher la simulation et de taper `MIGRATE`.
+
+**Barre de statut.** Collée en haut dès qu'une exécution existe (non numérotée) : bandeau
+SIMULATION (bleu) / MODE RÉEL (rouge), statut, progression x/N, appareil en cours avec un
+mini-stepper, compte à rebours et les boutons utiles maintenant.
 
 Chaque bouton n'est actif que dans l'état où il a un sens, et son infobulle dit ce qu'il fait et,
 s'il est grisé, pourquoi :
 
-| État | Actifs | Explication |
+| Statut | Actifs | Explication |
 |---|---|---|
 | inactif / terminé | Lancer | rien n'est en cours |
-| en cours (auto) | Pause | s'arrête après l'action en cours |
-| prêt pour l'étape suivante (pas à pas) | Étape suivante | une action par clic ; Reprendre ne sert qu'après une pause |
-| en pause (par vous, ou au redémarrage de HA) | Reprendre, Étape suivante | rien ne repart seul après un redémarrage |
-| attend votre action | « C'est fait — continuer », Ignorer | geste physique sur l'appareil |
-| échec | Réessayer, Ignorer (appareil en échec) | puis Reprendre |
+| attend votre clic | Migrer cet appareil, Passer | après Lancer, après chaque appareil, après un redémarrage de HA |
+| en cours | Arrêter d'attendre (pendant l'appairage seulement) | les étapes s'enchaînent seules |
+| appairage non détecté | Attendre encore, Passer | rien n'est supprimé une 2e fois |
+| automatisations à valider | Créer ces automatisations, Plus tard | une validation par appareil |
+| échec | Réessayer (reprend à l'étape en échec), Passer | |
+
+**Appareils déjà migrés.** « Réappliquer les réglages Hue » réécrit les réglages de la sauvegarde
+(comportement au rallumage, sensibilité du capteur) ; « Automatisations des appareils migrés »
+liste et (re)crée les automatisations générées. Les pièces/zones Hue vidées et les scènes Hue
+orphelines sont listées (à supprimer dans l'app Hue).
 
 **Simulation séparée.** Une simulation travaille sur une copie du plan : le plan réel n'est jamais
 marqué « commencé ». « Terminer la simulation » l'abandonne ; décocher Simulation puis Lancer la
