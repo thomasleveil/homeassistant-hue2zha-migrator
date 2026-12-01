@@ -248,6 +248,14 @@ const I18N = {
 const RUN_I18N = {
   en: {
     start: "Start", skip: "Skip", retry: "Retry",
+    start_blocked: (label) => `“${label}” is disabled:`,
+    start_why: {
+      low_battery_ack: (n, th, list) => `Tick the low-battery check: ${n} device(s) under ${th} %: ${list}. Replace the batteries before pairing if you can.`,
+      no_backup: "Create a backup first (section 1), or select one: it is required before starting.",
+      nothing_to_migrate: "Nothing left to migrate: every device is done, excluded or skipped. Include a room or a device in the plan (section 2).",
+      run_active: "A migration is in progress: finish it (or skip the current device), or reset the plan.",
+    },
+    start_fix: { low_battery_ack: "Show it in the plan", no_backup: "Create a backup", nothing_to_migrate: "Show the plan", run_active: "Reset the plan" },
     batch_title: (n) => `REAL MODE — migrate ${n} device(s)?`,
     batch_intro: "Each device below is deleted from the Hue bridge (DELETE) before being paired to ZHA. They follow one another without asking again: only a physical gesture (“Action required” block) or the review of automations waits for you.",
     batch_stop_hint: "You can stop between two devices with “Stop after this device”.",
@@ -323,7 +331,7 @@ const RUN_I18N = {
       done_sim: "Simulation finished: nothing was changed. End the simulation, or uncheck Simulation and Start the real migration.",
       restart: "Home Assistant restarted: nothing continues without you. Click to continue this device.",
     },
-    tips: { batch_stop: "Finish the current device, then stop the batch (never in the middle of a device)",
+    tips: { goto_plan: "Scroll to the plan (section 2)", goto_backup: "Scroll to the backups (section 1)", batch_stop: "Finish the current device, then stop the batch (never in the middle of a device)",
       batch_all: "Confirm once: every listed device is deleted from the bridge then paired, one after the other", batch_one: "Only the first device (a batch of one)", batch_cancel: "Close, nothing is done",
       migrate: "Run every step of this device; only the pairing gesture (if any) needs you", migrate_resume: "Continue this device from its current step",
       wait_again: "Reopen ZHA pairing and wait again (nothing is deleted again)", stop: "Stop waiting for the pairing", gesture_done: "Say the gesture is done: in simulation it stands for the join; for real it reopens pairing, the step ends only when ZHA sees the device", skip_current: "Leave this device as it is and go to the next one",
@@ -338,6 +346,14 @@ const RUN_I18N = {
   },
   fr: {
     start: "Lancer", skip: "Passer", retry: "Réessayer",
+    start_blocked: (label) => `« ${label} » est désactivé :`,
+    start_why: {
+      low_battery_ack: (n, th, list) => `Cochez la vérification des piles faibles : ${n} appareil(s) sous ${th} % : ${list}. Remplacez les piles avant l'appairage si possible.`,
+      no_backup: "Créez d'abord une sauvegarde (section 1) ou choisissez-en une : elle est obligatoire avant de lancer.",
+      nothing_to_migrate: "Plus rien à migrer : tous les appareils sont terminés, exclus ou passés. Incluez une pièce ou un appareil dans le plan (section 2).",
+      run_active: "Une migration est en cours : terminez-la (ou passez l'appareil en cours), ou réinitialisez le plan.",
+    },
+    start_fix: { low_battery_ack: "Voir dans le plan", no_backup: "Créer une sauvegarde", nothing_to_migrate: "Voir le plan", run_active: "Réinitialiser le plan" },
     batch_title: (n) => `MODE RÉEL — migrer ${n} appareil(s) ?`,
     batch_intro: "Chaque appareil ci-dessous est supprimé du bridge Hue (DELETE) avant d'être appairé à ZHA. Ils s'enchaînent sans redemander : seuls un geste physique (bloc « Action requise ») ou la revue des automatisations vous attendent.",
     batch_stop_hint: "Vous pouvez arrêter entre deux appareils avec « Arrêter après cet appareil ».",
@@ -413,7 +429,7 @@ const RUN_I18N = {
       done_sim: "Simulation terminée : rien n'a été modifié. Terminez la simulation, ou décochez Simulation et lancez la vraie migration.",
       restart: "Home Assistant a redémarré : rien ne continue sans vous. Cliquez pour continuer cet appareil.",
     },
-    tips: { batch_stop: "Termine l'appareil en cours, puis arrête le lot (jamais au milieu d'un appareil)",
+    tips: { goto_plan: "Aller au plan (section 2)", goto_backup: "Aller aux sauvegardes (section 1)", batch_stop: "Termine l'appareil en cours, puis arrête le lot (jamais au milieu d'un appareil)",
       batch_all: "Une seule confirmation : chaque appareil listé est supprimé du bridge puis appairé, l'un après l'autre", batch_one: "Seulement le premier appareil (un lot de 1)", batch_cancel: "Fermer, rien n'est fait",
       migrate: "Enchaîne toutes les étapes de cet appareil ; seul le geste d'appairage (s'il y en a un) vous attend", migrate_resume: "Continue cet appareil à partir de son étape actuelle",
       wait_again: "Rouvre l'appairage ZHA et attend encore (rien n'est supprimé une deuxième fois)", stop: "Arrêter d'attendre l'appairage", gesture_done: "Signaler le geste fait : en simulation il tient lieu d'appairage ; en réel il rouvre l'appairage, l'étape ne finit que quand ZHA voit l'appareil", skip_current: "Laisser cet appareil tel quel et passer au suivant",
@@ -766,7 +782,9 @@ class Hue2ZhaPanel extends HTMLElement {
       reset_plan: () => this._resetPlan(),
       goto_current: () => this._scrollTo(this._state?.run?.current, true),
       goto_run: () => { const r = this.shadowRoot.getElementById("run"); if (r) r.scrollIntoView({ behavior: "smooth", block: "start" }); },
-      goto_ack: () => { const b = this.shadowRoot.querySelector('[data-act="ack"]'); if (b) { b.scrollIntoView({ block: "center" }); b.focus(); } },
+      goto_ack: () => { const b = this.shadowRoot.querySelector('section:not(#run) [data-act="ack"]') || this.shadowRoot.querySelector('[data-act="ack"]'); if (b) { b.scrollIntoView({ block: "center" }); b.focus(); } },
+      goto_plan: () => { const s = this.shadowRoot.getElementById("plan"); if (s) s.scrollIntoView({ behavior: "smooth", block: "start" }); },
+      goto_backup: () => { const s = this.shadowRoot.getElementById("backup"); if (s) s.scrollIntoView({ behavior: "smooth", block: "start" }); },
     };
     actions[act]?.();
   }
@@ -1032,6 +1050,27 @@ class Hue2ZhaPanel extends HTMLElement {
     return (c && c[name]) || { enabled: false, reason: "no_plan" };
   }
 
+  // Why Start is disabled, in words, with the devices concerned (t474u: a low battery in the room, the
+  // checkbox in another section and the reason only in the tooltip of a disabled button).
+  _startWhy(start) {
+    const t = this.t, w = t.start_why[start.reason];
+    if (!w) return "";
+    if (start.reason !== "low_battery_ack") return w;
+    const items = (start.items || []).map((id) => this._item(id)).filter(Boolean);
+    return w(items.length, start.threshold ?? 15, items.map((it) => `${it.name} (${it.battery ?? "?"} %)`).join(", "));
+  }
+
+  _startBlocked(start) {
+    const t = this.t, text = this._startWhy(start) || this._why(start.reason);
+    if (!text) return "";
+    const plan = this._state.plan;
+    const fix = { low_battery_ack: "goto_ack", no_backup: this._env.can_backup ? "backup" : "goto_backup", nothing_to_migrate: "goto_plan", run_active: "reset_plan" }[start.reason];
+    const label = { goto_backup: t.start_fix.no_backup }[fix] || t.start_fix[start.reason];
+    return `<div class="why-start" id="why-start" role="status" aria-live="polite"><b>${esc(t.start_blocked(t.start))}</b> ${esc(text)}
+      ${start.reason === "low_battery_ack" ? `<div class="ack-inline">${this._box("ack", ` ${t.ack_low}`, { checked: plan.acks.low_battery, tip: t.tips.ack })}</div>` : ""}
+      ${fix ? this._btn(fix, label, { tip: t.tips[fix] || label }) : ""}</div>`;
+  }
+
   _why(reason) {
     return this.t.why[reason] || reason || "";
   }
@@ -1069,7 +1108,7 @@ class Hue2ZhaPanel extends HTMLElement {
         ${st.plan && st.plan.backup_id === b.id ? `<span class="tag ok">${t.use_backup}</span>`
           : st.plan ? this._btn("use_backup", t.select, { id: b.id, tip: t.tips.use_backup, disabled: this._runActive, why: this._why("run_in_progress_edit") }) : ""}
       </li>`).join("");
-    return `<section><h2>${t.backup}</h2>
+    return `<section id="backup"><h2>${t.backup}</h2>
       ${this._btn("backup", t.create_backup, { disabled: !this._env.can_backup, tip: t.tips.backup, why: this._why("no_hue") })}
       ${rows ? `<ul>${rows}</ul>` : `<p class="warn">${t.no_backup}</p>`}</section>`;
   }
@@ -1082,7 +1121,7 @@ class Hue2ZhaPanel extends HTMLElement {
 
   _planSection() {
     const t = this.t, st = this._state, plan = st.plan;
-    if (!plan) return `<section><h2>${t.plan}</h2><p>${t.no_plan}</p>${this._generateBtn(t.generate, t.tips.generate)}</section>`;
+    if (!plan) return `<section id="plan"><h2>${t.plan}</h2><p>${t.no_plan}</p>${this._generateBtn(t.generate, t.tips.generate)}</section>`;
     const exec = new Set(st.execution_order);
     const pos = Object.fromEntries(st.execution_order.map((id, i) => [id, i + 1]));
     const locked = this._runActive;
@@ -1123,9 +1162,9 @@ class Hue2ZhaPanel extends HTMLElement {
         ${this._open.has(id) ? `<tr class="details"><td></td><td colspan="6"><ol>${this._steps(it)}</ol></td></tr>` : ""}`;
     }).join("");
     const excluded = plan.order.length - st.execution_order.length;
-    return `<section><h2>${t.plan}</h2>
+    return `<section id="plan"><h2>${t.plan}</h2>
       <p>${st.execution_order.length} ${t.to_migrate}, ${excluded} ${t.skipped_n}. ${t.rooms}${t.colon} ${plan.room_order.map((r) => esc(r ?? t.none)).join(" → ")}</p>
-      ${st.requires_low_battery_ack ? `<p class="warn">${this._box("ack", ` ${t.ack_low}`, { checked: plan.acks.low_battery, disabled: locked, tip: t.tips.ack, why: this._why("run_in_progress_edit") })}</p>` : ""}
+      ${st.requires_low_battery_ack ? `<p class="warn ${plan.acks.low_battery ? "" : "ack-needed"}">${this._box("ack", ` ${t.ack_low}`, { checked: plan.acks.low_battery, disabled: locked, tip: t.tips.ack, why: this._why("run_in_progress_edit") })}</p>` : ""}
       ${this._generateBtn(t.regenerate, t.tips.regenerate)}
       <table><thead><tr><th>${t.col_order}</th><th>${t.col_name}</th><th>${t.col_room}</th><th>${t.col_kind}</th>
         <th>${t.col_battery}</th><th>${t.col_state}</th><th>${t.col_actions}</th></tr></thead><tbody>${rows}</tbody></table></section>`;
@@ -1391,8 +1430,8 @@ class Hue2ZhaPanel extends HTMLElement {
     const start = v.c("start");
     const options = v.idle ? `<div class="options">
         ${this._box("dry", ` ${t.dry_run}`, { checked: v.dry, disabled: !this._env.can_run, tip: t.tips.dry, why: this._why("no_zha_real") })}
-        ${this._btn("start", `<ha-icon icon="mdi:play"></ha-icon> ${t.start}`, { disabled: !start.enabled, tip: start.note === "ends_simulation" ? t.tips.start_ends_sim : t.tips.start, why: this._why(start.reason), cls: "primary" })}
-      </div>` : "";
+        ${this._btn("start", `<ha-icon icon="mdi:play"></ha-icon> ${t.start}`, { disabled: !start.enabled, tip: start.note === "ends_simulation" ? t.tips.start_ends_sim : t.tips.start, why: this._startWhy(start) || this._why(start.reason), cls: "primary" })}
+      </div>${start.enabled ? "" : this._startBlocked(start)}` : "";
     const done = v.run.status === "done" ? `<p class="ok-msg">${v.run.dry_run ? t.done_sim : t.done_real}</p>` : "";
     const recent = (v.run.log || []).slice(-5).reverse().map((e) => this._logLine(e)).join("");
     const full = (v.run.log || []).slice(-40).reverse().map((e) => this._logLine(e)).join("");
@@ -1455,6 +1494,9 @@ class Hue2ZhaPanel extends HTMLElement {
       .tag.sim { background: color-mix(in srgb, var(--h2z-sim) 22%, var(--h2z-card)); border-color: var(--h2z-sim); }
       .tag.warn, .tag.human { background: color-mix(in srgb, var(--h2z-warn) 22%, var(--h2z-card)); border-color: var(--h2z-warn); }
       .tag.ok { background: color-mix(in srgb, var(--h2z-ok) 22%, var(--h2z-card)); border-color: var(--h2z-ok); }
+      .why-start { margin: 8px 0; padding: 8px 12px; border-radius: 8px; border-left: 5px solid var(--h2z-warn);
+        background: color-mix(in srgb, var(--h2z-warn) 14%, var(--h2z-card)); color: var(--h2z-text); }
+      .why-start .ack-inline, p.ack-needed { margin: 6px 0; padding: 4px 8px; border-radius: 6px; outline: 2px solid var(--h2z-warn); font-weight: bold; color: var(--h2z-text); }
       .modal-backdrop { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, .55); display: flex; align-items: center; justify-content: center; }
       .modal { background: var(--h2z-card); color: var(--h2z-text); width: min(640px, calc(100% - 32px)); max-height: 85vh; overflow: auto; border-radius: 12px;
         padding: 12px 20px 16px; border-top: 6px solid var(--h2z-real); box-shadow: 0 8px 32px rgba(0, 0, 0, .5); }

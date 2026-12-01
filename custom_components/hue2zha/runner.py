@@ -23,7 +23,15 @@ from typing import Any, Protocol
 
 from .errors import Hue2ZhaError
 from .oplog import device_ref
-from .plan import TERMINAL, execution_order, requires_low_battery_ack, to_migrate, transition
+from .plan import (
+    LOW_BATTERY_THRESHOLD,
+    TERMINAL,
+    execution_order,
+    low_battery_items,
+    requires_low_battery_ack,
+    to_migrate,
+    transition,
+)
 
 CONFIRM_REAL = "MIGRATE"
 LOG_MAX = 500
@@ -149,7 +157,8 @@ def controls(plan: dict, run: dict) -> dict:
     elif not plan.get("backup_id"):
         start = _no("no_backup")
     elif requires_low_battery_ack(plan) and not plan["acks"].get("low_battery"):
-        start = _no("low_battery_ack")
+        # named devices and threshold: the panel says exactly what to tick, next to Start
+        start = _no("low_battery_ack", items=low_battery_items(plan), threshold=LOW_BATTERY_THRESHOLD)
     elif cur is None:
         start = _no("nothing_to_migrate")
     else:

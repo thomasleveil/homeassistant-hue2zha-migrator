@@ -221,8 +221,13 @@ def to_migrate(plan: dict) -> list[str]:
     return [i for i in execution_order(plan) if plan["items"][i]["state"] not in TERMINAL]
 
 
+def low_battery_items(plan: dict) -> list[str]:
+    """Devices to migrate whose battery is low: the reason why Start asks for the confirmation."""
+    return [i for i in execution_order(plan) if "low_battery" in plan["items"][i]["warnings"]]
+
+
 def requires_low_battery_ack(plan: dict) -> bool:
-    return any("low_battery" in plan["items"][i]["warnings"] for i in execution_order(plan))
+    return bool(low_battery_items(plan))
 
 
 def _editable(plan: dict, item_id: str) -> dict:

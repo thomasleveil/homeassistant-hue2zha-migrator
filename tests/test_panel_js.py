@@ -149,6 +149,11 @@ def _states() -> dict:
     low = _plan(low_battery=True)
     low["backup_id"] = "b1"
     out["run_idle_low_battery"] = _state(low)
+    nothing = _plan()
+    nothing["backup_id"] = "b1"
+    for i in nothing["order"]:
+        set_flags(nothing, i, excluded=True)
+    out["run_idle_nothing"] = _state(nothing)
 
     def run_state(plan, cur, **run):
         r = new_run() | run | {"current": cur}

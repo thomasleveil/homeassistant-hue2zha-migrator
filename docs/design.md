@@ -145,7 +145,11 @@ Points humains de la boucle interne (calculés par `progress()` : `human` / `aut
 ### Points de confirmation
 
 1. sauvegarde faite (obligatoire, sinon refus de lancer) ;
-2. confirmation des piles faibles ;
+2. confirmation des piles faibles (appareils à migrer sous 15 %) ; quand « Lancer » est désactivé,
+   la raison exacte est écrite à côté du bouton (et dans son `title` / `aria-label`) : appareils
+   concernés avec leur pourcentage, case à cocher recopiée près du bouton et mise en évidence dans
+   le plan, bouton qui mène à la correction (sauvegarde, plan, case). Même chose pour « pas de
+   sauvegarde » et « plus rien à migrer » ;
 3. passage en mode réel : `dry_run: false` + `confirm: "MIGRATE"` ; sinon tout est simulé ;
 4. par **lot**, une seule confirmation en mode réel : un dialogue dans le panneau (pas de
    `confirm()` natif, qui ne suit pas le thème) liste les N appareils et rappelle que chacun est
