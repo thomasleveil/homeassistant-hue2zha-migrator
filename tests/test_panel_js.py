@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+from custom_components.hue2zha.audit import audit_rules
 from custom_components.hue2zha.normalize import normalize
 from custom_components.hue2zha.plan import (
     build_plan,
@@ -98,6 +99,42 @@ PROPOSAL = {"id": "hue2zha_b1", "behavior": "Smart button", "behavior_id": "b1",
                          "entity_id": "input_boolean.hue2zha_dimmer_variation_montante", "config": {}, "value": None}], "yaml": "alias: 'Hue → ZHA: Smart button'\nmode: queued\n"}
 
 
+def _audit_fixture() -> tuple[dict, dict]:
+    """A backup audit: an automation made by hand on the remote (conflict), a scene with a lamp added by
+    the user, a missing automation; a lamp in ZHA whose area and start-up colour differ."""
+    remote = {"id": "hue2zha_b1", "behavior": "Smart button", "devices": [], "notes": [], "yaml": "alias: x",
+              "config": {"id": "hue2zha_b1", "alias": "Hue → ZHA: Smart button",
+                         "triggers": [{"trigger": "device", "domain": "zha", "device_id": "zr", "type": "remote_button_short_press"}],
+                         "actions": [{"action": "input_number.set_value", "target": {"entity_id": "input_number.hue2zha_salon_index_scene"}}]},
+              "helpers": [{"domain": "input_number", "name": "hue2zha salon index scene", "entity_id": "input_number.hue2zha_salon_index_scene", "config": {}}],
+              "scenes": [{"id": "hue2zha_salon_day", "name": "hue2zha – Salon Day", "entities": {"light.lamp_a": {"state": "on", "brightness": 200}}}]}
+    motion = {"id": "hue2zha_m1", "behavior": "Motion", "devices": [], "notes": [], "yaml": "alias: y", "helpers": [], "scenes": [],
+              "config": {"id": "hue2zha_m1", "alias": "Hue → ZHA: Motion", "triggers": [], "actions": []}}
+    hand = {"id": "hue2zha_bouton_salon", "alias": "bouton salon (à la main)",
+            "triggers": [{"trigger": "device", "domain": "zha", "device_id": "zr", "type": "remote_button_short_press"}],
+            "actions": [{"action": "input_number.set_value", "target": {"entity_id": "input_number.hue2zha_bouton_salon_index_scene"}}]}
+    blueprint = {"id": "hue2zha_variateur", "alias": "variateur (blueprint)", "use_blueprint": {"path": "x", "input": {"remote": "zr"}}}
+    ha = {"automations": [hand, blueprint], "states": set(),
+          "scenes": [{"id": "hue2zha_salon_day", "name": "hue2zha – Salon Day",
+                      "entities": {"light.lamp_a": {"state": "on", "brightness": 200}, "light.corner": {"state": "on"}}}],
+          "automation_entities": {"hue2zha_bouton_salon": "automation.bouton_salon", "hue2zha_variateur": "automation.variateur"}}
+    rows = audit_rules([remote, motion], ha)
+    rules = [remote | {"audit": rows["hue2zha_b1"]}, motion | {"audit": rows["hue2zha_m1"]}]
+    devices = [
+        {"id": "e:1", "hue_device_id": "1", "mac": "00:17:88:01:f0:00:00:01", "hue_name": "Lamp A", "room": "Salon", "category": "light",
+         "icon": {"mdi": "mdi:lightbulb"}, "still_on_hue": False, "where": "zha", "status": "different",
+         "name": {"backup": "Lamp A", "ha": "Lamp A", "status": "identical"}, "area": {"backup": "Salon", "ha": "Bureau", "status": "different"},
+         "settings": [{"name": "start_up_on_off", "backup": "On", "ha": "On", "status": "identical", "entity_id": "select.a"},
+                      {"name": "start_up_color_temperature", "backup": 366, "ha": 300, "status": "different", "entity_id": "number.a"}]},
+        {"id": "e:2", "hue_device_id": "2", "mac": "00:17:88:01:f0:00:00:02", "hue_name": "Dimmer", "room": "Salon", "category": "remote",
+         "icon": {"mdi": "mdi:remote"}, "still_on_hue": True, "where": "hue", "status": "identical",
+         "name": {"backup": "Dimmer", "ha": "Dimmer", "status": "identical"}, "area": {"backup": "Salon", "ha": "Salon", "status": "identical"}, "settings": []}]
+    audit = {"backup_id": "hue2zha_backup_20260101T000000Z", "created_at": "2026-01-01T00:00:00+00:00", "devices": devices, "rules": rules,
+             "extra": {"automations": [], "scenes": ["hue2zha_old"]}, "migrated": ["1"],
+             "summary": {"devices": {"different": 1, "identical": 1}, "rules": {"conflict": 1, "missing": 1}}}
+    return audit, rows["hue2zha_b1"]
+
+
 def _states() -> dict:
     """Panel states served to the harness."""
     mixed, locked = _plan(), _plan()
@@ -144,6 +181,16 @@ def _states() -> dict:
     out["migrated"]["leftovers"] = {"empty_groups": [{"type": "room", "name": "Salon"}],
                                     "orphan_scenes": [{"name": "Day", "group": "Salon"}],
                                     "behaviors": [{"name": "Quitter le domicile", "reason": "leaving_home_unsupported", "enabled": False}]}
+    # backup audit, the bridge gone, no plan: a backup imported earlier
+    audit, conflict = _audit_fixture()
+    alone = _state(_plan())
+    alone |= {"plan": None, "backups": [{"id": audit["backup_id"], "created_at": audit["created_at"], "size": 2048, "bridges": ["Hue"],
+                                         "resources": 40, "ha_devices": 2, "imported": True}]}
+    alone["environment"] |= {"hue": {"loaded": [], "not_loaded": [], "api_v1": []}, "can_backup": False}
+    out["audit"], out["audit_result"] = alone, audit
+    plan, dim = _at_dimmer("configured")
+    out["run_review_conflict"] = run_state(plan, dim, status="review", dry_run=False,
+                                           review=[PROPOSAL | {"devices": [plan["items"][dim]["hue_device_id"]], "audit": conflict}])
     return out
 
 
@@ -168,7 +215,7 @@ def test_panel_in_headless_chrome(tmp_path, socket_enabled) -> None:
     assert match, out[-2000:]
     results = json.loads(match.group(1).replace("&quot;", '"'))
     failures = {k: v for k, v in results.items() if v != "ok"}
-    assert len(results) >= 44 and not failures, failures
+    assert len(results) >= 47 and not failures, failures
 
 
 class _Quiet(SimpleHTTPRequestHandler):

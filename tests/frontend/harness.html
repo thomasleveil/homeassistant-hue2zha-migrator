@@ -471,7 +471,7 @@ await test("readable_in_light_and_dark_themes_wcag_aa", async () => {
   // bug: in the evening dark theme, light-green badges carried white text
   const issues = [];
   for (const theme of ["light", "dark"]) {
-    for (const name of ["default", "mixed", "run_ready", "run_wait", "run_sim_wait", "run_timeout", "run_failed", "run_review", "sim_done", "migrated"]) {
+    for (const name of ["default", "mixed", "run_ready", "run_wait", "run_sim_wait", "run_timeout", "run_failed", "run_review", "run_review_conflict", "sim_done", "migrated", "audit"]) {
       const p = mount({ base: states[name], theme }); await sleep(30);
       p.el._toast("success", "Saved"); p.el._toast("error", "Failed"); await sleep(10);
       issues.push(...contrastIssues(p).map((i) => `${theme}/${name}: ${i}`));
@@ -488,6 +488,69 @@ await test("rule_disabled_on_hue_listed_without_create", async () => {
   const item = inRun(p, ".rules-list li");
   assert(item && /disabled on Hue/.test(item.textContent) && /never created/.test(item.textContent), item ? item.textContent : "not listed");
   assert(!item.querySelector('[data-act="rules_create"]'), "a disabled Hue rule can be created");
+});
+
+await test("audit_of_a_backup_without_bridge_lists_and_offers_adopt_update_replace", async () => {
+  const asked = withConfirm(true);
+  const audit = states.audit_result;
+  const p = mount({ base: states.audit, plan: null, responses: {
+    "hue2zha/audit/run": () => Promise.resolve(audit),
+    "hue2zha/audit/apply": () => Promise.resolve({ result: { created: ["hue2zha_bouton_salon"], adopted: {}, disabled: [], conflicts: [] }, audit }) } });
+  await sleep(30);
+  const sec = p.q("section#audit");
+  assert(sec && /backup vs current Home Assistant/.test(sec.textContent), "no audit section");
+  assert(p.q('[data-act="audit_backup"]') && p.q('[data-act="audit_import"]'), "no backup selector / import");
+  p.q('[data-act="audit_run"]').click(); await sleep(40);
+  assert(p.sent.some((m) => m.type === "hue2zha/audit/run" && m.backup_id === audit.backup_id), JSON.stringify(p.sent.map((m) => m.type)));
+  const rows = p.qa("table.audit-devices tbody tr");
+  assert(rows.length === 2, `devices: ${rows.length}`);
+  assert(/Bureau/.test(rows[0].textContent) && /different/.test(rows[0].textContent) && /start_up_color_temperature: 300 → 366/.test(rows[0].textContent), rows[0].textContent);
+  assert(/still on Hue/.test(rows[1].textContent), rows[1].textContent);
+  const items = p.qa("section#audit .rules-list > li");
+  const remote = items[0], motion = items[1];
+  const modes = [...remote.querySelectorAll('[data-act="rule_mode"]')].map((b) => b.dataset.id.split("|")[2]);
+  assert(JSON.stringify(modes) === '["adopt","update","replace"]', `conflict actions: ${modes}`);
+  assert(/already exists/.test(remote.textContent) && /bouton salon \(à la main\)/.test(remote.textContent), remote.textContent);
+  assert(/2 automations fire on this remote/.test(remote.textContent), "duplicate not warned");
+  assert(/added by you \(kept\): light\.corner/.test(remote.textContent), "user scene addition not shown");
+  const mm = [...motion.querySelectorAll('[data-act="rule_mode"]')].map((b) => b.dataset.id.split("|")[2]);
+  assert(JSON.stringify(mm) === '["create"]', `missing actions: ${mm}`);
+  assert(/scene hue2zha_old/.test(p.q("section#audit").textContent), "extra in HA not listed");
+  remote.querySelector('[data-id$="|update"]').click(); await sleep(60);
+  assert(/Kept in the scenes \(added by you\): light\.corner/.test(asked.join("\n")), asked.join("\n"));
+  const apply = p.sent.find((m) => m.type === "hue2zha/audit/apply");
+  assert(apply && apply.ids[0] === "hue2zha_b1" && apply.modes.hue2zha_b1 === "update", JSON.stringify(apply));
+  // helpers mapped to the hand-made ones are not created again
+  assert(!p.sent.some((m) => m.type === "input_number/create"), "a helper reused from the hand-made automation was created");
+  p.q("section#audit").querySelector('[data-id$="|replace"]').click(); await sleep(60);
+  assert(/Disabled \(not deleted\): bouton salon \(à la main\), variateur \(blueprint\)/.test(asked.at(-1)) && /Removed from the scenes \(added by you\): light\.corner/.test(asked.at(-1)), asked.at(-1));
+  for (const theme of ["light", "dark"]) {
+    const q = mount({ base: states.audit, plan: null, theme, responses: { "hue2zha/audit/run": () => Promise.resolve(audit) } }); await sleep(30);
+    q.q('[data-act="audit_run"]').click(); await sleep(40);
+    const issues = contrastIssues(q);
+    assert(issues.length === 0, `${theme}: ${issues.slice(0, 6).join(" | ")}`);
+    q.el.remove();
+  }
+});
+
+await test("import_an_old_backup_file", async () => {
+  const p = mount({ base: states.audit, plan: null, responses: { "hue2zha/backup/import": (m) => Promise.resolve({ id: "hue2zha_backup_20260202T000000Z", imported: true }) } });
+  await sleep(30);
+  const input = p.q('[data-act="audit_import"]');
+  const dt = new DataTransfer();
+  dt.items.add(new File(['{"bridges": []}'], "old.json", { type: "application/json" }));
+  input.files = dt.files;
+  input.dispatchEvent(new Event("change", { bubbles: true })); await sleep(60);
+  for (let i = 0; i < 40 && !/Backup imported/.test(p.q(".toasts").textContent); i++) await sleep(25);  // reading the file is async
+  const m = p.sent.find((x) => x.type === "hue2zha/backup/import");
+  assert(m && m.filename === "old.json" && m.content === '{"bridges": []}', JSON.stringify(p.sent.map((x) => x.type)));
+  assert(/Backup imported: hue2zha_backup_20260202T000000Z/.test(p.q(".toasts").textContent), p.q(".toasts").textContent);
+});
+
+await test("review_warns_when_another_automation_is_on_the_remote", async () => {
+  const p = mount({ base: states.run_review_conflict }); await sleep(30);
+  const review = p.q(".review");
+  assert(review && /Another automation already fires on this remote/.test(review.textContent) && /bouton salon/.test(review.textContent), review ? review.textContent : "no review");
 });
 
 await test("hue_leftovers_listed", async () => {
