@@ -480,3 +480,40 @@ async def test_no_batch_no_stop_button() -> None:
     plan = _plan()
     runner, _ = _runner(plan, MockBackend())
     assert controls(plan, runner.run)["batch_stop"] == {"enabled": False, "reason": "no_batch"}
+
+
+# --- t473u: after a one-room batch, another room: Start greyed (real HA state: reason low_battery_ack) ------
+
+def _two_rooms(low_battery_in_b: bool) -> dict:
+    h = HueHome()
+    h.light("Lamp A", "Séjour")
+    h.light("Lamp K", "Cuisine")
+    h.dimmer("Dimmer K", "Cuisine", battery=2 if low_battery_in_b else 80)
+    plan = build_plan([{"entry_id": "e", "title": "Hue", "norm": normalize(h.resources), "ha": {}}])
+    plan["backup_id"] = "b1"
+    return plan
+
+
+@pytest.mark.parametrize("low_battery", [False, True])
+async def test_after_a_one_room_batch_another_room_can_be_started(low_battery: bool) -> None:
+    from custom_components.hue2zha.plan import only_room
+
+    plan = _two_rooms(low_battery)
+    only_room(plan, "Séjour")
+    runner, _ = _runner(plan, MockBackend())
+    await runner.start(dry_run=False, confirm="MIGRATE")
+    await runner.migrate(confirm_remove=True, batch="all")
+    await runner.wait()
+    assert runner.run["status"] == "done" and runner.run["batch"] is None and runner.run["wait"] is None
+    only_room(plan, "Cuisine")
+    start = controls(plan, runner.run)["start"]
+    if not low_battery:
+        assert start == {"enabled": True, "reason": None}
+        return
+    # the only refusal left is the low-battery confirmation, with the devices that need it (shown by the panel)
+    dimmer = next(i for i, it in plan["items"].items() if it["name"] == "Dimmer K")
+    assert start == {"enabled": False, "reason": "low_battery_ack", "items": [dimmer]}
+    plan["acks"]["low_battery"] = True
+    assert controls(plan, runner.run)["start"]["enabled"] is True
+    await runner.start(dry_run=False, confirm="MIGRATE")
+    assert runner.run["status"] == "ready" and runner.run["current"] in {i for i, it in plan["items"].items() if it["room"] == "Cuisine"}

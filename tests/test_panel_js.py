@@ -40,11 +40,11 @@ CANDIDATES = [os.environ.get("CHROME"), "/Applications/Google Chrome.app/Content
 CHROME = next((c for c in CANDIDATES if c and Path(c).exists()), None)
 
 
-def _plan() -> dict:
+def _plan(low_battery: bool = False) -> dict:
     h = HueHome()
     h.light("Lamp A", "Salon")
     h.light("Lamp B", "Salon")
-    h.dimmer("Dimmer", "Salon")
+    h.dimmer("Dimmer", "Salon", battery=2 if low_battery else 80)
     h.light("Lamp C", "Chambre")
     h.tap("Tap", "Chambre")
     return build_plan([{"entry_id": "e", "title": "Hue", "norm": normalize(h.resources), "ha": {}}])
@@ -146,6 +146,9 @@ def _states() -> dict:
     with_backup["backup_id"] = "b1"
     out = {"default": _state(_plan()), "mixed": _state(mixed), "locked": _state(locked),
            "run_idle": _state(with_backup)}
+    low = _plan(low_battery=True)
+    low["backup_id"] = "b1"
+    out["run_idle_low_battery"] = _state(low)
 
     def run_state(plan, cur, **run):
         r = new_run() | run | {"current": cur}
