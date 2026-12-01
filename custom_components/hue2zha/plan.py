@@ -12,7 +12,7 @@ from typing import Any
 from .icons import icon_for
 
 PLAN_VERSION = 1
-LOW_BATTERY_THRESHOLD = 15
+LOW_BATTERY_THRESHOLD = 5  # one threshold for every device type (t475u)
 ROUTER_CATEGORIES = {"light", "plug", "router_other"}
 
 STATES = ("pending", "backup_done", "removing_from_hue", "waiting_pairing", "joined_zha", "configured",
@@ -106,7 +106,10 @@ def _low_battery(dev: dict, threshold: int) -> bool:
     if not bat:
         return False
     level = bat.get("battery_level")
-    return bat.get("battery_state") in ("low", "critical") or (level is not None and level < threshold)
+    if level is not None:
+        return level < threshold
+    # no level reported: fall back on the Hue state
+    return bat.get("battery_state") in ("low", "critical")
 
 
 def _steps(dev: dict, item: dict, norm: dict, title: str, ha: dict | None) -> list[dict]:

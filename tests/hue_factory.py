@@ -52,7 +52,7 @@ class HueHome:
             add("zigbee_connectivity", mac_address=mac, status=status)
         if battery is not None:
             add("device_power", power_state={"battery_level": battery,
-                                             "battery_state": "normal" if battery >= 15 else "critical"})
+                                             "battery_state": "normal" if battery >= 5 else "critical"})
         for i, svc in enumerate(services, 1):
             if svc == "button":
                 add("button", metadata={"control_id": i})

@@ -1057,7 +1057,7 @@ class Hue2ZhaPanel extends HTMLElement {
     if (!w) return "";
     if (start.reason !== "low_battery_ack") return w;
     const items = (start.items || []).map((id) => this._item(id)).filter(Boolean);
-    return w(items.length, start.threshold ?? 15, items.map((it) => `${it.name} (${it.battery ?? "?"} %)`).join(", "));
+    return w(items.length, start.threshold ?? 5, items.map((it) => `${it.name} (${it.battery ?? "?"} %)`).join(", "));
   }
 
   _startBlocked(start) {

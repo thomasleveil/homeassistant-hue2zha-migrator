@@ -87,7 +87,7 @@ Exclus par défaut, avec la raison affichée : appareils déjà dans ZHA, appare
 Power (Hue Tap : ZHA ne les gère pas, hypothèse à revérifier selon la version), bridge et
 appareils non Zigbee (absents du plan).
 
-Avertissements : pile faible (état `low`/`critical` ou niveau < 15 %) — confirmation
+Avertissements : pile faible (niveau < 5 %, seuil unique pour tous les types d'appareils ; l'état Hue `low`/`critical` ne compte que si le niveau est inconnu) — confirmation
 obligatoire avant de lancer ; `connectivity_issue` ; appareil absent du registre HA Hue
 (rien à reprendre côté HA).
 
@@ -145,7 +145,7 @@ Points humains de la boucle interne (calculés par `progress()` : `human` / `aut
 ### Points de confirmation
 
 1. sauvegarde faite (obligatoire, sinon refus de lancer) ;
-2. confirmation des piles faibles (appareils à migrer sous 15 %) ; quand « Lancer » est désactivé,
+2. confirmation des piles faibles (appareils à migrer sous 5 %) ; quand « Lancer » est désactivé,
    la raison exacte est écrite à côté du bouton (et dans son `title` / `aria-label`) : appareils
    concernés avec leur pourcentage, case à cocher recopiée près du bouton et mise en évidence dans
    le plan, bouton qui mène à la correction (sauvegarde, plan, case). Même chose pour « pas de
