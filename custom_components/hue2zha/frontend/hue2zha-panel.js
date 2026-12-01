@@ -415,10 +415,75 @@ const RUN_I18N = {
     states: { configured: "réglages repris" },
   },
 };
+// Audit of a backup vs current Home Assistant, and the idempotent actions (never a second automation on a remote).
+const AUDIT_I18N = {
+  en: {
+    audit_title: "Audit: backup vs current Home Assistant",
+    audit_intro: "Compares a backup (an old one too) with what exists now in Home Assistant: devices, settings, automations, scenes. Works even if the Hue bridge is empty or gone: the backup is the only source. Nothing is written until you click an action.",
+    audit_pick: "Backup", audit_import: "Import a backup file (JSON)", audit_run: "Run the audit", audit_plan: "Generate the plan from this backup",
+    audit_devices: "Devices", audit_rules: "Automations and scenes", audit_extra: "hue2zha objects in Home Assistant that the backup does not produce",
+    audit_cols: { device: "Device", where: "Now", name: "Name", area: "Area", settings: "Settings" },
+    audit_where: { zha: "in ZHA", hue: "still on Hue", missing: "missing" },
+    audit_status: { identical: "identical", different: "different", missing: "missing", conflict: "already exists (another automation)", disabled: "disabled on Hue", not_checked: "not read" },
+    audit_none: "Nothing.", audit_imported: (id) => `Backup imported: ${id}`, audit_no_backup: "No backup yet: create one or import a file.",
+    audit_summary: (s) => Object.entries(s).map(([k, n]) => `${n} ${I18N.en.audit_status[k] || k}`).join(", "),
+    audit_on_remote: "Already fired by this remote", audit_by_id: "same id", audit_hand_made: "made by hand / blueprint",
+    audit_duplicate: (n) => `${n} automations fire on this remote: they all run. Keep only one (Adopt, Update or Replace).`,
+    audit_helpers_mapped: "Your helpers reused", audit_helpers_missing: "Helpers to create",
+    audit_user_added: "added by you (kept)", audit_changed: "changed", audit_removed: "missing in Home Assistant", audit_diff: "Differences (YAML, Home Assistant → generated)",
+    audit_settings_ok: (n) => `${n} identical`, audit_already: "already in place",
+    rule_modes: { create: "Create", adopt: "Adopt", update: "Update", replace: "Replace" },
+    confirm_mode: {
+      create: (a) => `Create “${a}”, its scenes and helpers in Home Assistant?\n\nAn existing scene keeps the entities you added.`,
+      adopt: (a, own) => `Adopt “${own}” for “${a}”?\n\nNothing is written: your automation stays as it is.`,
+      update: (a, own, kept) => `Update “${own}”?\n\nRewritten from the backup (“${a}”) under its own id, with your helpers.${kept.length ? `\nKept in the scenes (added by you): ${kept.join(", ")}` : ""}`,
+      replace: (a, others, removed) => `Replace with “${a}”?\n\nDisabled (not deleted): ${others.join(", ") || "—"}${removed.length ? `\nRemoved from the scenes (added by you): ${removed.join(", ")}` : ""}`,
+    },
+    mode_done: (r) => `${(r.created || []).length} written, ${Object.keys(r.adopted || {}).length} adopted, ${(r.disabled || []).length} disabled${(r.conflicts || []).length ? `, ${r.conflicts.length} left (another automation on the remote: choose)` : ""}`,
+    review_conflict: "Another automation already fires on this remote: “Create these automations” writes nothing for this one. Then choose Adopt / Update / Replace in “Automations of the migrated devices”.",
+    tips: { audit_run: "Compare the selected backup with Home Assistant now (read only, the bridge is not read)",
+      audit_plan: "Plan from the backup alone (useful when the bridge is already empty)", audit_import: "Copy a hue2zha backup file into the backups folder",
+      rule_modes: { create: "Create the automation, its scenes and helpers (an existing scene keeps the entities you added)",
+        adopt: "Keep your automation as it is: nothing is written, it counts as done",
+        update: "Rewrite your automation under its own id with your helpers; scenes keep the entities you added (diff below)",
+        replace: "Write the generated automation and disable the others on this remote; scenes as in the backup (the entities you added are listed before)" } },
+  },
+  fr: {
+    audit_title: "Audit : sauvegarde vs Home Assistant actuel",
+    audit_intro: "Compare une sauvegarde (même ancienne) avec ce qui existe maintenant dans Home Assistant : appareils, réglages, automatisations, scènes. Fonctionne même si le pont Hue est vide ou absent : la sauvegarde est la seule source. Rien n'est écrit tant que vous ne cliquez pas une action.",
+    audit_pick: "Sauvegarde", audit_import: "Importer un fichier de sauvegarde (JSON)", audit_run: "Lancer l'audit", audit_plan: "Générer le plan depuis cette sauvegarde",
+    audit_devices: "Appareils", audit_rules: "Automatisations et scènes", audit_extra: "Objets hue2zha présents dans Home Assistant que la sauvegarde ne produit pas",
+    audit_cols: { device: "Appareil", where: "Maintenant", name: "Nom", area: "Pièce", settings: "Réglages" },
+    audit_where: { zha: "dans ZHA", hue: "encore sur Hue", missing: "absent" },
+    audit_status: { identical: "identique", different: "différent", missing: "manquant", conflict: "existe déjà (autre automatisation)", disabled: "désactivée sur Hue", not_checked: "non lu" },
+    audit_none: "Rien.", audit_imported: (id) => `Sauvegarde importée : ${id}`, audit_no_backup: "Aucune sauvegarde : créez-en une ou importez un fichier.",
+    audit_summary: (s) => Object.entries(s).map(([k, n]) => `${n} ${I18N.fr.audit_status[k] || k}`).join(", "),
+    audit_on_remote: "Déjà déclenchée par cette télécommande", audit_by_id: "même id", audit_hand_made: "faite à la main / blueprint",
+    audit_duplicate: (n) => `${n} automatisations se déclenchent sur cette télécommande : elles s'exécutent toutes. N'en gardez qu'une (Adopter, Mettre à jour ou Remplacer).`,
+    audit_helpers_mapped: "Vos aides réutilisées", audit_helpers_missing: "Aides à créer",
+    audit_user_added: "ajoutées par vous (conservées)", audit_changed: "modifiées", audit_removed: "absentes de Home Assistant", audit_diff: "Différences (YAML, Home Assistant → généré)",
+    audit_settings_ok: (n) => `${n} identique(s)`, audit_already: "déjà en place",
+    rule_modes: { create: "Créer", adopt: "Adopter", update: "Mettre à jour", replace: "Remplacer" },
+    confirm_mode: {
+      create: (a) => `Créer « ${a} », ses scènes et ses aides dans Home Assistant ?\n\nUne scène existante garde les entités que vous y avez ajoutées.`,
+      adopt: (a, own) => `Adopter « ${own} » pour « ${a} » ?\n\nRien n'est écrit : votre automatisation reste telle quelle.`,
+      update: (a, own, kept) => `Mettre à jour « ${own} » ?\n\nRéécrite depuis la sauvegarde (« ${a} ») sous son propre id, avec vos aides.${kept.length ? `\nConservées dans les scènes (ajoutées par vous) : ${kept.join(", ")}` : ""}`,
+      replace: (a, others, removed) => `Remplacer par « ${a} » ?\n\nDésactivées (pas supprimées) : ${others.join(", ") || "—"}${removed.length ? `\nRetirées des scènes (ajoutées par vous) : ${removed.join(", ")}` : ""}`,
+    },
+    mode_done: (r) => `${(r.created || []).length} écrite(s), ${Object.keys(r.adopted || {}).length} adoptée(s), ${(r.disabled || []).length} désactivée(s)${(r.conflicts || []).length ? `, ${r.conflicts.length} en attente (autre automatisation sur la télécommande : à choisir)` : ""}`,
+    review_conflict: "Une autre automatisation se déclenche déjà sur cette télécommande : « Créer ces automatisations » n'écrit rien pour celle-ci. Choisissez ensuite Adopter / Mettre à jour / Remplacer dans « Automatisations des appareils migrés ».",
+    tips: { audit_run: "Compare la sauvegarde choisie avec Home Assistant maintenant (lecture seule, le pont n'est pas lu)",
+      audit_plan: "Plan depuis la sauvegarde seule (utile quand le pont est déjà vide)", audit_import: "Copie un fichier de sauvegarde hue2zha dans le dossier des sauvegardes",
+      rule_modes: { create: "Crée l'automatisation, ses scènes et ses aides (une scène existante garde les entités que vous y avez ajoutées)",
+        adopt: "Garde votre automatisation telle quelle : rien n'est écrit, elle compte comme faite",
+        update: "Réécrit votre automatisation sous son propre id avec vos aides ; les scènes gardent les entités ajoutées par vous (diff ci-dessous)",
+        replace: "Écrit l'automatisation générée et désactive les autres sur cette télécommande ; scènes comme dans la sauvegarde (les entités ajoutées par vous sont listées avant)" } },
+  },
+};
 const STEP_ICONS = { check_backup: "mdi:archive-check-outline", remove_from_hue: "mdi:delete-outline", permit_join: "mdi:access-point",
   wait_join: "mdi:gesture-tap-button", restore: "mdi:rename-box", settings: "mdi:tune-variant", rules: "mdi:robot-outline", verify: "mdi:check-decagram-outline" };
-for (const lang of Object.keys(RUN_I18N)) {
-  for (const [k, v] of Object.entries(RUN_I18N[lang])) {
+for (const extra of [RUN_I18N, AUDIT_I18N]) for (const lang of Object.keys(extra)) {
+  for (const [k, v] of Object.entries(extra[lang])) {
     const base = I18N[lang][k];
     I18N[lang][k] = base && typeof base === "object" && typeof v === "object" && !Array.isArray(v) ? { ...base, ...v } : v;
   }
@@ -435,7 +500,7 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const ERR_ACTIONS = { plan_in_progress: "reset_plan", run_active: "reset_plan", no_backup: "backup", low_battery_ack: "goto_ack",
   failed_device: "goto_current", not_current: "goto_current", mid_step: "goto_current", running: "goto_run",
   review: "goto_run", confirm_remove_required: "goto_run" };
-const LONG = new Set(["backup/create", "plan/generate", "run/start", "run/migrate", "run/rules_apply", "rules/list", "rules/create", "device/settings"]);
+const LONG = new Set(["backup/create", "backup/import", "audit/run", "audit/apply", "plan/generate", "run/start", "run/migrate", "run/rules_apply", "rules/list", "rules/create", "device/settings"]);
 
 class Hue2ZhaPanel extends HTMLElement {
   constructor() {
@@ -642,6 +707,9 @@ class Hue2ZhaPanel extends HTMLElement {
       rules_later: () => this._call("run/rules_later", {}, { busy: "rules_later" }),
       rules_list: () => this._loadRules(),
       rules_create: () => this._createRules([id]),
+      rule_mode: () => this._ruleMode(id),
+      audit_run: () => this._runAudit(),
+      audit_plan: () => this._call("plan/generate", { backup_id: this._auditId() }, { busy: "audit_plan" }),
       reapply: () => this._reapply(),
       skip: () => this._call("run/skip", { item_id: id }, { busy: `skip:${id}` }),
       retry: () => this._call("run/retry", { item_id: id }, { busy: `retry:${id}` }),
@@ -665,6 +733,8 @@ class Hue2ZhaPanel extends HTMLElement {
     else if (act === "ack") this._call("plan/ack", { low_battery: el.checked });
     else if (act === "dry") { this._dry = el.checked; this._render(); }
     else if (act === "pseudo") { this._pseudo = el.checked; }
+    else if (act === "audit_backup") { this._auditBackup = el.value; this._audit = null; this._render(); }
+    else if (act === "audit_import") this._importBackup(el);
   }
 
   _onDrop(ev) {
@@ -728,6 +798,132 @@ class Hue2ZhaPanel extends HTMLElement {
     if (!(await this._withHelpers((this._rulesList || []).filter((p) => ids.includes(p.id)), `rules_create:${ids[0]}`))) return;
     const res = await this._call("rules/create", { ids }, { busy: `rules_create:${ids[0]}` });
     if (res) { this._toast("success", esc(this.t.rules_done(ids.length))); await this._loadRules(); }
+  }
+
+  // --- audit of a backup, idempotent creation ---------------------------------------------------
+  _auditId() {
+    const ids = (this._state?.backups || []).map((b) => b.id);
+    return ids.includes(this._auditBackup) ? this._auditBackup : (this._state?.plan?.backup_id && ids.includes(this._state.plan.backup_id) ? this._state.plan.backup_id : ids[0]);
+  }
+
+  async _runAudit() {
+    const res = await this._call("audit/run", { backup_id: this._auditId() }, { busy: "audit_run" });
+    if (res) { this._audit = res; this._render(); }
+  }
+
+  async _importBackup(input) {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    const content = await file.text();
+    const res = await this._call("backup/import", { content, filename: file.name }, { busy: "audit_import" });
+    input.value = "";
+    if (res) { this._auditBackup = res.id; this._audit = null; this._toast("success", esc(this.t.audit_imported(res.id))); await this._call("state"); }
+  }
+
+  // id = "<scope>|<proposal id>|<mode>", scope: rules (migrated devices of the plan) or audit (a backup)
+  async _ruleMode(key) {
+    const [scope, pid, mode] = key.split("|");
+    const t = this.t, list = scope === "audit" ? (this._audit?.rules || []) : (this._rulesList || []);
+    const p = list.find((x) => x.id === pid);
+    if (!p) return;
+    const a = p.audit || { automations: [], scenes: [], helpers: { mapped: {} } };
+    const foreign = a.automations.filter((m) => !m.same_id);
+    const own = (foreign[0] || a.automations[0] || {}).alias || (foreign[0] || {}).id || p.config.alias;
+    const userAdded = a.scenes.flatMap((sc) => sc.added_by_user || []);
+    const text = mode === "adopt" ? t.confirm_mode.adopt(p.config.alias, own)
+      : mode === "update" ? t.confirm_mode.update(p.config.alias, own, userAdded)
+      : mode === "replace" ? t.confirm_mode.replace(p.config.alias, foreign.map((m) => m.alias || m.id), userAdded)
+      : t.confirm_mode.create(p.config.alias);
+    if (!confirm(text)) return;
+    const busy = `rule_mode:${key}`;
+    if (mode !== "adopt") {
+      const mapped = a.helpers.mapped || {};
+      const helpers = (p.helpers || []).filter((h) => mode === "replace" || !mapped[h.entity_id]);
+      if (!(await this._withHelpers([{ helpers }], busy))) return;
+    }
+    const modes = mode === "create" ? {} : { [pid]: mode };
+    const res = scope === "audit"
+      ? await this._call("audit/apply", { backup_id: this._audit.backup_id, ids: [pid], modes }, { busy })
+      : await this._call("rules/create", { ids: [pid], modes }, { busy });
+    if (!res) return;
+    this._toast("success", esc(t.mode_done(res.result || {})));
+    if (scope === "audit") { this._audit = res.audit; this._render(); } else await this._loadRules();
+  }
+
+  _auditTag(status) {
+    const cls = { identical: "ok", different: "warn", missing: "warn", conflict: "err" }[status] || "";
+    return `<span class="tag ${cls}">${esc(this.t.audit_status[status] || status)}</span>`;
+  }
+
+  // What exists already in Home Assistant for one generated automation, and what each action would do.
+  _auditBlock(a) {
+    if (!a) return "";
+    const t = this.t, out = [];
+    const others = a.automations.filter((m) => !m.same_id);
+    if (others.length) out.push(`<div><small>${t.audit_on_remote}${t.colon} ${others.map((m) => `<b>${esc(m.alias || m.id)}</b> <code>${esc(m.entity_id || m.id)}</code>`).join(", ")} — ${t.audit_hand_made}</small></div>`);
+    if (a.duplicate) out.push(`<div class="warn" role="alert">⚠ ${esc(t.audit_duplicate(a.automations.length))}</div>`);
+    const mapped = Object.entries(a.helpers.mapped || {});
+    if (mapped.length) out.push(`<div><small>${t.audit_helpers_mapped}${t.colon} ${mapped.map(([g, h]) => `<code>${esc(h)}</code>`).join(", ")}</small></div>`);
+    if ((a.helpers.missing || []).length && a.status !== "disabled") out.push(`<div><small>${t.audit_helpers_missing}${t.colon} ${a.helpers.missing.map((h) => `<code>${esc(h)}</code>`).join(", ")}</small></div>`);
+    for (const sc of a.scenes.filter((x) => x.status !== "identical")) {
+      const bits = [];
+      if (sc.added_by_user.length) bits.push(`${t.audit_user_added}${t.colon} ${sc.added_by_user.map(esc).join(", ")}`);
+      if (Object.keys(sc.changed).length) bits.push(`${t.audit_changed}${t.colon} ${Object.entries(sc.changed).map(([e, d]) => `${esc(e)} (${Object.keys(d.backup).map((k) => `${esc(k)} ${esc(JSON.stringify(d.ha[k]))} → ${esc(JSON.stringify(d.backup[k]))}`).join(", ")})`).join("; ")}`);
+      if (sc.removed.length) bits.push(`${t.audit_removed}${t.colon} ${sc.removed.map(esc).join(", ")}`);
+      out.push(`<div><small>${esc(sc.name || sc.id)} ${this._auditTag(sc.status)} ${bits.join(" · ")}</small></div>`);
+    }
+    if ((a.config_diff || []).length) out.push(`<details><summary>${t.audit_diff}</summary><pre>${esc(a.config_diff.join("\n"))}</pre></details>`);
+    return out.join("");
+  }
+
+  _ruleActions(p, scope, off) {
+    const t = this.t, a = p.audit;
+    if (!a) return p.disabled ? "" : this._btn("rules_create", t.rules_create_one, { id: p.id, disabled: off, tip: t.tips.create_rules, why: this._why("running") });
+    if (p.adopted) return `<span class="tag ok">${esc(t.audit_already)}</span>`;
+    return a.actions.map((m) => this._btn("rule_mode", t.rule_modes[m], { id: `${scope}|${p.id}|${m}`, disabled: off, tip: t.tips.rule_modes[m], why: this._why("running"),
+      cls: m === "create" || (m === "adopt" && a.status === "conflict") ? "primary" : "" })).join(" ")
+      || (a.status === "identical" ? `<span class="tag ok">${esc(t.audit_already)}</span>` : "");
+  }
+
+  _ruleItem(p, scope, off) {
+    const t = this.t;
+    return `<li><b>${esc(p.config.alias)}</b> ${p.audit ? this._auditTag(p.audit.status) : ""}${!p.audit && p.created ? `<span class="tag ok">${t.rules_created}</span>` : ""}${!p.audit && p.disabled ? `<span class="tag">${t.rules_disabled}</span>` : ""}
+      ${(p.notes || []).length ? `<small>${esc(p.notes.map((n) => this._noteText(n)).join(" "))}</small>` : ""}
+      <div class="audit">${this._auditBlock(p.audit)}</div>
+      <div class="buttons">${this._ruleActions(p, scope, off)}</div>
+      <details><summary>${t.yaml}</summary><pre>${esc(p.yaml)}</pre></details></li>`;
+  }
+
+  _auditField(f) {
+    if (!f || f.status === "identical") return esc(f && f.ha);
+    return `${esc(f.ha ?? "—")} ${this._auditTag(f.status)}<br><small>${esc(this.t.audit_pick)}${this.t.colon} ${esc(f.backup ?? "—")}</small>`;
+  }
+
+  _auditSection() {
+    const t = this.t, st = this._state, backups = st.backups || [], cur = this._auditId(), a = this._audit;
+    const off = st.run?.status === "running";
+    const options = backups.map((b) => `<option value="${esc(b.id)}" ${b.id === cur ? "selected" : ""}>${esc(b.id)} — ${esc(new Date(b.created_at).toLocaleString(this._lang))}${b.imported ? " (import)" : ""}</option>`).join("");
+    const head = `<div class="buttons">
+        ${backups.length ? `<label>${t.audit_pick}${t.colon} <select data-act="audit_backup" title="${esc(t.audit_pick)}" aria-label="${esc(t.audit_pick)}">${options}</select></label>` : `<span class="hint">${t.audit_no_backup}</span>`}
+        <label class="file">${t.audit_import}${t.colon} <input type="file" accept=".json,application/json" data-act="audit_import" title="${esc(t.tips.audit_import)}" aria-label="${esc(t.audit_import)}"></label>
+        ${this._btn("audit_run", t.audit_run, { disabled: !backups.length, tip: t.tips.audit_run, cls: "primary" })}
+        ${this._btn("audit_plan", t.audit_plan, { disabled: !backups.length || off, tip: t.tips.audit_plan, why: this._why("running") })}</div>`;
+    let body = "";
+    if (a && a.backup_id === cur) {
+      const rows = a.devices.map((d) => {
+        const diff = d.settings.filter((x) => x.status !== "identical"), same = d.settings.length - diff.length;
+        return `<tr><td><ha-icon icon="${esc(iconOf(d))}"></ha-icon> ${esc(d.name.backup)} ${this._auditTag(d.status)}<br><small>${esc(d.hue_name)}${d.room ? ` · ${esc(d.room)}` : ""}</small></td>
+          <td>${esc(t.audit_where[d.where] || d.where)}${d.still_on_hue && d.where === "zha" ? ` <span class="tag warn">${esc(t.audit_where.hue)}</span>` : ""}</td>
+          <td>${this._auditField(d.name)}</td><td>${this._auditField(d.area)}</td>
+          <td>${same ? `<small>${esc(t.audit_settings_ok(same))}</small>` : ""}${diff.map((x) => `<div><small>${esc(x.name)}${t.colon} ${esc(x.ha ?? "—")} → ${esc(x.backup)}</small> ${this._auditTag(x.status)}</div>`).join("")}</td></tr>`;
+      }).join("");
+      const extra = [...a.extra.automations.map((x) => `automation ${x}`), ...a.extra.scenes.map((x) => `scene ${x}`)];
+      body = `<p>${esc(t.audit_devices)}${t.colon} ${esc(t.audit_summary(a.summary.devices))}${Object.keys(a.summary.rules).length ? ` · ${esc(t.audit_rules)}${t.colon} ${esc(t.audit_summary(a.summary.rules))}` : ""}</p>
+        <h3>${t.audit_devices}</h3><table class="audit-devices"><thead><tr><th>${t.audit_cols.device}</th><th>${t.audit_cols.where}</th><th>${t.audit_cols.name}</th><th>${t.audit_cols.area}</th><th>${t.audit_cols.settings}</th></tr></thead><tbody>${rows}</tbody></table>
+        <h3>${t.audit_rules}</h3>${a.rules.length ? `<ul class="rules-list">${a.rules.map((p) => this._ruleItem(p, "audit", off)).join("")}</ul>` : `<p class="hint">${t.rules_none}</p>`}
+        <h3>${t.audit_extra}</h3>${extra.length ? `<ul>${extra.map((x) => `<li><code>${esc(x)}</code></li>`).join("")}</ul>` : `<p class="hint">${t.audit_none}</p>`}`;
+    }
+    return `<section id="audit"><h2>${t.audit_title}</h2><p class="hint">${t.audit_intro}</p>${head}${body}</section>`;
   }
 
   async _resetPlan() {
@@ -1082,6 +1278,7 @@ class Hue2ZhaPanel extends HTMLElement {
           · ${esc(t.review_scenes(p.scenes.length))}${p.scenes.length ? `${this.t.colon} ${esc(p.scenes.map((s) => s.name).join(", "))}` : ""}</small></div>
         ${(p.helpers || []).length ? `<div><small>${esc(t.review_helpers((p.helpers || []).length))}</small></div>` : ""}
         ${p.notes.length ? `<ul class="notes">${p.notes.map((n) => `<li>${esc(this._noteText(n))}</li>`).join("")}</ul>` : ""}
+        ${p.audit ? `<div class="audit">${this._auditTag(p.audit.status)}${p.audit.status === "conflict" ? `<div class="warn" role="alert">${esc(t.review_conflict)}</div>` : ""}${this._auditBlock(p.audit)}</div>` : ""}
         <details><summary>${t.yaml}</summary><pre>${esc(p.yaml)}</pre></details></div>`).join("");
     return `<div class="review"><h3>${esc(t.review_title(props.length))}</h3><p class="hint">${t.review_intro}</p>${cards}
       <div class="buttons">${this._actions(v)}</div></div>`;
@@ -1105,11 +1302,7 @@ class Hue2ZhaPanel extends HTMLElement {
     const migrated = Object.values(st.plan.items).filter((it) => ["configured", "restored"].includes(it.state));
     if (!migrated.length) return "";
     const off = st.run.status === "running";
-    const list = this._rulesList ? (this._rulesList.length ? `<ul class="rules-list">${this._rulesList.map((p) => `<li>
-        <b>${esc(p.config.alias)}</b> ${p.created ? `<span class="tag ok">${t.rules_created}</span>` : ""}${p.disabled ? `<span class="tag">${t.rules_disabled}</span>` : ""}
-        ${p.notes.length ? `<small>${esc(p.notes.map((n) => this._noteText(n)).join(" "))}</small>` : ""}
-        ${p.disabled ? "" : this._btn("rules_create", t.rules_create_one, { id: p.id, disabled: off, tip: t.tips.create_rules, why: this._why("running") })}
-        <details><summary>${t.yaml}</summary><pre>${esc(p.yaml)}</pre></details></li>`).join("")}</ul>`
+    const list = this._rulesList ? (this._rulesList.length ? `<ul class="rules-list">${this._rulesList.map((p) => this._ruleItem(p, "rules", off)).join("")}</ul>`
       : `<p class="hint">${t.rules_none}</p>`) : "";
     return `<div class="migrated"><h3>${t.migrated_title} (${migrated.length})</h3>
       ${this._btn("reapply", t.reapply_settings, { disabled: off, tip: t.tips.reapply, why: this._why("running") })}
@@ -1172,7 +1365,7 @@ class Hue2ZhaPanel extends HTMLElement {
     if (!this._hass) return;
     const t = this.t;
     const body = this._state
-      ? this._emptySection() + this._runBar() + this._backupSection() + this._planSection() + this._runSection() + this._diagSection()
+      ? this._emptySection() + this._runBar() + this._backupSection() + this._planSection() + this._runSection() + this._auditSection() + this._diagSection()
       : `<p><span class="spinner"></span> ${t.busy}</p>`;
     const toasts = this._toasts.map((x) => `<div class="toast ${x.kind}" role="${x.kind === "error" ? "alert" : "status"}">
       <span>${x.html}</span><button class="x" data-act="close_toast" data-id="${x.id}" title="${esc(t.tips.close)}" aria-label="${esc(t.tips.close)}">×</button></div>`).join("");
@@ -1207,6 +1400,9 @@ class Hue2ZhaPanel extends HTMLElement {
       .tag.sim { background: color-mix(in srgb, var(--h2z-sim) 22%, var(--h2z-card)); border-color: var(--h2z-sim); }
       .tag.warn, .tag.human { background: color-mix(in srgb, var(--h2z-warn) 22%, var(--h2z-card)); border-color: var(--h2z-warn); }
       .tag.ok { background: color-mix(in srgb, var(--h2z-ok) 22%, var(--h2z-card)); border-color: var(--h2z-ok); }
+      .tag.err { background: color-mix(in srgb, var(--h2z-err) 20%, var(--h2z-card)); border-color: var(--h2z-err); }
+      .audit > div { margin: 3px 0; } .audit code, .audit-devices code { font-size: 12px; } label.file input { color: var(--h2z-text); }
+      table.audit-devices td { font-size: 13px; } .rules-list > li { margin: 8px 0; padding: 6px 0; border-bottom: 1px solid var(--divider-color, color-mix(in srgb, var(--h2z-text) 15%, transparent)); }
       .tag.auto { background: color-mix(in srgb, var(--h2z-info) 18%, var(--h2z-card)); border-color: var(--h2z-info); }
       tr.current td { background: color-mix(in srgb, var(--h2z-warn) 14%, var(--h2z-card)); } ul.log.recent { max-height: none; }
       tr.dim td { color: color-mix(in srgb, var(--h2z-text) 82%, var(--h2z-card)); } tr.current { outline: 2px solid var(--h2z-primary); } tr.details td { background: var(--h2z-bg2); }
