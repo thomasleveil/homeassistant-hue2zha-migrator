@@ -148,7 +148,8 @@ class Hue2ZhaManager:
                                              "failed_step": it.get("failed_step"), "rules": it.get("rules")}
                                          for i, it in self.sim["items"].items()}} if self.sim else None,
                 "requires_low_battery_ack": bool(self.plan) and plan_mod.requires_low_battery_ack(self.plan),
-                "execution_order": plan_mod.execution_order(self.plan) if self.plan else []}
+                "execution_order": plan_mod.execution_order(self.plan) if self.plan else [],
+                "to_migrate": plan_mod.to_migrate(self.plan) if self.plan else []}
 
     # --- backup & plan ----------------------------------------------------------------------------
     async def async_backup(self) -> dict:
@@ -236,7 +237,7 @@ class Hue2ZhaManager:
         elif op == "only_room":
             changed = plan_mod.only_room(plan, kw["room"])
             _LOGGER.info("only room %r: %d device(s) changed, %d to migrate", kw["room"], len(changed),
-                         len(plan_mod.execution_order(plan)))
+                         len(plan_mod.to_migrate(plan)))
         elif op == "ack":
             plan["acks"]["low_battery"] = bool(kw["low_battery"])
         elif op == "backup":

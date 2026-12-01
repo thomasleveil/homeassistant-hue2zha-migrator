@@ -216,6 +216,11 @@ def execution_order(plan: dict) -> list[str]:
     return [i for i in ids if not plan["items"][i]["keep_last"]] + [i for i in ids if plan["items"][i]["keep_last"]]
 
 
+def to_migrate(plan: dict) -> list[str]:
+    """Execution order without the devices already finished (migrated or skipped)."""
+    return [i for i in execution_order(plan) if plan["items"][i]["state"] not in TERMINAL]
+
+
 def requires_low_battery_ack(plan: dict) -> bool:
     return any("low_battery" in plan["items"][i]["warnings"] for i in execution_order(plan))
 

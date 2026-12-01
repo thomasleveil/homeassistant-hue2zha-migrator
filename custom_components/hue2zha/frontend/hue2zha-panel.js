@@ -23,6 +23,7 @@ const I18N = {
     only_room_title: "Exclude every other device (started devices and automatic exclusions are left as they are)",
     room_locked: "Nothing to change in this room (devices started or excluded automatically)",
     only_room_done: (r, n) => `Only “${r}”: ${n} device(s) to migrate`,
+    only_room_elsewhere: (n, names) => ` (+ ${n} already started outside this room: ${names})`,
     diag: "Problem? Diagnostic report", diag_export: "Export a diagnostic report", diag_pseudo: "Pseudonymize MAC/IEEE addresses, identifiers and IP addresses",
     diag_help: "Zip with the operation logs (config/hue2zha/logs), the plan, the state and the versions. Attach it to a GitHub issue or give it to an AI agent. Hue keys and tokens are never included.",
     busy: "Working…", close: "Close", backup_done: (id) => `Backup created: ${id}`,
@@ -144,6 +145,7 @@ const I18N = {
     only_room_title: "Exclut tous les autres appareils (les appareils commencés et les exclusions automatiques ne bougent pas)",
     room_locked: "Rien à modifier dans cette pièce (appareils commencés ou exclus d'office)",
     only_room_done: (r, n) => `Seulement « ${r} » : ${n} appareil(s) à migrer`,
+    only_room_elsewhere: (n, names) => ` (+ ${n} déjà commencé(s) hors de cette pièce : ${names})`,
     diag: "Un problème ? Rapport de diagnostic", diag_export: "Exporter un rapport de diagnostic", diag_pseudo: "Pseudonymiser les adresses MAC/IEEE, identifiants et adresses IP",
     diag_help: "Zip avec le journal des opérations (config/hue2zha/logs), le plan, l'état et les versions. Joignez-le à une issue GitHub ou donnez-le à un agent IA. Les clés Hue et jetons n'y figurent jamais.",
     busy: "En cours…", close: "Fermer", backup_done: (id) => `Sauvegarde créée : ${id}`,
@@ -588,7 +590,11 @@ class Hue2ZhaPanel extends HTMLElement {
   async _onlyRoom(room, key) {
     const res = await this._call("plan/only_room", { room }, { busy: `only_room:room:${key}` });
     if (!res) return;
-    this._toast("success", this.t.only_room_done(room ?? this.t.no_room, res.execution_order.length));
+    // exactly the devices of this room still to migrate; started devices of other rooms are mentioned apart
+    const ids = res.to_migrate || res.execution_order, items = res.plan.items;
+    const inRoom = ids.filter((id) => (items[id].room ?? "") === key), elsewhere = ids.filter((id) => (items[id].room ?? "") !== key);
+    this._toast("success", esc(this.t.only_room_done(room ?? this.t.no_room, inRoom.length))
+      + (elsewhere.length ? esc(this.t.only_room_elsewhere(elsewhere.length, elsewhere.map((id) => items[id].name).join(", "))) : ""));
   }
 
   async _start() {

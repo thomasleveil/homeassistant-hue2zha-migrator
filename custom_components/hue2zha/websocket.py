@@ -64,7 +64,7 @@ def _summary(result: Any) -> Any:
         return result["result"]
     if isinstance(result, dict) and "plan" in result:
         plan = result.get("plan") or {}
-        return {"devices": len(plan.get("order") or []), "to_migrate": len(result.get("execution_order") or []),
+        return {"devices": len(plan.get("order") or []), "to_migrate": len(result.get("to_migrate") or result.get("execution_order") or []),
                 "run_status": (result.get("run") or {}).get("status"), "backup_id": plan.get("backup_id")}
     return result
 
