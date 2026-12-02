@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .devices import REGISTRY
+
 ON_OFF, LEVEL, COLOR = 0x0006, 0x0008, 0x0300
 START_UP_ON_OFF, START_UP_LEVEL, START_UP_MIREDS = 0x4003, 0x4000, 0x4010
 PREVIOUS_ON_OFF, PREVIOUS_LEVEL, PREVIOUS_MIREDS = 0xFF, 0xFF, 0xFFFF
@@ -49,13 +51,9 @@ def powerup_writes(powerup: dict | None) -> tuple[list[dict], list[str]]:
     return writes, notes
 
 
-# Hue v1 sensors (SML001): sensitivity 0..2. Hue v2 sensors (SML002/3/4): 0..4. Names: ZHA select options.
-V1_SENSITIVITY = ("Low", "Medium", "High")
-V2_SENSITIVITY = ("Lowest", "Low", "Medium", "High", "Highest")
-
-
 def motion_sensitivity_option(model_id: str | None, value: int | None) -> str | None:
+    """ZHA select option for a Hue sensitivity value; the scale is the model's (devices/motion_sensor.py)."""
     if value is None:
         return None
-    options = V1_SENSITIVITY if (model_id or "").upper() == "SML001" else V2_SENSITIVITY
+    options = REGISTRY.motion_sensitivity_options(model_id)
     return options[value] if 0 <= value < len(options) else None
