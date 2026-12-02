@@ -1,12 +1,13 @@
 """Hue tap dial switch (RDM002): four buttons and a rotary dial.
 
-Same plan category as the smart button. Its ZHA trigger subtypes are not known yet (no `remote`): the rules
-fall back on button_<control_id> and flag the trigger for checking.
+Same plan category as the smart button. Its four buttons are the ZHA subtypes button_1 to button_4 and
+report a double press like every Philips remote (zha-quirks philips/rdm002.py). Read in the source, not
+validated on a real tap dial: the triggers stay flagged for checking. The dial is not converted.
 """
 
 from __future__ import annotations
 
-from .profile import Icons, Pairing, Profile
+from .profile import Icons, Pairing, Profile, Remote
 
 PROFILE = Profile(
     name="tap_dial",
@@ -15,4 +16,6 @@ PROFILE = Profile(
     models=frozenset({"RDM002"}),
     pairing=Pairing("reset_button_battery"),
     icons=Icons(models={"RDM002": "tap-dial"}),
+    remote=Remote(buttons={1: "button_1", 2: "button_2", 3: "button_3", 4: "button_4"}, double_press=True,
+                  to_check=frozenset({"RDM002"})),
 )

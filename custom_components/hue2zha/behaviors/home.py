@@ -4,6 +4,8 @@ behavior of one generate() call."""
 
 from __future__ import annotations
 
+from .syntax import slug
+
 
 class Home:
     def __init__(self, resources: list[dict], ctx: dict) -> None:
@@ -15,6 +17,23 @@ class Home:
     def name(self, rid: str | None) -> str:
         res = self.r.get(rid or "") or {}
         return (res.get("metadata") or {}).get("name") or rid or "?"
+
+    def own_name(self, rid: str | None) -> str:
+        """The name of a remote for the helpers that are its own: its Hue name, and when another remote of the
+        home bears a name giving the same entity id ("Bouton" twice, "Télécommande" and "Telecommande"), the
+        first characters of its Hue device id as well. Without them the two remotes share their press
+        timestamps and dimming direction. The id does not change: the name is the same at every generation."""
+        name = self.name(rid)
+        key = slug(name)
+        twins = [r["id"].replace("-", "") for r in self.r.values()
+                 if r.get("type") == "device" and r["id"] != rid and slug(self.name(r["id"])) == key
+                 and any(s.get("rtype") == "button" for s in r.get("services") or [])]
+        if not rid or not twins:
+            return name
+        ident, n = rid.replace("-", ""), 4
+        while n < len(ident) and any(t[:n] == ident[:n] for t in twins):
+            n += 1
+        return f"{name} {ident[:n]}"
 
     # --- lights -------------------------------------------------------------------------------------
     def group_lights(self, ref: dict) -> list[str]:

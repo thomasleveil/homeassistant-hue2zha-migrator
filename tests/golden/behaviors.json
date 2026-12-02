@@ -295,6 +295,14 @@
         "trigger": "device",
         "domain": "zha",
         "device_id": "zha-dev-button",
+        "type": "remote_button_double_press",
+        "subtype": "turn_on",
+        "id": "b1_double"
+       },
+       {
+        "trigger": "device",
+        "domain": "zha",
+        "device_id": "zha-dev-button",
         "type": "remote_button_long_press",
         "subtype": "turn_on",
         "id": "b1_hold"
@@ -422,6 +430,114 @@
             "action": "input_boolean.turn_off",
             "target": {
              "entity_id": "input_boolean.hue2zha_button_variation_montante"
+            }
+           }
+          ]
+         },
+         {
+          "conditions": [
+           {
+            "condition": "trigger",
+            "id": "b1_double"
+           }
+          ],
+          "sequence": [
+           {
+            "variables": {
+             "lights": [
+              "light.lamp_a",
+              "light.lamp_b",
+              "light.kitchen"
+             ],
+             "scenes": [
+              "scene.hue2zha_sejour_cuisine_day",
+              "scene.hue2zha_sejour_cuisine_night"
+             ],
+             "slot": "{% set m = now().hour * 60 + now().minute %}{{ 0 if 420 <= m < 1320 else 1 }}",
+             "lit": "{{ lights | select('is_state', 'on') | list | count > 0 }}",
+             "window": "{{ states('input_number.hue2zha_sejour_cuisine_fenetre_cycle') | float(2) }}",
+             "since": "{{ now().timestamp() - (state_attr('input_datetime.hue2zha_button_dernier_appui_court', 'timestamp') | float(0)) }}",
+             "next": "{% set i = states('input_number.hue2zha_sejour_cuisine_index_scene') | float(-1) | int(-1) %}{{ ((i if 0 <= i < 2 else -1) + 2) % 2 }}"
+            }
+           },
+           {
+            "choose": [
+             {
+              "conditions": [
+               {
+                "condition": "template",
+                "value_template": "{{ lit and since < window }}"
+               }
+              ],
+              "sequence": [
+               {
+                "action": "scene.turn_on",
+                "target": {
+                 "entity_id": "{{ scenes[next | int] }}"
+                },
+                "data": {
+                 "transition": 0.4
+                }
+               },
+               {
+                "action": "input_number.set_value",
+                "target": {
+                 "entity_id": "input_number.hue2zha_sejour_cuisine_index_scene"
+                },
+                "data": {
+                 "value": "{{ next }}"
+                }
+               }
+              ]
+             },
+             {
+              "conditions": [
+               {
+                "condition": "template",
+                "value_template": "{{ lit }}"
+               }
+              ],
+              "sequence": [
+               {
+                "action": "light.turn_off",
+                "target": {
+                 "entity_id": "{{ lights }}"
+                },
+                "data": {
+                 "transition": 0.4
+                }
+               }
+              ]
+             }
+            ],
+            "default": [
+             {
+              "action": "scene.turn_on",
+              "target": {
+               "entity_id": "{{ scenes[slot | int] }}"
+              },
+              "data": {
+               "transition": 0.4
+              }
+             },
+             {
+              "action": "input_number.set_value",
+              "target": {
+               "entity_id": "input_number.hue2zha_sejour_cuisine_index_scene"
+              },
+              "data": {
+               "value": "{{ slot }}"
+              }
+             }
+            ]
+           },
+           {
+            "action": "input_datetime.set_datetime",
+            "target": {
+             "entity_id": "input_datetime.hue2zha_button_dernier_appui_court"
+            },
+            "data": {
+             "timestamp": "{{ now().timestamp() }}"
             }
            }
           ]
@@ -677,7 +793,7 @@
       }
      ],
      "disabled": false,
-     "yaml": "# helpers (created through Settings > Helpers, no initial value)\n- domain: input_number\n  name: hue2zha Séjour+Cuisine index scene\n  entity_id: input_number.hue2zha_sejour_cuisine_index_scene\n  config:\n    min: 0\n    max: 19\n    step: 1\n    mode: box\n    icon: mdi:palette\n  value: null\n- domain: input_number\n  name: hue2zha Séjour+Cuisine fenetre cycle\n  entity_id: input_number.hue2zha_sejour_cuisine_fenetre_cycle\n  config:\n    min: 1\n    max: 60\n    step: 1\n    mode: box\n    unit_of_measurement: s\n    icon: mdi:timer-outline\n  value: 2\n- domain: input_datetime\n  name: hue2zha Button dernier appui court\n  entity_id: input_datetime.hue2zha_button_dernier_appui_court\n  config:\n    has_date: true\n    has_time: true\n  value: null\n- domain: input_boolean\n  name: hue2zha Button variation montante\n  entity_id: input_boolean.hue2zha_button_variation_montante\n  config:\n    icon: mdi:arrow-up-down\n  value: null\n- domain: input_number\n  name: hue2zha Button fenetre variation\n  entity_id: input_number.hue2zha_button_fenetre_variation\n  config:\n    min: 1\n    max: 60\n    step: 1\n    mode: box\n    unit_of_measurement: s\n    icon: mdi:timer-outline\n  value: 10\n- domain: input_datetime\n  name: hue2zha Button dernier appui long\n  entity_id: input_datetime.hue2zha_button_dernier_appui_long\n  config:\n    has_date: true\n    has_time: true\n  value: null\n\n# scenes.yaml\n- id: hue2zha_sejour_cuisine_day\n  name: hue2zha – Séjour+Cuisine Day\n  icon: mdi:palette\n  entities:\n    light.lamp_a:\n      state: 'on'\n      brightness: 254\n      color_mode: color_temp\n      color_temp_kelvin: 4000\n    light.lamp_b:\n      state: 'on'\n      brightness: 127\n      color_mode: color_temp\n      color_temp_kelvin: 4000\n    light.kitchen:\n      state: 'on'\n      brightness: 203\n      color_mode: xy\n      xy_color:\n      - 0.3\n      - 0.3\n- id: hue2zha_sejour_cuisine_night\n  name: hue2zha – Séjour+Cuisine Night\n  icon: mdi:palette\n  entities:\n    light.lamp_a:\n      state: 'on'\n      brightness: 25\n      color_mode: color_temp\n      color_temp_kelvin: 2203\n    light.lamp_b:\n      state: 'off'\n    light.kitchen:\n      state: 'off'\n\n# automations.yaml\n- id: hue2zha_aaf7135d-73f3-5800-8e95-414718928b88\n  alias: 'Hue → ZHA: Smart button'\n  description: Generated by hue2zha from the Hue behavior “Smart button”.\n  mode: queued\n  max: 20\n  max_exceeded: silent\n  triggers:\n  - trigger: device\n    domain: zha\n    device_id: zha-dev-button\n    type: remote_button_short_press\n    subtype: turn_on\n    id: b1_short\n  - trigger: device\n    domain: zha\n    device_id: zha-dev-button\n    type: remote_button_long_press\n    subtype: turn_on\n    id: b1_hold\n  - trigger: device\n    domain: zha\n    device_id: zha-dev-button\n    type: remote_button_long_release\n    subtype: turn_on\n    id: b1_release\n  conditions: []\n  actions:\n  - choose:\n    - conditions:\n      - condition: trigger\n        id: b1_short\n      sequence:\n      - variables:\n          lights:\n          - light.lamp_a\n          - light.lamp_b\n          - light.kitchen\n          scenes:\n          - scene.hue2zha_sejour_cuisine_day\n          - scene.hue2zha_sejour_cuisine_night\n          slot: '{% set m = now().hour * 60 + now().minute %}{{ 0 if 420 <= m < 1320 else 1 }}'\n          lit: '{{ lights | select(''is_state'', ''on'') | list | count > 0 }}'\n          window: '{{ states(''input_number.hue2zha_sejour_cuisine_fenetre_cycle'') | float(2) }}'\n          since: '{{ now().timestamp() - (state_attr(''input_datetime.hue2zha_button_dernier_appui_court'', ''timestamp'')\n            | float(0)) }}'\n          next: '{% set i = states(''input_number.hue2zha_sejour_cuisine_index_scene'') | float(-1) | int(-1) %}{{ ((i if\n            0 <= i < 2 else -1) + 1) % 2 }}'\n      - choose:\n        - conditions:\n          - condition: template\n            value_template: '{{ lit and since < window }}'\n          sequence:\n          - action: scene.turn_on\n            target:\n              entity_id: '{{ scenes[next | int] }}'\n            data:\n              transition: 0.4\n          - action: input_number.set_value\n            target:\n              entity_id: input_number.hue2zha_sejour_cuisine_index_scene\n            data:\n              value: '{{ next }}'\n        - conditions:\n          - condition: template\n            value_template: '{{ lit }}'\n          sequence:\n          - action: light.turn_off\n            target:\n              entity_id: '{{ lights }}'\n            data:\n              transition: 0.4\n        default:\n        - action: scene.turn_on\n          target:\n            entity_id: '{{ scenes[slot | int] }}'\n          data:\n            transition: 0.4\n        - action: input_number.set_value\n          target:\n            entity_id: input_number.hue2zha_sejour_cuisine_index_scene\n          data:\n            value: '{{ slot }}'\n      - action: input_datetime.set_datetime\n        target:\n          entity_id: input_datetime.hue2zha_button_dernier_appui_court\n        data:\n          timestamp: '{{ now().timestamp() }}'\n      - action: input_boolean.turn_off\n        target:\n          entity_id: input_boolean.hue2zha_button_variation_montante\n    - conditions:\n      - condition: trigger\n        id: b1_hold\n      sequence:\n      - variables:\n          lights:\n          - light.lamp_a\n          - light.lamp_b\n          - light.kitchen\n      - if:\n        - condition: template\n          value_template: '{{ now().timestamp() - (state_attr(''input_datetime.hue2zha_button_dernier_appui_long'', ''timestamp'')\n            | float(0)) > (states(''input_number.hue2zha_button_fenetre_variation'') | float(10)) }}'\n        then:\n        - action: input_boolean.turn_off\n          target:\n            entity_id: input_boolean.hue2zha_button_variation_montante\n      - if:\n        - condition: template\n          value_template: '{{ lights | select(''is_state'', ''on'') | list | count == 0 }}'\n        then:\n        - action: input_boolean.turn_on\n          target:\n            entity_id: input_boolean.hue2zha_button_variation_montante\n      - if:\n        - condition: state\n          entity_id: input_boolean.hue2zha_button_variation_montante\n          state: 'on'\n        then:\n        - action: light.turn_on\n          target:\n            entity_id: '{{ (lights | select(''is_state'', ''on'') | list) or lights }}'\n          data:\n            brightness_step_pct: 15\n            transition: 0.8\n        else:\n        - repeat:\n            for_each: '{{ lights | select(''is_state'', ''on'') | list }}'\n            sequence:\n            - action: light.turn_on\n              target:\n                entity_id: '{{ repeat.item }}'\n              data:\n                brightness: '{{ [3, (state_attr(repeat.item, ''brightness'') | int(0)) - 38] | max }}'\n                transition: 0.8\n      - action: input_datetime.set_datetime\n        target:\n          entity_id: input_datetime.hue2zha_button_dernier_appui_long\n        data:\n          timestamp: '{{ now().timestamp() }}'\n    - conditions:\n      - condition: trigger\n        id: b1_release\n      sequence:\n      - action: input_boolean.toggle\n        target:\n          entity_id: input_boolean.hue2zha_button_variation_montante\n      - action: input_datetime.set_datetime\n        target:\n          entity_id: input_datetime.hue2zha_button_dernier_appui_long\n        data:\n          timestamp: '{{ now().timestamp() }}'\n"
+     "yaml": "# helpers (created through Settings > Helpers, no initial value)\n- domain: input_number\n  name: hue2zha Séjour+Cuisine index scene\n  entity_id: input_number.hue2zha_sejour_cuisine_index_scene\n  config:\n    min: 0\n    max: 19\n    step: 1\n    mode: box\n    icon: mdi:palette\n  value: null\n- domain: input_number\n  name: hue2zha Séjour+Cuisine fenetre cycle\n  entity_id: input_number.hue2zha_sejour_cuisine_fenetre_cycle\n  config:\n    min: 1\n    max: 60\n    step: 1\n    mode: box\n    unit_of_measurement: s\n    icon: mdi:timer-outline\n  value: 2\n- domain: input_datetime\n  name: hue2zha Button dernier appui court\n  entity_id: input_datetime.hue2zha_button_dernier_appui_court\n  config:\n    has_date: true\n    has_time: true\n  value: null\n- domain: input_boolean\n  name: hue2zha Button variation montante\n  entity_id: input_boolean.hue2zha_button_variation_montante\n  config:\n    icon: mdi:arrow-up-down\n  value: null\n- domain: input_number\n  name: hue2zha Button fenetre variation\n  entity_id: input_number.hue2zha_button_fenetre_variation\n  config:\n    min: 1\n    max: 60\n    step: 1\n    mode: box\n    unit_of_measurement: s\n    icon: mdi:timer-outline\n  value: 10\n- domain: input_datetime\n  name: hue2zha Button dernier appui long\n  entity_id: input_datetime.hue2zha_button_dernier_appui_long\n  config:\n    has_date: true\n    has_time: true\n  value: null\n\n# scenes.yaml\n- id: hue2zha_sejour_cuisine_day\n  name: hue2zha – Séjour+Cuisine Day\n  icon: mdi:palette\n  entities:\n    light.lamp_a:\n      state: 'on'\n      brightness: 254\n      color_mode: color_temp\n      color_temp_kelvin: 4000\n    light.lamp_b:\n      state: 'on'\n      brightness: 127\n      color_mode: color_temp\n      color_temp_kelvin: 4000\n    light.kitchen:\n      state: 'on'\n      brightness: 203\n      color_mode: xy\n      xy_color:\n      - 0.3\n      - 0.3\n- id: hue2zha_sejour_cuisine_night\n  name: hue2zha – Séjour+Cuisine Night\n  icon: mdi:palette\n  entities:\n    light.lamp_a:\n      state: 'on'\n      brightness: 25\n      color_mode: color_temp\n      color_temp_kelvin: 2203\n    light.lamp_b:\n      state: 'off'\n    light.kitchen:\n      state: 'off'\n\n# automations.yaml\n- id: hue2zha_aaf7135d-73f3-5800-8e95-414718928b88\n  alias: 'Hue → ZHA: Smart button'\n  description: Generated by hue2zha from the Hue behavior “Smart button”.\n  mode: queued\n  max: 20\n  max_exceeded: silent\n  triggers:\n  - trigger: device\n    domain: zha\n    device_id: zha-dev-button\n    type: remote_button_short_press\n    subtype: turn_on\n    id: b1_short\n  - trigger: device\n    domain: zha\n    device_id: zha-dev-button\n    type: remote_button_double_press\n    subtype: turn_on\n    id: b1_double\n  - trigger: device\n    domain: zha\n    device_id: zha-dev-button\n    type: remote_button_long_press\n    subtype: turn_on\n    id: b1_hold\n  - trigger: device\n    domain: zha\n    device_id: zha-dev-button\n    type: remote_button_long_release\n    subtype: turn_on\n    id: b1_release\n  conditions: []\n  actions:\n  - choose:\n    - conditions:\n      - condition: trigger\n        id: b1_short\n      sequence:\n      - variables:\n          lights: &id001\n          - light.lamp_a\n          - light.lamp_b\n          - light.kitchen\n          scenes: &id002\n          - scene.hue2zha_sejour_cuisine_day\n          - scene.hue2zha_sejour_cuisine_night\n          slot: '{% set m = now().hour * 60 + now().minute %}{{ 0 if 420 <= m < 1320 else 1 }}'\n          lit: '{{ lights | select(''is_state'', ''on'') | list | count > 0 }}'\n          window: '{{ states(''input_number.hue2zha_sejour_cuisine_fenetre_cycle'') | float(2) }}'\n          since: '{{ now().timestamp() - (state_attr(''input_datetime.hue2zha_button_dernier_appui_court'', ''timestamp'')\n            | float(0)) }}'\n          next: '{% set i = states(''input_number.hue2zha_sejour_cuisine_index_scene'') | float(-1) | int(-1) %}{{ ((i if\n            0 <= i < 2 else -1) + 1) % 2 }}'\n      - choose:\n        - conditions:\n          - condition: template\n            value_template: '{{ lit and since < window }}'\n          sequence:\n          - action: scene.turn_on\n            target:\n              entity_id: '{{ scenes[next | int] }}'\n            data:\n              transition: 0.4\n          - action: input_number.set_value\n            target:\n              entity_id: input_number.hue2zha_sejour_cuisine_index_scene\n            data:\n              value: '{{ next }}'\n        - conditions:\n          - condition: template\n            value_template: '{{ lit }}'\n          sequence:\n          - action: light.turn_off\n            target:\n              entity_id: '{{ lights }}'\n            data:\n              transition: 0.4\n        default: &id003\n        - action: scene.turn_on\n          target:\n            entity_id: '{{ scenes[slot | int] }}'\n          data:\n            transition: 0.4\n        - action: input_number.set_value\n          target:\n            entity_id: input_number.hue2zha_sejour_cuisine_index_scene\n          data:\n            value: '{{ slot }}'\n      - action: input_datetime.set_datetime\n        target:\n          entity_id: input_datetime.hue2zha_button_dernier_appui_court\n        data:\n          timestamp: '{{ now().timestamp() }}'\n      - action: input_boolean.turn_off\n        target:\n          entity_id: input_boolean.hue2zha_button_variation_montante\n    - conditions:\n      - condition: trigger\n        id: b1_double\n      sequence:\n      - variables:\n          lights: *id001\n          scenes: *id002\n          slot: '{% set m = now().hour * 60 + now().minute %}{{ 0 if 420 <= m < 1320 else 1 }}'\n          lit: '{{ lights | select(''is_state'', ''on'') | list | count > 0 }}'\n          window: '{{ states(''input_number.hue2zha_sejour_cuisine_fenetre_cycle'') | float(2) }}'\n          since: '{{ now().timestamp() - (state_attr(''input_datetime.hue2zha_button_dernier_appui_court'', ''timestamp'')\n            | float(0)) }}'\n          next: '{% set i = states(''input_number.hue2zha_sejour_cuisine_index_scene'') | float(-1) | int(-1) %}{{ ((i if\n            0 <= i < 2 else -1) + 2) % 2 }}'\n      - choose:\n        - conditions:\n          - condition: template\n            value_template: '{{ lit and since < window }}'\n          sequence:\n          - action: scene.turn_on\n            target:\n              entity_id: '{{ scenes[next | int] }}'\n            data:\n              transition: 0.4\n          - action: input_number.set_value\n            target:\n              entity_id: input_number.hue2zha_sejour_cuisine_index_scene\n            data:\n              value: '{{ next }}'\n        - conditions:\n          - condition: template\n            value_template: '{{ lit }}'\n          sequence:\n          - action: light.turn_off\n            target:\n              entity_id: '{{ lights }}'\n            data:\n              transition: 0.4\n        default: *id003\n      - action: input_datetime.set_datetime\n        target:\n          entity_id: input_datetime.hue2zha_button_dernier_appui_court\n        data:\n          timestamp: '{{ now().timestamp() }}'\n    - conditions:\n      - condition: trigger\n        id: b1_hold\n      sequence:\n      - variables:\n          lights:\n          - light.lamp_a\n          - light.lamp_b\n          - light.kitchen\n      - if:\n        - condition: template\n          value_template: '{{ now().timestamp() - (state_attr(''input_datetime.hue2zha_button_dernier_appui_long'', ''timestamp'')\n            | float(0)) > (states(''input_number.hue2zha_button_fenetre_variation'') | float(10)) }}'\n        then:\n        - action: input_boolean.turn_off\n          target:\n            entity_id: input_boolean.hue2zha_button_variation_montante\n      - if:\n        - condition: template\n          value_template: '{{ lights | select(''is_state'', ''on'') | list | count == 0 }}'\n        then:\n        - action: input_boolean.turn_on\n          target:\n            entity_id: input_boolean.hue2zha_button_variation_montante\n      - if:\n        - condition: state\n          entity_id: input_boolean.hue2zha_button_variation_montante\n          state: 'on'\n        then:\n        - action: light.turn_on\n          target:\n            entity_id: '{{ (lights | select(''is_state'', ''on'') | list) or lights }}'\n          data:\n            brightness_step_pct: 15\n            transition: 0.8\n        else:\n        - repeat:\n            for_each: '{{ lights | select(''is_state'', ''on'') | list }}'\n            sequence:\n            - action: light.turn_on\n              target:\n                entity_id: '{{ repeat.item }}'\n              data:\n                brightness: '{{ [3, (state_attr(repeat.item, ''brightness'') | int(0)) - 38] | max }}'\n                transition: 0.8\n      - action: input_datetime.set_datetime\n        target:\n          entity_id: input_datetime.hue2zha_button_dernier_appui_long\n        data:\n          timestamp: '{{ now().timestamp() }}'\n    - conditions:\n      - condition: trigger\n        id: b1_release\n      sequence:\n      - action: input_boolean.toggle\n        target:\n          entity_id: input_boolean.hue2zha_button_variation_montante\n      - action: input_datetime.set_datetime\n        target:\n          entity_id: input_datetime.hue2zha_button_dernier_appui_long\n        data:\n          timestamp: '{{ now().timestamp() }}'\n"
     },
     {
      "id": "hue2zha_9cf4d368-4bda-5f7e-ba4b-4c0daaf43f81",
@@ -1361,6 +1477,14 @@
         "trigger": "device",
         "domain": "zha",
         "device_id": "zha-dev-button",
+        "type": "remote_button_double_press",
+        "subtype": "turn_on",
+        "id": "b1_double"
+       },
+       {
+        "trigger": "device",
+        "domain": "zha",
+        "device_id": "zha-dev-button",
         "type": "remote_button_long_press",
         "subtype": "turn_on",
         "id": "b1_hold"
@@ -1488,6 +1612,114 @@
             "action": "input_boolean.turn_off",
             "target": {
              "entity_id": "input_boolean.hue2zha_button_variation_montante"
+            }
+           }
+          ]
+         },
+         {
+          "conditions": [
+           {
+            "condition": "trigger",
+            "id": "b1_double"
+           }
+          ],
+          "sequence": [
+           {
+            "variables": {
+             "lights": [
+              "light.lamp_a",
+              "light.lamp_b",
+              "light.kitchen"
+             ],
+             "scenes": [
+              "scene.hue2zha_sejour_cuisine_day",
+              "scene.hue2zha_sejour_cuisine_night"
+             ],
+             "slot": "{% set m = now().hour * 60 + now().minute %}{{ 0 if 420 <= m < 1320 else 1 }}",
+             "lit": "{{ lights | select('is_state', 'on') | list | count > 0 }}",
+             "window": "{{ states('input_number.hue2zha_sejour_cuisine_fenetre_cycle') | float(2) }}",
+             "since": "{{ now().timestamp() - (state_attr('input_datetime.hue2zha_button_dernier_appui_court', 'timestamp') | float(0)) }}",
+             "next": "{% set i = states('input_number.hue2zha_sejour_cuisine_index_scene') | float(-1) | int(-1) %}{{ ((i if 0 <= i < 2 else -1) + 2) % 2 }}"
+            }
+           },
+           {
+            "choose": [
+             {
+              "conditions": [
+               {
+                "condition": "template",
+                "value_template": "{{ lit and since < window }}"
+               }
+              ],
+              "sequence": [
+               {
+                "action": "scene.turn_on",
+                "target": {
+                 "entity_id": "{{ scenes[next | int] }}"
+                },
+                "data": {
+                 "transition": 0.4
+                }
+               },
+               {
+                "action": "input_number.set_value",
+                "target": {
+                 "entity_id": "input_number.hue2zha_sejour_cuisine_index_scene"
+                },
+                "data": {
+                 "value": "{{ next }}"
+                }
+               }
+              ]
+             },
+             {
+              "conditions": [
+               {
+                "condition": "template",
+                "value_template": "{{ lit }}"
+               }
+              ],
+              "sequence": [
+               {
+                "action": "light.turn_off",
+                "target": {
+                 "entity_id": "{{ lights }}"
+                },
+                "data": {
+                 "transition": 0.4
+                }
+               }
+              ]
+             }
+            ],
+            "default": [
+             {
+              "action": "scene.turn_on",
+              "target": {
+               "entity_id": "{{ scenes[slot | int] }}"
+              },
+              "data": {
+               "transition": 0.4
+              }
+             },
+             {
+              "action": "input_number.set_value",
+              "target": {
+               "entity_id": "input_number.hue2zha_sejour_cuisine_index_scene"
+              },
+              "data": {
+               "value": "{{ slot }}"
+              }
+             }
+            ]
+           },
+           {
+            "action": "input_datetime.set_datetime",
+            "target": {
+             "entity_id": "input_datetime.hue2zha_button_dernier_appui_court"
+            },
+            "data": {
+             "timestamp": "{{ now().timestamp() }}"
             }
            }
           ]
@@ -1743,7 +1975,7 @@
       }
      ],
      "disabled": false,
-     "yaml": "# helpers (created through Settings > Helpers, no initial value)\n- domain: input_number\n  name: hue2zha Séjour+Cuisine index scene\n  entity_id: input_number.hue2zha_sejour_cuisine_index_scene\n  config:\n    min: 0\n    max: 19\n    step: 1\n    mode: box\n    icon: mdi:palette\n  value: null\n- domain: input_number\n  name: hue2zha Séjour+Cuisine fenetre cycle\n  entity_id: input_number.hue2zha_sejour_cuisine_fenetre_cycle\n  config:\n    min: 1\n    max: 60\n    step: 1\n    mode: box\n    unit_of_measurement: s\n    icon: mdi:timer-outline\n  value: 2\n- domain: input_datetime\n  name: hue2zha Button dernier appui court\n  entity_id: input_datetime.hue2zha_button_dernier_appui_court\n  config:\n    has_date: true\n    has_time: true\n  value: null\n- domain: input_boolean\n  name: hue2zha Button variation montante\n  entity_id: input_boolean.hue2zha_button_variation_montante\n  config:\n    icon: mdi:arrow-up-down\n  value: null\n- domain: input_number\n  name: hue2zha Button fenetre variation\n  entity_id: input_number.hue2zha_button_fenetre_variation\n  config:\n    min: 1\n    max: 60\n    step: 1\n    mode: box\n    unit_of_measurement: s\n    icon: mdi:timer-outline\n  value: 10\n- domain: input_datetime\n  name: hue2zha Button dernier appui long\n  entity_id: input_datetime.hue2zha_button_dernier_appui_long\n  config:\n    has_date: true\n    has_time: true\n  value: null\n\n# scenes.yaml\n- id: hue2zha_sejour_cuisine_day\n  name: hue2zha – Séjour+Cuisine Day\n  icon: mdi:palette\n  entities:\n    light.lamp_a:\n      state: 'on'\n      brightness: 254\n      color_mode: color_temp\n      color_temp_kelvin: 4000\n    light.lamp_b:\n      state: 'on'\n      brightness: 127\n      color_mode: color_temp\n      color_temp_kelvin: 4000\n    light.kitchen:\n      state: 'on'\n      brightness: 203\n      color_mode: xy\n      xy_color:\n      - 0.3\n      - 0.3\n- id: hue2zha_sejour_cuisine_night\n  name: hue2zha – Séjour+Cuisine Night\n  icon: mdi:palette\n  entities:\n    light.lamp_a:\n      state: 'on'\n      brightness: 25\n      color_mode: color_temp\n      color_temp_kelvin: 2203\n    light.lamp_b:\n      state: 'off'\n    light.kitchen:\n      state: 'off'\n\n# automations.yaml\n- id: hue2zha_aaf7135d-73f3-5800-8e95-414718928b88\n  alias: 'Hue → ZHA: Smart button'\n  description: Generated by hue2zha from the Hue behavior “Smart button”.\n  mode: queued\n  max: 20\n  max_exceeded: silent\n  triggers:\n  - trigger: device\n    domain: zha\n    device_id: zha-dev-button\n    type: remote_button_short_press\n    subtype: turn_on\n    id: b1_short\n  - trigger: device\n    domain: zha\n    device_id: zha-dev-button\n    type: remote_button_long_press\n    subtype: turn_on\n    id: b1_hold\n  - trigger: device\n    domain: zha\n    device_id: zha-dev-button\n    type: remote_button_long_release\n    subtype: turn_on\n    id: b1_release\n  conditions: []\n  actions:\n  - choose:\n    - conditions:\n      - condition: trigger\n        id: b1_short\n      sequence:\n      - variables:\n          lights:\n          - light.lamp_a\n          - light.lamp_b\n          - light.kitchen\n          scenes:\n          - scene.hue2zha_sejour_cuisine_day\n          - scene.hue2zha_sejour_cuisine_night\n          slot: '{% set m = now().hour * 60 + now().minute %}{{ 0 if 420 <= m < 1320 else 1 }}'\n          lit: '{{ lights | select(''is_state'', ''on'') | list | count > 0 }}'\n          window: '{{ states(''input_number.hue2zha_sejour_cuisine_fenetre_cycle'') | float(2) }}'\n          since: '{{ now().timestamp() - (state_attr(''input_datetime.hue2zha_button_dernier_appui_court'', ''timestamp'')\n            | float(0)) }}'\n          next: '{% set i = states(''input_number.hue2zha_sejour_cuisine_index_scene'') | float(-1) | int(-1) %}{{ ((i if\n            0 <= i < 2 else -1) + 1) % 2 }}'\n      - choose:\n        - conditions:\n          - condition: template\n            value_template: '{{ lit and since < window }}'\n          sequence:\n          - action: scene.turn_on\n            target:\n              entity_id: '{{ scenes[next | int] }}'\n            data:\n              transition: 0.4\n          - action: input_number.set_value\n            target:\n              entity_id: input_number.hue2zha_sejour_cuisine_index_scene\n            data:\n              value: '{{ next }}'\n        - conditions:\n          - condition: template\n            value_template: '{{ lit }}'\n          sequence:\n          - action: light.turn_off\n            target:\n              entity_id: '{{ lights }}'\n            data:\n              transition: 0.4\n        default:\n        - action: scene.turn_on\n          target:\n            entity_id: '{{ scenes[slot | int] }}'\n          data:\n            transition: 0.4\n        - action: input_number.set_value\n          target:\n            entity_id: input_number.hue2zha_sejour_cuisine_index_scene\n          data:\n            value: '{{ slot }}'\n      - action: input_datetime.set_datetime\n        target:\n          entity_id: input_datetime.hue2zha_button_dernier_appui_court\n        data:\n          timestamp: '{{ now().timestamp() }}'\n      - action: input_boolean.turn_off\n        target:\n          entity_id: input_boolean.hue2zha_button_variation_montante\n    - conditions:\n      - condition: trigger\n        id: b1_hold\n      sequence:\n      - variables:\n          lights:\n          - light.lamp_a\n          - light.lamp_b\n          - light.kitchen\n      - if:\n        - condition: template\n          value_template: '{{ now().timestamp() - (state_attr(''input_datetime.hue2zha_button_dernier_appui_long'', ''timestamp'')\n            | float(0)) > (states(''input_number.hue2zha_button_fenetre_variation'') | float(10)) }}'\n        then:\n        - action: input_boolean.turn_off\n          target:\n            entity_id: input_boolean.hue2zha_button_variation_montante\n      - if:\n        - condition: template\n          value_template: '{{ lights | select(''is_state'', ''on'') | list | count == 0 }}'\n        then:\n        - action: input_boolean.turn_on\n          target:\n            entity_id: input_boolean.hue2zha_button_variation_montante\n      - if:\n        - condition: state\n          entity_id: input_boolean.hue2zha_button_variation_montante\n          state: 'on'\n        then:\n        - action: light.turn_on\n          target:\n            entity_id: '{{ (lights | select(''is_state'', ''on'') | list) or lights }}'\n          data:\n            brightness_step_pct: 15\n            transition: 0.8\n        else:\n        - repeat:\n            for_each: '{{ lights | select(''is_state'', ''on'') | list }}'\n            sequence:\n            - action: light.turn_on\n              target:\n                entity_id: '{{ repeat.item }}'\n              data:\n                brightness: '{{ [3, (state_attr(repeat.item, ''brightness'') | int(0)) - 38] | max }}'\n                transition: 0.8\n      - action: input_datetime.set_datetime\n        target:\n          entity_id: input_datetime.hue2zha_button_dernier_appui_long\n        data:\n          timestamp: '{{ now().timestamp() }}'\n    - conditions:\n      - condition: trigger\n        id: b1_release\n      sequence:\n      - action: input_boolean.toggle\n        target:\n          entity_id: input_boolean.hue2zha_button_variation_montante\n      - action: input_datetime.set_datetime\n        target:\n          entity_id: input_datetime.hue2zha_button_dernier_appui_long\n        data:\n          timestamp: '{{ now().timestamp() }}'\n"
+     "yaml": "# helpers (created through Settings > Helpers, no initial value)\n- domain: input_number\n  name: hue2zha Séjour+Cuisine index scene\n  entity_id: input_number.hue2zha_sejour_cuisine_index_scene\n  config:\n    min: 0\n    max: 19\n    step: 1\n    mode: box\n    icon: mdi:palette\n  value: null\n- domain: input_number\n  name: hue2zha Séjour+Cuisine fenetre cycle\n  entity_id: input_number.hue2zha_sejour_cuisine_fenetre_cycle\n  config:\n    min: 1\n    max: 60\n    step: 1\n    mode: box\n    unit_of_measurement: s\n    icon: mdi:timer-outline\n  value: 2\n- domain: input_datetime\n  name: hue2zha Button dernier appui court\n  entity_id: input_datetime.hue2zha_button_dernier_appui_court\n  config:\n    has_date: true\n    has_time: true\n  value: null\n- domain: input_boolean\n  name: hue2zha Button variation montante\n  entity_id: input_boolean.hue2zha_button_variation_montante\n  config:\n    icon: mdi:arrow-up-down\n  value: null\n- domain: input_number\n  name: hue2zha Button fenetre variation\n  entity_id: input_number.hue2zha_button_fenetre_variation\n  config:\n    min: 1\n    max: 60\n    step: 1\n    mode: box\n    unit_of_measurement: s\n    icon: mdi:timer-outline\n  value: 10\n- domain: input_datetime\n  name: hue2zha Button dernier appui long\n  entity_id: input_datetime.hue2zha_button_dernier_appui_long\n  config:\n    has_date: true\n    has_time: true\n  value: null\n\n# scenes.yaml\n- id: hue2zha_sejour_cuisine_day\n  name: hue2zha – Séjour+Cuisine Day\n  icon: mdi:palette\n  entities:\n    light.lamp_a:\n      state: 'on'\n      brightness: 254\n      color_mode: color_temp\n      color_temp_kelvin: 4000\n    light.lamp_b:\n      state: 'on'\n      brightness: 127\n      color_mode: color_temp\n      color_temp_kelvin: 4000\n    light.kitchen:\n      state: 'on'\n      brightness: 203\n      color_mode: xy\n      xy_color:\n      - 0.3\n      - 0.3\n- id: hue2zha_sejour_cuisine_night\n  name: hue2zha – Séjour+Cuisine Night\n  icon: mdi:palette\n  entities:\n    light.lamp_a:\n      state: 'on'\n      brightness: 25\n      color_mode: color_temp\n      color_temp_kelvin: 2203\n    light.lamp_b:\n      state: 'off'\n    light.kitchen:\n      state: 'off'\n\n# automations.yaml\n- id: hue2zha_aaf7135d-73f3-5800-8e95-414718928b88\n  alias: 'Hue → ZHA: Smart button'\n  description: Generated by hue2zha from the Hue behavior “Smart button”.\n  mode: queued\n  max: 20\n  max_exceeded: silent\n  triggers:\n  - trigger: device\n    domain: zha\n    device_id: zha-dev-button\n    type: remote_button_short_press\n    subtype: turn_on\n    id: b1_short\n  - trigger: device\n    domain: zha\n    device_id: zha-dev-button\n    type: remote_button_double_press\n    subtype: turn_on\n    id: b1_double\n  - trigger: device\n    domain: zha\n    device_id: zha-dev-button\n    type: remote_button_long_press\n    subtype: turn_on\n    id: b1_hold\n  - trigger: device\n    domain: zha\n    device_id: zha-dev-button\n    type: remote_button_long_release\n    subtype: turn_on\n    id: b1_release\n  conditions: []\n  actions:\n  - choose:\n    - conditions:\n      - condition: trigger\n        id: b1_short\n      sequence:\n      - variables:\n          lights: &id001\n          - light.lamp_a\n          - light.lamp_b\n          - light.kitchen\n          scenes: &id002\n          - scene.hue2zha_sejour_cuisine_day\n          - scene.hue2zha_sejour_cuisine_night\n          slot: '{% set m = now().hour * 60 + now().minute %}{{ 0 if 420 <= m < 1320 else 1 }}'\n          lit: '{{ lights | select(''is_state'', ''on'') | list | count > 0 }}'\n          window: '{{ states(''input_number.hue2zha_sejour_cuisine_fenetre_cycle'') | float(2) }}'\n          since: '{{ now().timestamp() - (state_attr(''input_datetime.hue2zha_button_dernier_appui_court'', ''timestamp'')\n            | float(0)) }}'\n          next: '{% set i = states(''input_number.hue2zha_sejour_cuisine_index_scene'') | float(-1) | int(-1) %}{{ ((i if\n            0 <= i < 2 else -1) + 1) % 2 }}'\n      - choose:\n        - conditions:\n          - condition: template\n            value_template: '{{ lit and since < window }}'\n          sequence:\n          - action: scene.turn_on\n            target:\n              entity_id: '{{ scenes[next | int] }}'\n            data:\n              transition: 0.4\n          - action: input_number.set_value\n            target:\n              entity_id: input_number.hue2zha_sejour_cuisine_index_scene\n            data:\n              value: '{{ next }}'\n        - conditions:\n          - condition: template\n            value_template: '{{ lit }}'\n          sequence:\n          - action: light.turn_off\n            target:\n              entity_id: '{{ lights }}'\n            data:\n              transition: 0.4\n        default: &id003\n        - action: scene.turn_on\n          target:\n            entity_id: '{{ scenes[slot | int] }}'\n          data:\n            transition: 0.4\n        - action: input_number.set_value\n          target:\n            entity_id: input_number.hue2zha_sejour_cuisine_index_scene\n          data:\n            value: '{{ slot }}'\n      - action: input_datetime.set_datetime\n        target:\n          entity_id: input_datetime.hue2zha_button_dernier_appui_court\n        data:\n          timestamp: '{{ now().timestamp() }}'\n      - action: input_boolean.turn_off\n        target:\n          entity_id: input_boolean.hue2zha_button_variation_montante\n    - conditions:\n      - condition: trigger\n        id: b1_double\n      sequence:\n      - variables:\n          lights: *id001\n          scenes: *id002\n          slot: '{% set m = now().hour * 60 + now().minute %}{{ 0 if 420 <= m < 1320 else 1 }}'\n          lit: '{{ lights | select(''is_state'', ''on'') | list | count > 0 }}'\n          window: '{{ states(''input_number.hue2zha_sejour_cuisine_fenetre_cycle'') | float(2) }}'\n          since: '{{ now().timestamp() - (state_attr(''input_datetime.hue2zha_button_dernier_appui_court'', ''timestamp'')\n            | float(0)) }}'\n          next: '{% set i = states(''input_number.hue2zha_sejour_cuisine_index_scene'') | float(-1) | int(-1) %}{{ ((i if\n            0 <= i < 2 else -1) + 2) % 2 }}'\n      - choose:\n        - conditions:\n          - condition: template\n            value_template: '{{ lit and since < window }}'\n          sequence:\n          - action: scene.turn_on\n            target:\n              entity_id: '{{ scenes[next | int] }}'\n            data:\n              transition: 0.4\n          - action: input_number.set_value\n            target:\n              entity_id: input_number.hue2zha_sejour_cuisine_index_scene\n            data:\n              value: '{{ next }}'\n        - conditions:\n          - condition: template\n            value_template: '{{ lit }}'\n          sequence:\n          - action: light.turn_off\n            target:\n              entity_id: '{{ lights }}'\n            data:\n              transition: 0.4\n        default: *id003\n      - action: input_datetime.set_datetime\n        target:\n          entity_id: input_datetime.hue2zha_button_dernier_appui_court\n        data:\n          timestamp: '{{ now().timestamp() }}'\n    - conditions:\n      - condition: trigger\n        id: b1_hold\n      sequence:\n      - variables:\n          lights:\n          - light.lamp_a\n          - light.lamp_b\n          - light.kitchen\n      - if:\n        - condition: template\n          value_template: '{{ now().timestamp() - (state_attr(''input_datetime.hue2zha_button_dernier_appui_long'', ''timestamp'')\n            | float(0)) > (states(''input_number.hue2zha_button_fenetre_variation'') | float(10)) }}'\n        then:\n        - action: input_boolean.turn_off\n          target:\n            entity_id: input_boolean.hue2zha_button_variation_montante\n      - if:\n        - condition: template\n          value_template: '{{ lights | select(''is_state'', ''on'') | list | count == 0 }}'\n        then:\n        - action: input_boolean.turn_on\n          target:\n            entity_id: input_boolean.hue2zha_button_variation_montante\n      - if:\n        - condition: state\n          entity_id: input_boolean.hue2zha_button_variation_montante\n          state: 'on'\n        then:\n        - action: light.turn_on\n          target:\n            entity_id: '{{ (lights | select(''is_state'', ''on'') | list) or lights }}'\n          data:\n            brightness_step_pct: 15\n            transition: 0.8\n        else:\n        - repeat:\n            for_each: '{{ lights | select(''is_state'', ''on'') | list }}'\n            sequence:\n            - action: light.turn_on\n              target:\n                entity_id: '{{ repeat.item }}'\n              data:\n                brightness: '{{ [3, (state_attr(repeat.item, ''brightness'') | int(0)) - 38] | max }}'\n                transition: 0.8\n      - action: input_datetime.set_datetime\n        target:\n          entity_id: input_datetime.hue2zha_button_dernier_appui_long\n        data:\n          timestamp: '{{ now().timestamp() }}'\n    - conditions:\n      - condition: trigger\n        id: b1_release\n      sequence:\n      - action: input_boolean.toggle\n        target:\n          entity_id: input_boolean.hue2zha_button_variation_montante\n      - action: input_datetime.set_datetime\n        target:\n          entity_id: input_datetime.hue2zha_button_dernier_appui_long\n        data:\n          timestamp: '{{ now().timestamp() }}'\n"
     },
     {
      "id": "hue2zha_9cf4d368-4bda-5f7e-ba4b-4c0daaf43f81",
@@ -2179,6 +2411,14 @@
         "trigger": "device",
         "domain": "zha",
         "device_id": "zha-dev-button",
+        "type": "remote_button_double_press",
+        "subtype": "turn_on",
+        "id": "b1_double"
+       },
+       {
+        "trigger": "device",
+        "domain": "zha",
+        "device_id": "zha-dev-button",
         "type": "remote_button_long_press",
         "subtype": "turn_on",
         "id": "b1_hold"
@@ -2306,6 +2546,114 @@
             "action": "input_boolean.turn_off",
             "target": {
              "entity_id": "input_boolean.hue2zha_button_variation_montante"
+            }
+           }
+          ]
+         },
+         {
+          "conditions": [
+           {
+            "condition": "trigger",
+            "id": "b1_double"
+           }
+          ],
+          "sequence": [
+           {
+            "variables": {
+             "lights": [
+              "light.lamp_a",
+              "light.lamp_b",
+              "light.kitchen"
+             ],
+             "scenes": [
+              "scene.hue2zha_sejour_cuisine_day",
+              "scene.hue2zha_sejour_cuisine_night"
+             ],
+             "slot": "{% set m = now().hour * 60 + now().minute %}{{ 0 if 420 <= m < 1320 else 1 }}",
+             "lit": "{{ lights | select('is_state', 'on') | list | count > 0 }}",
+             "window": "{{ states('input_number.hue2zha_sejour_cuisine_fenetre_cycle') | float(2) }}",
+             "since": "{{ now().timestamp() - (state_attr('input_datetime.hue2zha_button_dernier_appui_court', 'timestamp') | float(0)) }}",
+             "next": "{% set i = states('input_number.hue2zha_sejour_cuisine_index_scene') | float(-1) | int(-1) %}{{ ((i if 0 <= i < 2 else -1) + 2) % 2 }}"
+            }
+           },
+           {
+            "choose": [
+             {
+              "conditions": [
+               {
+                "condition": "template",
+                "value_template": "{{ lit and since < window }}"
+               }
+              ],
+              "sequence": [
+               {
+                "action": "scene.turn_on",
+                "target": {
+                 "entity_id": "{{ scenes[next | int] }}"
+                },
+                "data": {
+                 "transition": 0.4
+                }
+               },
+               {
+                "action": "input_number.set_value",
+                "target": {
+                 "entity_id": "input_number.hue2zha_sejour_cuisine_index_scene"
+                },
+                "data": {
+                 "value": "{{ next }}"
+                }
+               }
+              ]
+             },
+             {
+              "conditions": [
+               {
+                "condition": "template",
+                "value_template": "{{ lit }}"
+               }
+              ],
+              "sequence": [
+               {
+                "action": "light.turn_off",
+                "target": {
+                 "entity_id": "{{ lights }}"
+                },
+                "data": {
+                 "transition": 0.4
+                }
+               }
+              ]
+             }
+            ],
+            "default": [
+             {
+              "action": "scene.turn_on",
+              "target": {
+               "entity_id": "{{ scenes[slot | int] }}"
+              },
+              "data": {
+               "transition": 0.4
+              }
+             },
+             {
+              "action": "input_number.set_value",
+              "target": {
+               "entity_id": "input_number.hue2zha_sejour_cuisine_index_scene"
+              },
+              "data": {
+               "value": "{{ slot }}"
+              }
+             }
+            ]
+           },
+           {
+            "action": "input_datetime.set_datetime",
+            "target": {
+             "entity_id": "input_datetime.hue2zha_button_dernier_appui_court"
+            },
+            "data": {
+             "timestamp": "{{ now().timestamp() }}"
             }
            }
           ]
@@ -2561,7 +2909,7 @@
       }
      ],
      "disabled": false,
-     "yaml": "# helpers (created through Settings > Helpers, no initial value)\n- domain: input_number\n  name: hue2zha Séjour+Cuisine index scene\n  entity_id: input_number.hue2zha_sejour_cuisine_index_scene\n  config:\n    min: 0\n    max: 19\n    step: 1\n    mode: box\n    icon: mdi:palette\n  value: null\n- domain: input_number\n  name: hue2zha Séjour+Cuisine fenetre cycle\n  entity_id: input_number.hue2zha_sejour_cuisine_fenetre_cycle\n  config:\n    min: 1\n    max: 60\n    step: 1\n    mode: box\n    unit_of_measurement: s\n    icon: mdi:timer-outline\n  value: 2\n- domain: input_datetime\n  name: hue2zha Button dernier appui court\n  entity_id: input_datetime.hue2zha_button_dernier_appui_court\n  config:\n    has_date: true\n    has_time: true\n  value: null\n- domain: input_boolean\n  name: hue2zha Button variation montante\n  entity_id: input_boolean.hue2zha_button_variation_montante\n  config:\n    icon: mdi:arrow-up-down\n  value: null\n- domain: input_number\n  name: hue2zha Button fenetre variation\n  entity_id: input_number.hue2zha_button_fenetre_variation\n  config:\n    min: 1\n    max: 60\n    step: 1\n    mode: box\n    unit_of_measurement: s\n    icon: mdi:timer-outline\n  value: 10\n- domain: input_datetime\n  name: hue2zha Button dernier appui long\n  entity_id: input_datetime.hue2zha_button_dernier_appui_long\n  config:\n    has_date: true\n    has_time: true\n  value: null\n\n# scenes.yaml\n- id: hue2zha_sejour_cuisine_day\n  name: hue2zha – Séjour+Cuisine Day\n  icon: mdi:palette\n  entities:\n    light.lamp_a:\n      state: 'on'\n      brightness: 254\n      color_mode: color_temp\n      color_temp_kelvin: 4000\n    light.lamp_b:\n      state: 'on'\n      brightness: 127\n      color_mode: color_temp\n      color_temp_kelvin: 4000\n    light.kitchen:\n      state: 'on'\n      brightness: 203\n      color_mode: xy\n      xy_color:\n      - 0.3\n      - 0.3\n- id: hue2zha_sejour_cuisine_night\n  name: hue2zha – Séjour+Cuisine Night\n  icon: mdi:palette\n  entities:\n    light.lamp_a:\n      state: 'on'\n      brightness: 25\n      color_mode: color_temp\n      color_temp_kelvin: 2203\n    light.lamp_b:\n      state: 'off'\n    light.kitchen:\n      state: 'off'\n\n# automations.yaml\n- id: hue2zha_aaf7135d-73f3-5800-8e95-414718928b88\n  alias: 'Hue → ZHA: Smart button'\n  description: Generated by hue2zha from the Hue behavior “Smart button”.\n  mode: queued\n  max: 20\n  max_exceeded: silent\n  triggers:\n  - trigger: device\n    domain: zha\n    device_id: zha-dev-button\n    type: remote_button_short_press\n    subtype: turn_on\n    id: b1_short\n  - trigger: device\n    domain: zha\n    device_id: zha-dev-button\n    type: remote_button_long_press\n    subtype: turn_on\n    id: b1_hold\n  - trigger: device\n    domain: zha\n    device_id: zha-dev-button\n    type: remote_button_long_release\n    subtype: turn_on\n    id: b1_release\n  conditions: []\n  actions:\n  - choose:\n    - conditions:\n      - condition: trigger\n        id: b1_short\n      sequence:\n      - variables:\n          lights:\n          - light.lamp_a\n          - light.lamp_b\n          - light.kitchen\n          scenes:\n          - scene.hue2zha_sejour_cuisine_day\n          - scene.hue2zha_sejour_cuisine_night\n          slot: '{% set m = now().hour * 60 + now().minute %}{{ 0 if 420 <= m < 1320 else 1 }}'\n          lit: '{{ lights | select(''is_state'', ''on'') | list | count > 0 }}'\n          window: '{{ states(''input_number.hue2zha_sejour_cuisine_fenetre_cycle'') | float(2) }}'\n          since: '{{ now().timestamp() - (state_attr(''input_datetime.hue2zha_button_dernier_appui_court'', ''timestamp'')\n            | float(0)) }}'\n          next: '{% set i = states(''input_number.hue2zha_sejour_cuisine_index_scene'') | float(-1) | int(-1) %}{{ ((i if\n            0 <= i < 2 else -1) + 1) % 2 }}'\n      - choose:\n        - conditions:\n          - condition: template\n            value_template: '{{ lit and since < window }}'\n          sequence:\n          - action: scene.turn_on\n            target:\n              entity_id: '{{ scenes[next | int] }}'\n            data:\n              transition: 0.4\n          - action: input_number.set_value\n            target:\n              entity_id: input_number.hue2zha_sejour_cuisine_index_scene\n            data:\n              value: '{{ next }}'\n        - conditions:\n          - condition: template\n            value_template: '{{ lit }}'\n          sequence:\n          - action: light.turn_off\n            target:\n              entity_id: '{{ lights }}'\n            data:\n              transition: 0.4\n        default:\n        - action: scene.turn_on\n          target:\n            entity_id: '{{ scenes[slot | int] }}'\n          data:\n            transition: 0.4\n        - action: input_number.set_value\n          target:\n            entity_id: input_number.hue2zha_sejour_cuisine_index_scene\n          data:\n            value: '{{ slot }}'\n      - action: input_datetime.set_datetime\n        target:\n          entity_id: input_datetime.hue2zha_button_dernier_appui_court\n        data:\n          timestamp: '{{ now().timestamp() }}'\n      - action: input_boolean.turn_off\n        target:\n          entity_id: input_boolean.hue2zha_button_variation_montante\n    - conditions:\n      - condition: trigger\n        id: b1_hold\n      sequence:\n      - variables:\n          lights:\n          - light.lamp_a\n          - light.lamp_b\n          - light.kitchen\n      - if:\n        - condition: template\n          value_template: '{{ now().timestamp() - (state_attr(''input_datetime.hue2zha_button_dernier_appui_long'', ''timestamp'')\n            | float(0)) > (states(''input_number.hue2zha_button_fenetre_variation'') | float(10)) }}'\n        then:\n        - action: input_boolean.turn_off\n          target:\n            entity_id: input_boolean.hue2zha_button_variation_montante\n      - if:\n        - condition: template\n          value_template: '{{ lights | select(''is_state'', ''on'') | list | count == 0 }}'\n        then:\n        - action: input_boolean.turn_on\n          target:\n            entity_id: input_boolean.hue2zha_button_variation_montante\n      - if:\n        - condition: state\n          entity_id: input_boolean.hue2zha_button_variation_montante\n          state: 'on'\n        then:\n        - action: light.turn_on\n          target:\n            entity_id: '{{ (lights | select(''is_state'', ''on'') | list) or lights }}'\n          data:\n            brightness_step_pct: 15\n            transition: 0.8\n        else:\n        - repeat:\n            for_each: '{{ lights | select(''is_state'', ''on'') | list }}'\n            sequence:\n            - action: light.turn_on\n              target:\n                entity_id: '{{ repeat.item }}'\n              data:\n                brightness: '{{ [3, (state_attr(repeat.item, ''brightness'') | int(0)) - 38] | max }}'\n                transition: 0.8\n      - action: input_datetime.set_datetime\n        target:\n          entity_id: input_datetime.hue2zha_button_dernier_appui_long\n        data:\n          timestamp: '{{ now().timestamp() }}'\n    - conditions:\n      - condition: trigger\n        id: b1_release\n      sequence:\n      - action: input_boolean.toggle\n        target:\n          entity_id: input_boolean.hue2zha_button_variation_montante\n      - action: input_datetime.set_datetime\n        target:\n          entity_id: input_datetime.hue2zha_button_dernier_appui_long\n        data:\n          timestamp: '{{ now().timestamp() }}'\n"
+     "yaml": "# helpers (created through Settings > Helpers, no initial value)\n- domain: input_number\n  name: hue2zha Séjour+Cuisine index scene\n  entity_id: input_number.hue2zha_sejour_cuisine_index_scene\n  config:\n    min: 0\n    max: 19\n    step: 1\n    mode: box\n    icon: mdi:palette\n  value: null\n- domain: input_number\n  name: hue2zha Séjour+Cuisine fenetre cycle\n  entity_id: input_number.hue2zha_sejour_cuisine_fenetre_cycle\n  config:\n    min: 1\n    max: 60\n    step: 1\n    mode: box\n    unit_of_measurement: s\n    icon: mdi:timer-outline\n  value: 2\n- domain: input_datetime\n  name: hue2zha Button dernier appui court\n  entity_id: input_datetime.hue2zha_button_dernier_appui_court\n  config:\n    has_date: true\n    has_time: true\n  value: null\n- domain: input_boolean\n  name: hue2zha Button variation montante\n  entity_id: input_boolean.hue2zha_button_variation_montante\n  config:\n    icon: mdi:arrow-up-down\n  value: null\n- domain: input_number\n  name: hue2zha Button fenetre variation\n  entity_id: input_number.hue2zha_button_fenetre_variation\n  config:\n    min: 1\n    max: 60\n    step: 1\n    mode: box\n    unit_of_measurement: s\n    icon: mdi:timer-outline\n  value: 10\n- domain: input_datetime\n  name: hue2zha Button dernier appui long\n  entity_id: input_datetime.hue2zha_button_dernier_appui_long\n  config:\n    has_date: true\n    has_time: true\n  value: null\n\n# scenes.yaml\n- id: hue2zha_sejour_cuisine_day\n  name: hue2zha – Séjour+Cuisine Day\n  icon: mdi:palette\n  entities:\n    light.lamp_a:\n      state: 'on'\n      brightness: 254\n      color_mode: color_temp\n      color_temp_kelvin: 4000\n    light.lamp_b:\n      state: 'on'\n      brightness: 127\n      color_mode: color_temp\n      color_temp_kelvin: 4000\n    light.kitchen:\n      state: 'on'\n      brightness: 203\n      color_mode: xy\n      xy_color:\n      - 0.3\n      - 0.3\n- id: hue2zha_sejour_cuisine_night\n  name: hue2zha – Séjour+Cuisine Night\n  icon: mdi:palette\n  entities:\n    light.lamp_a:\n      state: 'on'\n      brightness: 25\n      color_mode: color_temp\n      color_temp_kelvin: 2203\n    light.lamp_b:\n      state: 'off'\n    light.kitchen:\n      state: 'off'\n\n# automations.yaml\n- id: hue2zha_aaf7135d-73f3-5800-8e95-414718928b88\n  alias: 'Hue → ZHA: Smart button'\n  description: Generated by hue2zha from the Hue behavior “Smart button”.\n  mode: queued\n  max: 20\n  max_exceeded: silent\n  triggers:\n  - trigger: device\n    domain: zha\n    device_id: zha-dev-button\n    type: remote_button_short_press\n    subtype: turn_on\n    id: b1_short\n  - trigger: device\n    domain: zha\n    device_id: zha-dev-button\n    type: remote_button_double_press\n    subtype: turn_on\n    id: b1_double\n  - trigger: device\n    domain: zha\n    device_id: zha-dev-button\n    type: remote_button_long_press\n    subtype: turn_on\n    id: b1_hold\n  - trigger: device\n    domain: zha\n    device_id: zha-dev-button\n    type: remote_button_long_release\n    subtype: turn_on\n    id: b1_release\n  conditions: []\n  actions:\n  - choose:\n    - conditions:\n      - condition: trigger\n        id: b1_short\n      sequence:\n      - variables:\n          lights: &id001\n          - light.lamp_a\n          - light.lamp_b\n          - light.kitchen\n          scenes: &id002\n          - scene.hue2zha_sejour_cuisine_day\n          - scene.hue2zha_sejour_cuisine_night\n          slot: '{% set m = now().hour * 60 + now().minute %}{{ 0 if 420 <= m < 1320 else 1 }}'\n          lit: '{{ lights | select(''is_state'', ''on'') | list | count > 0 }}'\n          window: '{{ states(''input_number.hue2zha_sejour_cuisine_fenetre_cycle'') | float(2) }}'\n          since: '{{ now().timestamp() - (state_attr(''input_datetime.hue2zha_button_dernier_appui_court'', ''timestamp'')\n            | float(0)) }}'\n          next: '{% set i = states(''input_number.hue2zha_sejour_cuisine_index_scene'') | float(-1) | int(-1) %}{{ ((i if\n            0 <= i < 2 else -1) + 1) % 2 }}'\n      - choose:\n        - conditions:\n          - condition: template\n            value_template: '{{ lit and since < window }}'\n          sequence:\n          - action: scene.turn_on\n            target:\n              entity_id: '{{ scenes[next | int] }}'\n            data:\n              transition: 0.4\n          - action: input_number.set_value\n            target:\n              entity_id: input_number.hue2zha_sejour_cuisine_index_scene\n            data:\n              value: '{{ next }}'\n        - conditions:\n          - condition: template\n            value_template: '{{ lit }}'\n          sequence:\n          - action: light.turn_off\n            target:\n              entity_id: '{{ lights }}'\n            data:\n              transition: 0.4\n        default: &id003\n        - action: scene.turn_on\n          target:\n            entity_id: '{{ scenes[slot | int] }}'\n          data:\n            transition: 0.4\n        - action: input_number.set_value\n          target:\n            entity_id: input_number.hue2zha_sejour_cuisine_index_scene\n          data:\n            value: '{{ slot }}'\n      - action: input_datetime.set_datetime\n        target:\n          entity_id: input_datetime.hue2zha_button_dernier_appui_court\n        data:\n          timestamp: '{{ now().timestamp() }}'\n      - action: input_boolean.turn_off\n        target:\n          entity_id: input_boolean.hue2zha_button_variation_montante\n    - conditions:\n      - condition: trigger\n        id: b1_double\n      sequence:\n      - variables:\n          lights: *id001\n          scenes: *id002\n          slot: '{% set m = now().hour * 60 + now().minute %}{{ 0 if 420 <= m < 1320 else 1 }}'\n          lit: '{{ lights | select(''is_state'', ''on'') | list | count > 0 }}'\n          window: '{{ states(''input_number.hue2zha_sejour_cuisine_fenetre_cycle'') | float(2) }}'\n          since: '{{ now().timestamp() - (state_attr(''input_datetime.hue2zha_button_dernier_appui_court'', ''timestamp'')\n            | float(0)) }}'\n          next: '{% set i = states(''input_number.hue2zha_sejour_cuisine_index_scene'') | float(-1) | int(-1) %}{{ ((i if\n            0 <= i < 2 else -1) + 2) % 2 }}'\n      - choose:\n        - conditions:\n          - condition: template\n            value_template: '{{ lit and since < window }}'\n          sequence:\n          - action: scene.turn_on\n            target:\n              entity_id: '{{ scenes[next | int] }}'\n            data:\n              transition: 0.4\n          - action: input_number.set_value\n            target:\n              entity_id: input_number.hue2zha_sejour_cuisine_index_scene\n            data:\n              value: '{{ next }}'\n        - conditions:\n          - condition: template\n            value_template: '{{ lit }}'\n          sequence:\n          - action: light.turn_off\n            target:\n              entity_id: '{{ lights }}'\n            data:\n              transition: 0.4\n        default: *id003\n      - action: input_datetime.set_datetime\n        target:\n          entity_id: input_datetime.hue2zha_button_dernier_appui_court\n        data:\n          timestamp: '{{ now().timestamp() }}'\n    - conditions:\n      - condition: trigger\n        id: b1_hold\n      sequence:\n      - variables:\n          lights:\n          - light.lamp_a\n          - light.lamp_b\n          - light.kitchen\n      - if:\n        - condition: template\n          value_template: '{{ now().timestamp() - (state_attr(''input_datetime.hue2zha_button_dernier_appui_long'', ''timestamp'')\n            | float(0)) > (states(''input_number.hue2zha_button_fenetre_variation'') | float(10)) }}'\n        then:\n        - action: input_boolean.turn_off\n          target:\n            entity_id: input_boolean.hue2zha_button_variation_montante\n      - if:\n        - condition: template\n          value_template: '{{ lights | select(''is_state'', ''on'') | list | count == 0 }}'\n        then:\n        - action: input_boolean.turn_on\n          target:\n            entity_id: input_boolean.hue2zha_button_variation_montante\n      - if:\n        - condition: state\n          entity_id: input_boolean.hue2zha_button_variation_montante\n          state: 'on'\n        then:\n        - action: light.turn_on\n          target:\n            entity_id: '{{ (lights | select(''is_state'', ''on'') | list) or lights }}'\n          data:\n            brightness_step_pct: 15\n            transition: 0.8\n        else:\n        - repeat:\n            for_each: '{{ lights | select(''is_state'', ''on'') | list }}'\n            sequence:\n            - action: light.turn_on\n              target:\n                entity_id: '{{ repeat.item }}'\n              data:\n                brightness: '{{ [3, (state_attr(repeat.item, ''brightness'') | int(0)) - 38] | max }}'\n                transition: 0.8\n      - action: input_datetime.set_datetime\n        target:\n          entity_id: input_datetime.hue2zha_button_dernier_appui_long\n        data:\n          timestamp: '{{ now().timestamp() }}'\n    - conditions:\n      - condition: trigger\n        id: b1_release\n      sequence:\n      - action: input_boolean.toggle\n        target:\n          entity_id: input_boolean.hue2zha_button_variation_montante\n      - action: input_datetime.set_datetime\n        target:\n          entity_id: input_datetime.hue2zha_button_dernier_appui_long\n        data:\n          timestamp: '{{ now().timestamp() }}'\n"
     },
     {
      "id": "hue2zha_9cf4d368-4bda-5f7e-ba4b-4c0daaf43f81",
@@ -5782,6 +6130,14 @@
         "type": "remote_button_short_press",
         "subtype": "turn_on",
         "id": "b1_short"
+       },
+       {
+        "trigger": "device",
+        "domain": "zha",
+        "device_id": "b",
+        "type": "remote_button_double_press",
+        "subtype": "turn_on",
+        "id": "b1_double"
        }
       ],
       "conditions": [],
@@ -5811,6 +6167,113 @@
              "window": "{{ states('input_number.hue2zha_cuisine_fenetre_cycle') | float(2) }}",
              "since": "{{ now().timestamp() - (state_attr('input_datetime.hue2zha_bouton_cuisine_dernier_appui_court', 'timestamp') | float(0)) }}",
              "next": "{% set i = states('input_number.hue2zha_cuisine_index_scene') | float(-1) | int(-1) %}{{ ((i if 0 <= i < 2 else -1) + 1) % 2 }}"
+            }
+           },
+           {
+            "choose": [
+             {
+              "conditions": [
+               {
+                "condition": "template",
+                "value_template": "{{ lit and since < window }}"
+               }
+              ],
+              "sequence": [
+               {
+                "action": "scene.turn_on",
+                "target": {
+                 "entity_id": "{{ scenes[next | int] }}"
+                },
+                "data": {
+                 "transition": 0.4
+                }
+               },
+               {
+                "action": "input_number.set_value",
+                "target": {
+                 "entity_id": "input_number.hue2zha_cuisine_index_scene"
+                },
+                "data": {
+                 "value": "{{ next }}"
+                }
+               }
+              ]
+             },
+             {
+              "conditions": [
+               {
+                "condition": "template",
+                "value_template": "{{ lit }}"
+               }
+              ],
+              "sequence": [
+               {
+                "action": "light.turn_off",
+                "target": {
+                 "entity_id": "{{ lights }}"
+                },
+                "data": {
+                 "transition": 0.4
+                }
+               }
+              ]
+             }
+            ],
+            "default": [
+             {
+              "action": "scene.turn_on",
+              "target": {
+               "entity_id": "{{ scenes[slot | int] }}"
+              },
+              "data": {
+               "transition": 0.4
+              }
+             },
+             {
+              "action": "input_number.set_value",
+              "target": {
+               "entity_id": "input_number.hue2zha_cuisine_index_scene"
+              },
+              "data": {
+               "value": "{{ slot }}"
+              }
+             }
+            ]
+           },
+           {
+            "action": "input_datetime.set_datetime",
+            "target": {
+             "entity_id": "input_datetime.hue2zha_bouton_cuisine_dernier_appui_court"
+            },
+            "data": {
+             "timestamp": "{{ now().timestamp() }}"
+            }
+           }
+          ]
+         },
+         {
+          "conditions": [
+           {
+            "condition": "trigger",
+            "id": "b1_double"
+           }
+          ],
+          "sequence": [
+           {
+            "variables": {
+             "lights": [
+              "light.k1",
+              "light.k2"
+             ],
+             "scenes": [
+              "scene.hue2zha_cuisine_lumineux",
+              "scene.hue2zha_cuisine_attenue"
+             ],
+             "slot": "{% set m = now().hour * 60 + now().minute %}{{ 0 if 420 <= m < 1200 else 1 }}",
+             "lit": "{{ lights | select('is_state', 'on') | list | count > 0 }}",
+             "window": "{{ states('input_number.hue2zha_cuisine_fenetre_cycle') | float(2) }}",
+             "since": "{{ now().timestamp() - (state_attr('input_datetime.hue2zha_bouton_cuisine_dernier_appui_court', 'timestamp') | float(0)) }}",
+             "next": "{% set i = states('input_number.hue2zha_cuisine_index_scene') | float(-1) | int(-1) %}{{ ((i if 0 <= i < 2 else -1) + 2) % 2 }}"
             }
            },
            {
@@ -5979,7 +6442,7 @@
       }
      ],
      "disabled": false,
-     "yaml": "# helpers (created through Settings > Helpers, no initial value)\n- domain: input_number\n  name: hue2zha Cuisine index scene\n  entity_id: input_number.hue2zha_cuisine_index_scene\n  config:\n    min: 0\n    max: 19\n    step: 1\n    mode: box\n    icon: mdi:palette\n  value: null\n- domain: input_number\n  name: hue2zha Cuisine fenetre cycle\n  entity_id: input_number.hue2zha_cuisine_fenetre_cycle\n  config:\n    min: 1\n    max: 60\n    step: 1\n    mode: box\n    unit_of_measurement: s\n    icon: mdi:timer-outline\n  value: 2\n- domain: input_datetime\n  name: hue2zha Bouton cuisine dernier appui court\n  entity_id: input_datetime.hue2zha_bouton_cuisine_dernier_appui_court\n  config:\n    has_date: true\n    has_time: true\n  value: null\n\n# scenes.yaml\n- id: hue2zha_cuisine_lumineux\n  name: hue2zha – Cuisine Lumineux\n  icon: mdi:palette\n  entities:\n    light.k1:\n      state: 'on'\n      brightness: 254\n      color_mode: color_temp\n      color_temp_kelvin: 4292\n    light.k2:\n      state: 'on'\n      brightness: 254\n      color_mode: color_temp\n      color_temp_kelvin: 4292\n- id: hue2zha_cuisine_attenue\n  name: hue2zha – Cuisine Atténué\n  icon: mdi:palette\n  entities:\n    light.k1:\n      state: 'on'\n      brightness: 102\n      color_mode: color_temp\n      color_temp_kelvin: 2500\n    light.k2:\n      state: 'on'\n      brightness: 102\n      color_mode: color_temp\n      color_temp_kelvin: 2500\n\n# automations.yaml\n- id: hue2zha_66eaff57-efc2-51fa-98d4-efb94f432669\n  alias: 'Hue → ZHA: Smart button cuisine'\n  description: Generated by hue2zha from the Hue behavior “Smart button cuisine”.\n  mode: queued\n  max: 20\n  max_exceeded: silent\n  triggers:\n  - trigger: device\n    domain: zha\n    device_id: b\n    type: remote_button_short_press\n    subtype: turn_on\n    id: b1_short\n  conditions: []\n  actions:\n  - choose:\n    - conditions:\n      - condition: trigger\n        id: b1_short\n      sequence:\n      - variables:\n          lights:\n          - light.k1\n          - light.k2\n          scenes:\n          - scene.hue2zha_cuisine_lumineux\n          - scene.hue2zha_cuisine_attenue\n          slot: '{% set m = now().hour * 60 + now().minute %}{{ 0 if 420 <= m < 1200 else 1 }}'\n          lit: '{{ lights | select(''is_state'', ''on'') | list | count > 0 }}'\n          window: '{{ states(''input_number.hue2zha_cuisine_fenetre_cycle'') | float(2) }}'\n          since: '{{ now().timestamp() - (state_attr(''input_datetime.hue2zha_bouton_cuisine_dernier_appui_court'', ''timestamp'')\n            | float(0)) }}'\n          next: '{% set i = states(''input_number.hue2zha_cuisine_index_scene'') | float(-1) | int(-1) %}{{ ((i if 0 <= i\n            < 2 else -1) + 1) % 2 }}'\n      - choose:\n        - conditions:\n          - condition: template\n            value_template: '{{ lit and since < window }}'\n          sequence:\n          - action: scene.turn_on\n            target:\n              entity_id: '{{ scenes[next | int] }}'\n            data:\n              transition: 0.4\n          - action: input_number.set_value\n            target:\n              entity_id: input_number.hue2zha_cuisine_index_scene\n            data:\n              value: '{{ next }}'\n        - conditions:\n          - condition: template\n            value_template: '{{ lit }}'\n          sequence:\n          - action: light.turn_off\n            target:\n              entity_id: '{{ lights }}'\n            data:\n              transition: 0.4\n        default:\n        - action: scene.turn_on\n          target:\n            entity_id: '{{ scenes[slot | int] }}'\n          data:\n            transition: 0.4\n        - action: input_number.set_value\n          target:\n            entity_id: input_number.hue2zha_cuisine_index_scene\n          data:\n            value: '{{ slot }}'\n      - action: input_datetime.set_datetime\n        target:\n          entity_id: input_datetime.hue2zha_bouton_cuisine_dernier_appui_court\n        data:\n          timestamp: '{{ now().timestamp() }}'\n"
+     "yaml": "# helpers (created through Settings > Helpers, no initial value)\n- domain: input_number\n  name: hue2zha Cuisine index scene\n  entity_id: input_number.hue2zha_cuisine_index_scene\n  config:\n    min: 0\n    max: 19\n    step: 1\n    mode: box\n    icon: mdi:palette\n  value: null\n- domain: input_number\n  name: hue2zha Cuisine fenetre cycle\n  entity_id: input_number.hue2zha_cuisine_fenetre_cycle\n  config:\n    min: 1\n    max: 60\n    step: 1\n    mode: box\n    unit_of_measurement: s\n    icon: mdi:timer-outline\n  value: 2\n- domain: input_datetime\n  name: hue2zha Bouton cuisine dernier appui court\n  entity_id: input_datetime.hue2zha_bouton_cuisine_dernier_appui_court\n  config:\n    has_date: true\n    has_time: true\n  value: null\n\n# scenes.yaml\n- id: hue2zha_cuisine_lumineux\n  name: hue2zha – Cuisine Lumineux\n  icon: mdi:palette\n  entities:\n    light.k1:\n      state: 'on'\n      brightness: 254\n      color_mode: color_temp\n      color_temp_kelvin: 4292\n    light.k2:\n      state: 'on'\n      brightness: 254\n      color_mode: color_temp\n      color_temp_kelvin: 4292\n- id: hue2zha_cuisine_attenue\n  name: hue2zha – Cuisine Atténué\n  icon: mdi:palette\n  entities:\n    light.k1:\n      state: 'on'\n      brightness: 102\n      color_mode: color_temp\n      color_temp_kelvin: 2500\n    light.k2:\n      state: 'on'\n      brightness: 102\n      color_mode: color_temp\n      color_temp_kelvin: 2500\n\n# automations.yaml\n- id: hue2zha_66eaff57-efc2-51fa-98d4-efb94f432669\n  alias: 'Hue → ZHA: Smart button cuisine'\n  description: Generated by hue2zha from the Hue behavior “Smart button cuisine”.\n  mode: queued\n  max: 20\n  max_exceeded: silent\n  triggers:\n  - trigger: device\n    domain: zha\n    device_id: b\n    type: remote_button_short_press\n    subtype: turn_on\n    id: b1_short\n  - trigger: device\n    domain: zha\n    device_id: b\n    type: remote_button_double_press\n    subtype: turn_on\n    id: b1_double\n  conditions: []\n  actions:\n  - choose:\n    - conditions:\n      - condition: trigger\n        id: b1_short\n      sequence:\n      - variables:\n          lights: &id001\n          - light.k1\n          - light.k2\n          scenes: &id002\n          - scene.hue2zha_cuisine_lumineux\n          - scene.hue2zha_cuisine_attenue\n          slot: '{% set m = now().hour * 60 + now().minute %}{{ 0 if 420 <= m < 1200 else 1 }}'\n          lit: '{{ lights | select(''is_state'', ''on'') | list | count > 0 }}'\n          window: '{{ states(''input_number.hue2zha_cuisine_fenetre_cycle'') | float(2) }}'\n          since: '{{ now().timestamp() - (state_attr(''input_datetime.hue2zha_bouton_cuisine_dernier_appui_court'', ''timestamp'')\n            | float(0)) }}'\n          next: '{% set i = states(''input_number.hue2zha_cuisine_index_scene'') | float(-1) | int(-1) %}{{ ((i if 0 <= i\n            < 2 else -1) + 1) % 2 }}'\n      - choose:\n        - conditions:\n          - condition: template\n            value_template: '{{ lit and since < window }}'\n          sequence:\n          - action: scene.turn_on\n            target:\n              entity_id: '{{ scenes[next | int] }}'\n            data:\n              transition: 0.4\n          - action: input_number.set_value\n            target:\n              entity_id: input_number.hue2zha_cuisine_index_scene\n            data:\n              value: '{{ next }}'\n        - conditions:\n          - condition: template\n            value_template: '{{ lit }}'\n          sequence:\n          - action: light.turn_off\n            target:\n              entity_id: '{{ lights }}'\n            data:\n              transition: 0.4\n        default: &id003\n        - action: scene.turn_on\n          target:\n            entity_id: '{{ scenes[slot | int] }}'\n          data:\n            transition: 0.4\n        - action: input_number.set_value\n          target:\n            entity_id: input_number.hue2zha_cuisine_index_scene\n          data:\n            value: '{{ slot }}'\n      - action: input_datetime.set_datetime\n        target:\n          entity_id: input_datetime.hue2zha_bouton_cuisine_dernier_appui_court\n        data:\n          timestamp: '{{ now().timestamp() }}'\n    - conditions:\n      - condition: trigger\n        id: b1_double\n      sequence:\n      - variables:\n          lights: *id001\n          scenes: *id002\n          slot: '{% set m = now().hour * 60 + now().minute %}{{ 0 if 420 <= m < 1200 else 1 }}'\n          lit: '{{ lights | select(''is_state'', ''on'') | list | count > 0 }}'\n          window: '{{ states(''input_number.hue2zha_cuisine_fenetre_cycle'') | float(2) }}'\n          since: '{{ now().timestamp() - (state_attr(''input_datetime.hue2zha_bouton_cuisine_dernier_appui_court'', ''timestamp'')\n            | float(0)) }}'\n          next: '{% set i = states(''input_number.hue2zha_cuisine_index_scene'') | float(-1) | int(-1) %}{{ ((i if 0 <= i\n            < 2 else -1) + 2) % 2 }}'\n      - choose:\n        - conditions:\n          - condition: template\n            value_template: '{{ lit and since < window }}'\n          sequence:\n          - action: scene.turn_on\n            target:\n              entity_id: '{{ scenes[next | int] }}'\n            data:\n              transition: 0.4\n          - action: input_number.set_value\n            target:\n              entity_id: input_number.hue2zha_cuisine_index_scene\n            data:\n              value: '{{ next }}'\n        - conditions:\n          - condition: template\n            value_template: '{{ lit }}'\n          sequence:\n          - action: light.turn_off\n            target:\n              entity_id: '{{ lights }}'\n            data:\n              transition: 0.4\n        default: *id003\n      - action: input_datetime.set_datetime\n        target:\n          entity_id: input_datetime.hue2zha_bouton_cuisine_dernier_appui_court\n        data:\n          timestamp: '{{ now().timestamp() }}'\n"
     }
    ],
    "hue_leftovers": {

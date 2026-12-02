@@ -89,7 +89,8 @@ class Remote:
 
     `buttons` (Hue control_id -> ZHA trigger subtype) holds for the family's exact `models` only: a model
     matched by prefix alone has no known subtypes. `double_press`: ZHA reports remote_button_double_press
-    for every model of the family. `off_toggle`: an "all off" Off button switches back on (last scene) when
+    for every model of the family (zha-quirks does for every Philips remote: two releases within 300 ms
+    give that event and no short press). `off_toggle`: an "all off" Off button switches back on (last scene) when
     everything is off, as observed on the real remote. `to_check`: models whose ZHA triggers are not
     validated yet.
     """

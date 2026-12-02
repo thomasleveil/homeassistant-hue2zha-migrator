@@ -8,6 +8,10 @@ tests never moves the reference silently.
 
 When a change of the generated rules is intended, regenerate the file and review its diff:
     uv run python -m tests.test_behaviors_golden
+
+Regenerated once since, on purpose (0.9.1): the four scene-cycle rules of a smart button in ZHA gained their
+double-press trigger and branch; without them each automation is the 0.8.0 one byte for byte, helpers and
+scenes included.
 """
 
 from __future__ import annotations

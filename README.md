@@ -69,8 +69,8 @@ and, when greyed out, why:
 automations that were not recreated (e.g. "Leaving home") are listed.
 
 **Recreated Hue rules** (detail and covered/approximated status in `docs/design.md`): buttons
-(time slots, cycle by quick successive presses within a 2 s window, scene index shared by the remotes
-of the same lamps), RWL02x dimmers (On = slot/cycle + double press, Off = toggle, +/− = 15 % step
+(time slots, cycle by quick successive presses within a 2 s window and by double press, scene index
+shared by the remotes of the same lamps), RWL02x dimmers (On = slot/cycle, Off = toggle, +/− = 15 % step
 and hold, floor 3), Green Power Tap left on Hue (`hue_event`), `last_on`, `home_off`, scene cycle,
 motion sensors (brightness threshold, scene per slot including smart scenes with sunset, off delay
 per slot, lamps switched on by hand left alone, sensor groups). Rules disabled on Hue (wake-ups...)

@@ -1,6 +1,6 @@
 """Hue dimmer switch (RWL020, RWL021, RWL022, and any other RWL model): On, +, -, Off.
 
-ZHA reports a double press for these remotes (validated on a RWL021); Off switches back on (last scene)
+ZHA reports a double press, as for every Philips remote (validated on a RWL021); Off switches back on (last scene)
 when everything is off, as the real remote does; the RWL022 triggers are not validated.
 """
 

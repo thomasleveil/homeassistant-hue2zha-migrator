@@ -6,12 +6,23 @@ stored as is in .storage and sent to the panel.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import copy
+import functools
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
-from typing import Any, NamedTuple, cast
+from typing import Any, Concatenate, NamedTuple, cast
 
 from .devices import MANUAL_PAIRING, REGISTRY, is_hue
-from .domain import EDITABLE, MIGRATED, TERMINAL, HistoryEntry, Plan, PlanItem, Step  # sets: importable here
+from .domain import (  # the state sets are importable from here too
+    EDITABLE,
+    IN_PROGRESS,
+    MIGRATED,
+    TERMINAL,
+    HistoryEntry,
+    Plan,
+    PlanItem,
+    Step,
+)
 from .icons import icon_for
 
 PLAN_VERSION = 1
@@ -242,6 +253,31 @@ def _editable(plan: Plan, item_id: str) -> PlanItem:
     return item
 
 
+def _keeps_current[**P, R](edit: Callable[Concatenate[Plan, P], R]) -> Callable[Concatenate[Plan, P], R]:
+    """Plan edit that may bring a device back into the queue: nothing is put ahead of a device in progress.
+
+    The device a run has begun on (backup done ... configured, or failed) is the current one, the first of
+    the queue, and the run, its review and its retry all act on "the current device". An edit that would make
+    another device current (including one skipped earlier, taking "keep last" off one) is tried on a copy
+    and refused whole: the plan is never left half edited. With nothing in progress, the edit is free.
+    (move and reorder need no such check: they refuse to change the position of a started device.)
+    """
+
+    @functools.wraps(edit)
+    def guarded(plan: Plan, *args: P.args, **kwargs: P.kwargs) -> R:
+        current = next(iter(to_migrate(plan)), None)
+        if current is None or plan["items"][current]["state"] not in IN_PROGRESS:
+            return edit(plan, *args, **kwargs)
+        trial = copy.deepcopy(plan)
+        edit(trial, *args, **kwargs)  # an edit refused for another reason raises here, before any change
+        if next(iter(to_migrate(trial)), None) != current:
+            raise PlanError(f"{plan['items'][current]['name']!r} is being migrated: finish or skip it first, "
+                            "no device can be placed ahead of it")
+        return edit(plan, *args, **kwargs)
+
+    return guarded
+
+
 def reorder(plan: Plan, order: list[str]) -> Plan:
     if len(order) != len(plan["order"]) or set(order) != set(plan["order"]):
         raise PlanError("order must be a permutation of the plan items")
@@ -263,7 +299,12 @@ def move(plan: Plan, item_id: str, delta: int) -> Plan:
     return reorder(plan, new)
 
 
+@_keeps_current
 def set_flags(plan: Plan, item_id: str, *, excluded: bool | None = None, keep_last: bool | None = None) -> Plan:
+    return _set_flags(plan, item_id, excluded=excluded, keep_last=keep_last)
+
+
+def _set_flags(plan: Plan, item_id: str, *, excluded: bool | None = None, keep_last: bool | None = None) -> Plan:
     item = _editable(plan, item_id)
     if keep_last is not None:
         item["keep_last"] = bool(keep_last)
@@ -331,11 +372,12 @@ def _apply(plan: Plan, ids: list[str], *, excluded: bool) -> list[str]:
         item = plan["items"][item_id]
         # a device skipped during the run is "skipped" without being excluded: including puts it back too
         if _selectable(item) and (item["excluded"] != excluded or (not excluded and item["state"] == "skipped")):
-            set_flags(plan, item_id, excluded=excluded)
+            _set_flags(plan, item_id, excluded=excluded)
             changed.append(item_id)
     return changed
 
 
+@_keeps_current
 def set_room(plan: Plan, room: str | None, *, included: bool) -> list[str]:
     """Include or exclude every selectable device of a room. Returns the ids that changed."""
     ids = _room_ids(plan, room)
@@ -344,6 +386,7 @@ def set_room(plan: Plan, room: str | None, *, included: bool) -> list[str]:
     return _apply(plan, ids, excluded=not included)
 
 
+@_keeps_current
 def only_room(plan: Plan, room: str | None) -> list[str]:
     """Migrate only this room: include its selectable devices, exclude every other selectable device."""
     ids = _room_ids(plan, room)

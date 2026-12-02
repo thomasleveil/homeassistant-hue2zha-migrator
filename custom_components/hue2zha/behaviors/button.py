@@ -31,7 +31,9 @@ EVENTS = {
     "on_long_press": ("remote_button_long_press", "long_press"),
     "on_repeat": ("remote_button_long_press", "repeat"),  # ZHA repeats the long press while held
     "on_long_release": ("remote_button_long_release", "long_release"),
-    "double_press": ("remote_button_double_press", None),  # ZHA only (validated on a RWL021)
+    # ZHA only (validated on a RWL021). zha-quirks computes it for every Philips remote: two releases within
+    # 300 ms give this event and no short press, so a rule that ignores it does nothing on a quick double press
+    "double_press": ("remote_button_double_press", None),
 }
 BUTTON_LABEL = {"turn_on": "on", "turn_off": "off", "dim_up": "plus", "dim_down": "moins", "right": "droite"}
 CYCLE_WINDOW = 2  # s (validated 01/12/2026): short presses closer than this cycle through the time slots (Hue time_based_extended)
@@ -56,7 +58,7 @@ class _Remote:
         self.to_check = DEVICES.zha_trigger_to_check(self.model)
         self.buttons: dict[str, dict] = self.cfg.get("buttons") or {}
         self.single = len(self.buttons) == 1
-        self.base = f"hue2zha {home.name(self.dev_id)}"
+        self.base = f"hue2zha {home.own_name(self.dev_id)}"  # helpers of this remote only
 
     def where(self, bcfg: dict) -> list | None:
         return bcfg.get("where") or self.cfg.get("where")
