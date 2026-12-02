@@ -15,18 +15,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from ..devices import REGISTRY as DEVICES
 from .draft import Draft
 from .home import Home
 from .registry import Converter
 from .syntax import next_index, since, slot_chain, stamp
 
 BUTTON_SCRIPT = "67d9395b-4403-42cc-b5f0-740b699d67c6"
-# ZHA device trigger subtype per model and Hue control_id (zha-quirks: PhilipsROM001, PhilipsRWL021, wall switch).
-ZHA_SUBTYPES = {
-    **{m: {1: "turn_on"} for m in ("ROM001", "RDM003", "RDM005")},
-    **{m: {1: "turn_on", 2: "dim_up", 3: "dim_down", 4: "turn_off"} for m in ("RWL020", "RWL021", "RWL022")},
-    **{m: {1: "turn_on", 2: "right"} for m in ("RDM001", "RDM004")},
-}
 # Hue behavior event -> (ZHA device trigger type, hue_event type)
 EVENTS = {
     "on_initial_press": ("remote_button_short_press", "initial_press"),
@@ -54,8 +49,11 @@ class _Remote:
         dev = home.r.get(self.dev_id or "") or {}
         self.model = (self.cfg.get("model_id") or (dev.get("product_data") or {}).get("model_id") or "").upper()
         self.migrated = self.dev_id in home.migrated
-        self.rwl = self.model.startswith("RWL")
-        self.subtypes = ZHA_SUBTYPES.get(self.model)
+        # what the remote's family says of its ZHA triggers (devices/): nothing about a model is decided here
+        self.subtypes = DEVICES.zha_subtypes(self.model)  # Hue control_id -> ZHA trigger subtype, None: unknown
+        self.double_press = DEVICES.supports_double_press(self.model)
+        self.off_toggle = DEVICES.off_button_toggles(self.model)
+        self.to_check = DEVICES.zha_trigger_to_check(self.model)
         self.buttons: dict[str, dict] = self.cfg.get("buttons") or {}
         self.single = len(self.buttons) == 1
         self.base = f"hue2zha {home.name(self.dev_id)}"
@@ -160,15 +158,16 @@ def _handlers(d: Draft, remote: _Remote, button: _Button, notes: set[str]) -> li
 
 def _short_press(d: Draft, remote: _Remote, button: _Button, short_ev: dict, base: str, alternate: bool,
                  notes: set[str]) -> list[Handler]:
-    """Short press, and the double press of a RWL in ZHA (two quick presses: two scenes ahead)."""
-    if remote.rwl and button.sub == "turn_off" and short_ev.get("action") == "all_off":
+    """Short press, and the double press of a remote whose family reports one in ZHA (two quick presses: two
+    scenes ahead)."""
+    if remote.off_toggle and button.sub == "turn_off" and short_ev.get("action") == "all_off":
         notes.add("rwl_off_toggle")  # observed on the real remote: Off also switches back on
         steps = _off_toggle(d, button.targets, d.remote_slots)
         double: list[dict] = []
     else:
         last_short = (remote.base, "dernier appui court" if remote.single else f"dernier appui {button.tag}")
         steps, double = _slot_press(d, short_ev, button.targets, button.allowed, notes, last_short,
-                                    remote.rwl and remote.migrated)
+                                    remote.double_press and remote.migrated)
     if alternate and steps:  # a short press resets the dimming direction (down first)
         steps.append({"action": "input_boolean.turn_off", "target": {"entity_id": _direction(d, base)}})
     handlers: list[Handler] = [("short", "on_short_release" if button.cfg.get("on_short_release") else "on_initial_press", steps)]
@@ -192,7 +191,7 @@ def _trigger(d: Draft, remote: _Remote, button: _Button, key: str, event: str, n
     zha_type, hue_type = EVENTS[event]
     tid = f"b{button.cid}_{key}"
     if remote.migrated:
-        if remote.subtypes is None or remote.model == "RWL022":
+        if remote.to_check:
             notes.add("zha_trigger_to_check")
         return {"trigger": "device", "domain": "zha", "device_id": d.home.device_id(remote.dev_id, zha=True, notes=notes),
                 "type": zha_type, "subtype": button.sub or f"button_{button.cid}", "id": tid}

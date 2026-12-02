@@ -20,12 +20,16 @@ from __future__ import annotations
 from typing import Any
 
 from .behaviors import Home, converter_for, unsupported_reason
-from .behaviors.button import BUTTON_LABEL, BUTTON_SCRIPT, CYCLE_WINDOW, DIM_WINDOW, EVENTS, ZHA_SUBTYPES
+from .behaviors.button import BUTTON_LABEL, BUTTON_SCRIPT, CYCLE_WINDOW, DIM_WINDOW, EVENTS
 from .behaviors.draft import DIM_STEP, INDEX_MAX, MIN_LEVEL
 from .behaviors.leaving_home import LEAVING_HOME_SCRIPT
 from .behaviors.motion import MOTION_SCRIPT, PRE_OFF, PRE_OFF_FLOOR
 from .behaviors.syntax import lux_of, slot_template, slug
 from .behaviors.wake_up import WAKE_UP_SCRIPT
+from .devices import REGISTRY as _DEVICES
+
+# ZHA device trigger subtype per remote model and Hue control_id: declared by each remote family (devices/).
+ZHA_SUBTYPES = _DEVICES.zha_subtypes_table()
 
 
 def generate(resources: list[dict], ctx: dict) -> list[dict]:

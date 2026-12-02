@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from custom_components.hue2zha import devices
+from custom_components.hue2zha import devices, rules
 from custom_components.hue2zha.devices import (
     FAMILIES,
     REGISTRY,
@@ -21,7 +21,6 @@ from custom_components.hue2zha.devices import (
     Remote,
     device_kind,
 )
-from custom_components.hue2zha.rules import ZHA_SUBTYPES
 
 from .test_devices_golden import ARCHETYPES, MANUFACTURERS, MODELS, ROLES, SERVICES
 
@@ -116,10 +115,15 @@ def test_needs_gesture() -> None:
     }
 
 
-# --- remotes: the values rules.py holds today, exposed for the rules layer ----------------------------
+# --- remotes: the values rules.py held at 0.8.0, now declared by the families and read by behaviors/button.py ---
+ZHA_SUBTYPES = {
+    **{m: {1: "turn_on"} for m in ("ROM001", "RDM003", "RDM005")},
+    **{m: {1: "turn_on", 2: "dim_up", 3: "dim_down", 4: "turn_off"} for m in ("RWL020", "RWL021", "RWL022")},
+    **{m: {1: "turn_on", 2: "right"} for m in ("RDM001", "RDM004")},
+}
 
 def test_zha_subtypes_are_those_of_the_rules() -> None:
-    assert REGISTRY.zha_subtypes_table() == ZHA_SUBTYPES
+    assert REGISTRY.zha_subtypes_table() == ZHA_SUBTYPES == rules.ZHA_SUBTYPES
     for model in [*MODELS, *ZHA_SUBTYPES]:
         assert REGISTRY.zha_subtypes(model) == ZHA_SUBTYPES.get((model or "").upper())
 
