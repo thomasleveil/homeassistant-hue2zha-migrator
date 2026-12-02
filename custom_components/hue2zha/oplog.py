@@ -196,7 +196,7 @@ class LoggingHueApi:
 class LoggedBackend:
     """Wraps a runner backend (dry-run or real): one log entry per step, with run, device and mode."""
 
-    STEPS = ("backup_contains", "hue_device_present", "light_state", "remove_from_hue", "permit_join", "wait_joined", "restore",
+    STEPS = ("backup_contains", "hue_device_present", "hue_device_reachable", "light_state", "remove_from_hue", "permit_join", "wait_joined", "restore",
              "restore_light",
              "apply_settings", "create_rules", "verify")
 

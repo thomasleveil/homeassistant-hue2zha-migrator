@@ -1,42 +1,101 @@
-# hue2zha — conception de l'outil de migration
+# hue2zha — design of the migration tool
 
-Objectif : un outil générique, utilisable sur n'importe quelle installation Hue + ZHA, qui
-sauvegarde la configuration Hue, propose un plan de migration expliqué, laisse l'utilisateur
-le modifier, puis l'exécute (automatique ou pas à pas) avec suivi de progression.
-Aucune hypothèse sur les appareils d'une maison donnée : tout vient du dump CLIP v2 de
-chaque bridge et des registres HA.
+Goal: a generic tool, usable on any Hue + ZHA installation, that backs up the Hue configuration,
+proposes an explained migration plan, lets the user edit it, then runs it (automatic or step by
+step) with progress tracking.
+No assumption about the devices of a given home: everything comes from the CLIP v2 dump of each
+bridge and from the HA registries.
 
 ## Architecture
 
 ```
-navigateur ── panneau « Hue → ZHA » (panel_custom, web component sans build)
-                 │  WebSocket HA (commandes hue2zha/*, abonnement à la progression)
-                 │  HTTP authentifié (téléchargement des sauvegardes)
+browser ── "Hue → ZHA" panel (panel_custom, native ES modules, no build)
+              │  HA WebSocket (hue2zha/* commands, progress subscription)
+              │  authenticated HTTP (backup download)
 HA core ──── custom_components/hue2zha
-               ├─ normalize.py   pur : dump CLIP v2 → vue normalisée
-               ├─ plan.py        pur : génération du plan, réordonnancement, machine à états
-               ├─ runner.py      pur (asyncio) : exécution auto / pas à pas, pause/reprise
-               ├─ backend.py     effets : dry-run (par défaut) ou réel (Hue, ZHA, registres)
-               ├─ backup.py      sauvegarde complète (bridges + config HA liée)
-               ├─ websocket.py   API du panneau
-               └─ __init__.py    setup, action hue2zha.dump, panneau, stockage .storage
+               │
+               │  what the tool knows
+               ├─ devices/      pure: one module per Hue device family (a PROFILE), and the registry
+               │                that answers every lookup on a device (category, pairing, icons,
+               │                sensitivity scale, ZHA triggers of a remote)
+               ├─ behaviors/    pure: one module per Hue behavior script (button, motion, wake-up;
+               │                leaving home is declared unsupported), a registry keyed by script id,
+               │                shared tools (draft.py, home.py, syntax.py)
+               ├─ rules.py      pure: public facade of behaviors/ (generate, hue_leftovers, owned_by...)
+               ├─ normalize.py  pure: CLIP v2 dump → normalized view
+               ├─ settings.py   pure: Hue settings of a device → ZHA equivalents
+               ├─ icons.py      pure: icon of a plan item (reads devices/)
+               ├─ audit.py      pure: backup vs current Home Assistant
+               ├─ issues.py     pure: what a migrated device still needs from the user
+               │
+               │  the migration
+               ├─ plan.py       pure: plan generation, reordering, per-device state machine (reads devices/)
+               ├─ runner.py     pure (asyncio): automatic / step by step execution, pause/resume
+               ├─ backend.py    effects: dry-run (default) or real, orchestration over the three ports
+               ├─ ports.py      the three systems as Protocols: Hue bridge, ZHA, Home Assistant
+               ├─ adapters/     the only code that calls aiohue, ZHA and the HA APIs (one per port)
+               ├─ domain.py     pure: TypedDicts of the plan, its items and the run, and the state sets
+               │                (the stored and transmitted shape stays plain JSON dicts)
+               │
+               │  Home Assistant side
+               ├─ manager.py    glue: storage, backups, subscribers
+               ├─ ha.py         read-only access to the bridges and the registries
+               ├─ backup.py     full backup (bridges + linked HA config)
+               ├─ websocket.py  API of the panel
+               ├─ diagnostics.py, oplog.py   diagnostic report, operation log
+               ├─ frontend/     the panel: hue2zha-panel.js (entry point) + one module per part of the
+               │                page, strings per language in i18n/
+               └─ __init__.py   setup, hue2zha.dump action, panel, .storage storage
 ```
 
-Choix : **intégration custom + panneau `panel_custom` + API WebSocket**.
-- Une intégration tourne dans le core : elle réutilise la connexion Hue déjà authentifiée
-  (`entry.runtime_data.api`) et voit les registres et ZHA. Une app (add-on) ne le pourrait pas.
-- Un config flow + options ne suffit pas : pas de liste réordonnable, pas de suivi en direct.
-  Le config flow sert seulement à installer l'intégration depuis l'UI (instance unique) ;
-  `hue2zha:` en YAML reste accepté.
-- Le panneau est un web component JavaScript sans dépendance ni étape de build : il utilise
-  `hass.connection` (sendMessagePromise / subscribeMessage) et `hass.fetchWithAuth`.
-  Réservé aux administrateurs (`require_admin`), comme toutes les commandes WebSocket.
-- La logique (plan, états, exécution) est pure et testée sans HA ; les effets sont isolés
-  dans un backend injecté.
+Who depends on whom (main imports of the integration, one line per module):
 
-## Données persistées
+```
+__init__    → manager, websocket, backup, diagnostics, ha, normalize, oplog
+websocket   → plan (PlanError), errors            reaches the manager through hass.data
+manager     → runner, plan, backend, backup, audit, rules, ha, normalize, oplog, errors
+runner      → plan, issues, settings, oplog, errors   (the backend is injected, never imported)
+backend     → ports, adapters, rules, audit, plan, runner, settings, backup, normalize, oplog
+adapters    → oplog only                          they satisfy the ports without importing them
+plan        → devices, icons, domain
+icons       → devices
+settings    → devices
+issues      → settings
+audit       → rules
+rules       → behaviors, devices
+behaviors   → devices (button.py only: the remote triggers)
+devices     → nothing
+```
 
-`.storage/hue2zha` (helpers.storage.Store), réécrit après chaque transition :
+- `devices/` and `behaviors/` import no Home Assistant (a test checks it for `devices/`, so that
+  `scripts/check_hue_icon_names.py` can import it alone). Neither imports a module of the other
+  parts of the integration, except `behaviors/button.py` which reads the remote triggers from
+  `devices/`.
+- `runner.py` does not import `backend.py`: the backend is injected, which is what makes the
+  execution testable without Home Assistant.
+- `backend.py` never calls an API: it talks to the ports; the adapters call the real systems and
+  log each call to the oplog. `tests/fakes.py` gives one in-memory fake per port and
+  `HABackend.from_ports(...)` runs the real orchestration on them; `tests/test_ports_contract.py`
+  holds each fake and its adapter to the same assertions.
+
+Choice: **custom integration + `panel_custom` panel + WebSocket API**.
+- An integration runs in the core: it reuses the already authenticated Hue connection
+  (`entry.runtime_data.api`) and sees the registries and ZHA. An app (add-on) could not.
+- A config flow + options is not enough: no reorderable list, no live tracking. The config flow
+  only serves to install the integration from the UI (single instance); `hue2zha:` in YAML is
+  still accepted.
+- The panel is a JavaScript web component with no dependency and no build step: it uses
+  `hass.connection` (sendMessagePromise / subscribeMessage) and `hass.fetchWithAuth`. Its page is
+  split into native ES modules (one per part of the page, composed as mixins by
+  `hue2zha-panel.js`), loaded from one versioned directory: the digest of the whole `frontend/`
+  folder (`__init__._digest`) is part of the URL, so a change in any file reaches a browser that
+  has the old version. Reserved to administrators (`require_admin`), like every WebSocket command.
+- The logic (plan, states, execution) is pure and tested without HA; the effects are isolated in
+  an injected backend, itself split into ports and adapters.
+
+## Persisted data
+
+`.storage/hue2zha` (helpers.storage.Store), rewritten after each transition:
 
 ```
 plan: {version, created_at, backup_id, order: [item_id], acks: {low_battery},
@@ -45,243 +104,291 @@ run:  {status: idle|running|paused|waiting_user|done|failed, mode: auto|step,
        dry_run: bool, current: item_id|null, log: [...]}
 ```
 
-Item (un appareil d'un bridge, `item_id = <hue entry_id>:<hue device id>`) : bridge, MAC,
-nom, modèle, pièce, rôle (router / end_device / green_power), catégorie (light, plug,
-motion_sensor, dimmer, button, switch…), batterie, vue HA (device, nom, zone, entity_ids,
-automatisations/scripts qui les utilisent), drapeaux `excluded` et `keep_last`,
-avertissements, méthode d'appairage, étapes expliquées (codes + paramètres, traduits côté
-panneau en/fr), état et historique.
+Item (a device of a bridge, `item_id = <hue entry_id>:<hue device id>`): bridge, MAC, name, model,
+room, role (router / end_device / green_power), category (light, plug, motion_sensor, dimmer,
+button, switch, hue_tap, green_power...), battery, HA view (device, name, area, entity_ids, automations/scripts that
+use them), `excluded` and `keep_last` flags, warnings, pairing method, explained steps (codes +
+parameters, translated by the panel in en/fr), state and history. The MAC of a Green Power device is its
+source id, which is also its ZHA address.
 
-### Machine à états par appareil
+### State machine per device
 
 ```
 pending → backup_done → removing_from_hue → waiting_pairing → joined_zha → configured → restored
    │            │                                  │              │
    └──────── skipped ◄─────────────────────────────┘              │
- tout état non terminal ─────────► failed ──(réessayer)──► pending
- skipped ──(réinclure)──► pending
+ any non-terminal state ─────────► failed ──(retry)──► pending
+ skipped ──(include again)──► pending
 ```
 
-Chaque transition est vérifiée (table `TRANSITIONS`), horodatée et rejouable :
-- `backup_done` : la sauvegarde référencée par le plan existe et contient l'appareil.
-- `removing_from_hue` : si l'appareil n'est plus sur le bridge, on ne refait pas la suppression.
-- `waiting_pairing` → `joined_zha` : on constate la présence de l'IEEE (= MAC Hue) dans ZHA ;
-  si elle y est déjà, on avance sans rien faire.
-- `configured` : nom, zone, entity_ids appliqués (entités secondaires renommées d'après l'appareil),
-  puis réglages Hue écrits (avec relecture).
-- `restored` : automatisations créées ou reportées, vérification faite.
-Au redémarrage de HA, une exécution en cours repasse en « attend votre clic » (`paused_reason:
-restart`) : jamais de reprise automatique sans l'utilisateur.
+Each transition is checked (`TRANSITIONS` table), timestamped and replayable:
+- `backup_done`: the backup referenced by the plan exists and contains the device.
+- `removing_from_hue`: if the device is no longer on the bridge, the removal is not done again.
+  Before the DELETE, in this order: (1) a Hue lamp or plug that the bridge cannot reach
+  (`zigbee_connectivity` ≠ `connected`) is **not** deleted (`hue_unreachable`): the bridge resets
+  it by talking to it, unreachable it would stay bound to the Hue network; devices to reset by
+  hand (remotes, sensors) are not concerned; (2) ZHA pairing is opened (`zha.permit`): if it
+  fails, nothing is deleted. The deleted device (or found absent) carries `removed_from_hue`.
+- `waiting_pairing` → `joined_zha`: the presence of the IEEE (= Hue MAC) in ZHA is observed; if it is
+  already there, we move on without doing anything.
+- `configured`: name, area, entity_ids applied (secondary entities renamed after the device), then
+  Hue settings written (with read-back).
+- `restored`: automations created or postponed, verification done.
+When HA restarts, a run in progress goes back to "waiting for your click" (`paused_reason:
+restart`): never an automatic resume without the user. The batch in progress is abandoned whatever
+the status where it had stopped (waiting, timeout, failure): the next deletion is confirmed again.
 
-## Plan par défaut (modifiable)
+"Skipping" a device already deleted from the bridge and not yet seen in ZHA would leave it in
+neither network: `run/skip` then requires `confirm_deleted: true` (otherwise `confirm_skip_deleted`),
+and the device is marked `orphan`. Including it again (alone or its room) puts it back in the queue:
+it is paired again without a new deletion. "Retry" after the pairing does not reopen the network and
+does not put the lamp state read before the DELETE back a second time.
 
-Stratégie (TODO.md, guide communautaire HA) :
-1. pièces en partant de celle du coordinateur ZHA (zone HA du coordinateur si connue),
-   puis les pièces qui ont le plus de routeurs ;
-2. dans chaque pièce : les routeurs secteur d'abord, puis les appareils sur pile de la même
-   pièce (pour ne pas laisser des capteurs orphelins à la fin) ;
-3. les appareils sans pièce ensuite ; « garder à la fin » repousse un appareil après tous
-   les autres (lampes routeurs à garder côté Hue pour le maillage restant).
+At the end of a device, what the resume left to do is computed (`issues.collect`) and stored in
+`item.issues`, then in the batch summary (`last_batch.issues`): `entity_ids_manual`,
+`entity_id_conflicts`, `name_not_applied`, `area_not_applied`, `light_state_not_restored`,
+`settings_failed` (writing a setting failed: the device stays migrated), `settings_mismatch` (value
+read back different from the value written), `rules_not_loaded` (automation written then refused
+by Home Assistant at reload).
 
-Exclus par défaut, avec la raison affichée : appareils déjà dans ZHA, appareils Green
-Power (Hue Tap : ZHA ne les gère pas, hypothèse à revérifier selon la version), bridge et
-appareils non Zigbee (absents du plan).
+## Default plan (editable)
 
-Avertissements : pile faible (niveau < 5 %, seuil unique pour tous les types d'appareils ; l'état Hue `low`/`critical` ne compte que si le niveau est inconnu) — confirmation
-obligatoire avant de lancer ; `connectivity_issue` ; appareil absent du registre HA Hue
-(rien à reprendre côté HA).
+Strategy (TODO.md, HA community guide):
+1. rooms starting from the one of the ZHA coordinator (HA area of the coordinator if known), then
+   the rooms with the most routers;
+2. in each room: mains-powered routers first, then battery devices of the same room (so as not to
+   leave orphan sensors at the end);
+3. devices without a room next; "keep last" pushes a device after all the others (router lamps to
+   keep on the Hue side for the remaining mesh).
 
-L'utilisateur peut monter/descendre un appareil, exclure/réinclure, marquer « garder à la
-fin ». L'ordre n'est modifiable que pour les appareils pas encore commencés.
+Excluded by default, with the reason shown: devices already in ZHA (`already_in_zha`), Green Power
+switches, bridge and non-Zigbee devices (absent from the plan). Green Power, by family (`devices/`):
 
-## Explication par appareil
+- Hue Tap (`hue_tap.py`, category `hue_tap`): `hue_tap_opt_in`, the user includes it from its own row
+  (room "select all" and "only this room" leave it out, and excluding it again gives back the same
+  reason). Pairing `green_power_channel` (a gesture: hold the button of the ZHA channel 10 s). A Tap whose
+  source id is outside the range of the zha-quirks Hue Tap quirk (0x00400000-0x004FFFFF) is
+  `hue_tap_unrecognized` and cannot be included: ZHA would give it no button entity, and a source id read
+  in the wrong byte order lands there too.
+- Other Green Power switches (`green_power.py`): `green_power_not_handled`, cannot be included.
+- `green_power_unsupported`: the reason of plans stored by 0.9.2 and earlier, still locked out.
 
-Pour chaque appareil, le panneau liste ce qui sera fait :
-1. vérifier qu'il est dans la sauvegarde ;
-2. le supprimer du bridge `<nom du bridge>` ;
-3. ouvrir l'appairage ZHA et le mettre en appairage selon sa catégorie :
-   - lampes / prises Hue : la suppression du bridge les remet en usine et elles cherchent un
-     réseau (hypothèse communautaire) ; sinon reset avec un dimmer Hue (On + Off 10 s
-     contre l'ampoule) ou méthode du fabricant ;
-   - capteur de mouvement Hue : bouton reset au dos, 10 s ;
-   - dimmer / bouton Hue : bouton reset (compartiment pile), 10 s ;
-   - autres marques : méthode du fabricant ;
-4. attendre l'arrivée de la MAC dans ZHA ;
-5. reprendre nom, zone, entity_ids (règle : par domaine, si l'ancien et le nouvel appareil
-   ont exactement une entité de ce domaine ; sinon à faire à la main) ;
-6. à recréer à la main : actions des boutons (behavior Hue détaillé bouton par bouton),
-   règles des capteurs de mouvement, scènes contenant ses lampes, automatisations/scripts
-   HA qui utilisaient ses entités.
+The ZHA address of a Tap is its source id as the bridge writes it: zigpy registers a SrcID Green Power
+device under `synthetic_ieee(src_id)` (zigpy/zgp/util.py), printed `00:00:00:00:` + the SrcID, most
+significant byte first (`devices/profile.py`, `green_power_ieee`). Before deleting a Tap from the bridge,
+the run reads the ZHA channel (`ZhaGateway.network_channel`, from the gateway proxy) and refuses
+(`zgp_channel_wrong`, `zgp_channel_unknown`) when it is not 11, 15, 20 or 25 or cannot be read; nothing
+relies on the deletion resetting the Tap (it does not).
 
-## Exécution
+Warnings: low battery (level < 5 %, one threshold for every device type; the Hue state
+`low`/`critical` only counts when the level is unknown) — confirmation required before starting;
+`connectivity_issue` (any Hue status other than `connected`: `connectivity_issue`, `disconnected`,
+`unidirectional_incoming`); device absent from the Hue HA registry (nothing to carry over on the HA
+side).
 
-Deux boucles. **Externe** : un appareil à la fois, sur clic « Migrer cet appareil » (statut
-`ready`). **Interne** : les étapes `check_backup`, `remove_from_hue`, `permit_join`, `wait_join`,
-`restore`, `settings`, `rules`, `verify` s'enchaînent sans clic (`running`). L'état de chaque étape
-(`todo` / `active` / `done` / `failed` / `timeout` / `skipped`) et le point humain qu'elle demande
-sont calculés par `runner.progress()` et envoyés au panneau dans l'état.
+The user can move a device up/down, exclude/include it, mark it "keep last". The order can only be
+changed for devices that have not started yet.
 
-- `wait_join` : détection par événements (`EVENT_DEVICE_REGISTRY_UPDATED`,
-  `EVENT_ENTITY_REGISTRY_UPDATED`) : appareil ZHA portant la MAC + au moins une entité, puis 3 s
-  (`SETTLE`) pour laisser ZHA créer les autres. Délai 300 s → statut `timeout` (journalisé en
-  *warning*, pas en erreur) ; « Relancer l'appairage » rouvre l'appairage sans re-supprimer ; ce bouton (et « Réessayer » pour une étape en échec) est aussi sur la ligne de l'étape, avec le geste du modèle.
-- `restore` (t480u) : l'état de la lampe (allumée/éteinte, luminosité, couleur : `color_temp_kelvin` ou
-  `xy_color`) est lu sur l'entité Hue juste avant la suppression (`light_state`, gardé dans
-  `item.pre_state`, jamais relu à la reprise) puis remis sur la lampe ZHA après l'appairage
-  (`restore_light`) : une lampe éteinte avant la migration ne reste pas allumée après. Échec ou état
-  inconnu → noté dans `item.light_restore`, l'appareil ne passe jamais en échec pour ça.
-- `rules` : propositions générées depuis les behaviors Hue. Hors « pas à pas » (t478u), aucune revue :
-  choix par défaut sûrs (`safe_modes`) — `missing` → créée ; `identical`, ou faite à la main sur la
-  télécommande sans différence → adoptée ; `conflict` avec différence, `different` (modifiée dans HA),
-  entrées d'aide manquantes → mode `keep` : rien écrit, rien désactivé, signalée dans
-  `run.last_batch` (récapitulatif de fin de lot). Les entrées d'aide du lot (`batch/helpers`, noms tirés
-  de Hue seulement) sont créées par le panneau au clic du lot. En « pas à pas » : statut `review` jusqu'à « Créer » ou
-  « Plus tard ». Une automatisation est proposée une seule fois, à son appareil source, ou au dernier
-  de ses appareils à migrer.
-- Échec : `failed_step` mémorisé ; « Réessayer » reprend à cette étape.
-- Progression : événement bus `hue2zha_progress` et abonnement WebSocket `hue2zha/subscribe`.
+## Explanation per device
 
-Points humains de la boucle interne (calculés par `progress()` : `human` / `auto` / `proof`) :
-- `remove_from_hue` est **automatique** (DELETE via l'API du bridge, confirmé par le clic
-  « Migrer ») : badge « automatique », jamais « votre confirmation » ;
-- `wait_join` d'un appareil à geste (télécommande, capteur, Tap…) : appel à l'action bloquant
-  (« Action requise », instructions, détection automatique avec spinner, compte à rebours).
-  L'étape ne passe au vert **que** sur preuve : appareil ZHA + entité dans les registres (réel,
-  `join_proof: detected`). « C'est fait — rouvrir l'appairage » relance `permit_join` mais ne
-  valide rien. En simulation, l'étape attend le clic « C'est fait (simulé) » (avant : vert
-  automatique au bout de 3 s) et s'affiche « simulé » (icône et couleur distinctes) ;
-- `rules` : revue des automatisations (`review`).
+For each device, the panel lists what will be done:
+1. check that it is in the backup;
+2. delete it from the bridge `<bridge name>`;
+3. open ZHA pairing and put it in pairing mode according to its category:
+   - Hue lamps / plugs: deleting from the bridge resets them and they look for a network (community
+     hypothesis); otherwise reset with a Hue dimmer (On + Off 10 s against the bulb) or the
+     manufacturer method;
+   - Hue motion sensor: reset button on the back, 10 s;
+   - Hue dimmer / button: reset button (battery compartment), 10 s;
+   - other brands: manufacturer method;
+4. wait for the MAC to arrive in ZHA;
+5. carry over name, area, entity_ids (rule: by domain, if the old and the new device have exactly
+   one entity of that domain; otherwise by hand);
+6. to recreate: button actions (Hue behavior detailed button by button), motion sensor rules, scenes
+   containing its lamps (generated as proposals by the `rules` step, see below), HA
+   automations/scripts that used its entities (by hand).
 
-### Points de confirmation
+## Execution
 
-1. sauvegarde faite (obligatoire, sinon refus de lancer) ;
-2. confirmation des piles faibles (appareils à migrer sous 5 %) ; quand « Lancer » est désactivé,
-   la raison exacte est écrite à côté du bouton (et dans son `title` / `aria-label`) : appareils
-   concernés avec leur pourcentage, case à cocher recopiée près du bouton et mise en évidence dans
-   le plan, bouton qui mène à la correction (sauvegarde, plan, case). Même chose pour « pas de
-   sauvegarde » et « plus rien à migrer » ;
-3. passage en mode réel : `dry_run: false` + `confirm: "MIGRATE"` ; sinon tout est simulé ;
-4. par **lot**, une seule confirmation en mode réel : un dialogue dans le panneau (pas de
-   `confirm()` natif, qui ne suit pas le thème) liste les N appareils et rappelle que chacun est
-   supprimé du bridge (DELETE) avant l'appairage ZHA ; il remplace aussi l'ancienne saisie
-   « MIGRATE » au lancement. « Migrer les N appareils » (`run/migrate batch=all`) ou « Seulement
-   … » (`batch=one`, un lot de 1) envoient `confirm_remove: true` une fois ; ensuite les appareils
-   s'enchaînent sans redemander, seuls les gestes physiques arrêtent le déroulé (les automatisations
-   s'appliquent avec les choix sûrs, récapitulatif à la fin). Option « Pas à pas » (décochée par
-   défaut, `step_by_step`) : pause avant chaque appareil (« Migrer cet appareil », sans redemander la
-   suppression déjà confirmée) et revue des automatisations de chaque appareil. « Arrêter après cet appareil » (`run/batch_stop`) termine l'appareil en
-   cours puis rend la main ; un redémarrage de HA annule le lot (à reconfirmer). La simulation
-   reste appareil par appareil, sans dialogue ;
-5. en « pas à pas » seulement, la validation des automatisations générées. Le geste physique n'est jamais cliqué :
-   il est détecté.
+Two loops. **Outer**: one device at a time, on the "Migrate this device" click (status `ready`).
+**Inner**: the steps `check_backup`, `remove_from_hue`, `permit_join`, `wait_join`, `restore`,
+`settings`, `rules`, `verify` chain without a click (`running`). The state of each step (`todo` /
+`active` / `done` / `failed` / `timeout` / `skipped`) and the human point it requires are computed by
+`runner.progress()` and sent to the panel in the state.
 
-## Réglage Hue → équivalent HA/ZHA
+- `wait_join`: detection by events (`EVENT_DEVICE_REGISTRY_UPDATED`, `EVENT_ENTITY_REGISTRY_UPDATED`):
+  a ZHA device carrying the MAC + at least one entity, then 3 s (`SETTLE`) to let ZHA create the
+  others. Timeout 250 s (`JOIN_TIMEOUT`, never longer than the 254 s ZHA pairing window,
+  `PERMIT_DURATION`) → status `timeout` (logged as a *warning*, not an error); "Retry pairing"
+  reopens pairing without deleting again; this button (and "Retry" for a failed step) is also on the
+  step row, with the gesture of the model.
+- `restore` (t480u): the lamp state (on/off, brightness, color: `color_temp_kelvin` or `xy_color`) is
+  read from the Hue entity just before the deletion (`light_state`, kept in `item.pre_state`, never
+  read again at resume) then put back on the ZHA lamp after pairing (`restore_light`): a lamp that
+  was off before the migration does not stay on afterwards. Failure or unknown state → noted in
+  `item.light_restore`, the device never fails because of it.
+- `rules`: proposals generated from the Hue behaviors. Outside "step by step" (t478u), no review:
+  safe default choices (`safe_modes`) — `missing` → created; `identical`, or made by hand on the remote
+  with no difference → adopted; `conflict` with a difference, `different` (modified in HA), missing
+  helper entries → mode `keep`: nothing written, nothing disabled, reported in `run.last_batch`
+  (end-of-batch summary). The helper entries of the batch (`batch/helpers`, names taken from Hue
+  only) are created by the panel at the click of the batch. In "step by step": status `review` until
+  "Create" or "Later". An automation is proposed only once, at its source device, or at the last of
+  its devices to migrate.
+- Failure: `failed_step` remembered; "Retry" resumes at that step.
+- Progress: bus event `hue2zha_progress` and WebSocket subscription `hue2zha/subscribe`.
 
-Légende : **couvert** (reproduit fidèlement), **approché** (comportement voisin, dit dans les notes
-de la proposition), **impossible** (signalé, rien n'est écrit).
+Human points of the inner loop (computed by `progress()`: `human` / `auto` / `proof`):
+- `remove_from_hue` is **automatic** (DELETE through the bridge API, confirmed by the "Migrate"
+  click): "automatic" badge, never "your confirmation";
+- `wait_join` of a device with a gesture (remote, sensor, Tap...): blocking call to action ("Action
+  required", instructions, automatic detection with spinner, countdown). The step turns green
+  **only** on proof: ZHA device + entity in the registries (real, `join_proof: detected`). "I did it —
+  open pairing again" restarts `permit_join` but validates nothing. In simulation, the step waits for
+  the "Done (simulated)" click (before: automatic green after 3 s) and is displayed "simulated"
+  (distinct icon and color);
+- `rules`: review of the automations (`review`).
 
-| Réglage Hue | Équivalent HA / ZHA | Statut |
+### Confirmation points
+
+1. backup done (required, otherwise refusal to start);
+2. confirmation of the low batteries (devices to migrate under 5 %); when "Start" is disabled, the
+   exact reason is written next to the button (and in its `title` / `aria-label`): the devices
+   concerned with their percentage, checkbox copied next to the button and highlighted in the plan,
+   button leading to the fix (backup, plan, checkbox). Same for "no backup" and "nothing left to
+   migrate";
+3. switching to real mode: `dry_run: false` + `confirm: "MIGRATE"`; otherwise everything is simulated;
+4. per **batch**, a single confirmation in real mode: a dialog in the panel (no native `confirm()`,
+   which does not follow the theme) lists the N devices and recalls that each one is deleted from the
+   bridge (DELETE) before ZHA pairing; it also replaces the former `MIGRATE` typing at start. "Migrate
+   the N devices" (`run/migrate batch=all`) or "Only …" (`batch=one`, a batch of 1) send
+   `confirm_remove: true` once; then the devices chain without asking again, only the physical
+   gestures stop the sequence (the automations are applied with the safe choices, summary at the
+   end). "Step by step" option (unchecked by default, `step_by_step`): pause before each device
+   ("Migrate this device", without asking again for the deletion already confirmed) and review of the
+   automations of each device. "Stop after this device" (`run/batch_stop`) finishes the current
+   device then hands back; an HA restart cancels the batch (to be confirmed again). The simulation
+   stays device by device, without a dialog;
+5. in "step by step" only, the validation of the generated automations. The physical gesture is never
+   clicked: it is detected.
+
+## Hue setting → HA/ZHA equivalent
+
+Legend: **covered** (faithfully reproduced), **approximated** (close behavior, stated in the notes
+of the proposal), **impossible** (reported, nothing is written).
+
+| Hue setting | HA / ZHA equivalent | Status |
 |---|---|---|
-| Nom de l'appareil, pièce | `name_by_user`, zone HA (registre des appareils) | couvert |
-| entity_id des entités Hue | renommage des entités ZHA (lumière, batterie, luminosité, température) | couvert |
-| Entités secondaires ZHA (`*_rssi`, `*_lqi`…) | renommées d'après le nom de l'appareil | couvert |
-| Entités propres à Hue (`event.*`, `*_zigbee_connectivity`) | aucune (listées « Hue seulement ») | impossible |
-| Powerup « safety » | valeurs écrites telles que la sauvegarde les décrit (`on`, luminosité, mirek) dans les attributs de démarrage | couvert |
-| Powerup « powerfail » / last_on_state | `start_up_on_off` = PreviousValue (0xFF), niveau 0xFF, temp. 0xFFFF (`zha.set_zigbee_cluster_attribute`, ep 11, relu après écriture) | couvert |
-| Powerup custom : on/off, niveau, température | attributs ZCL de démarrage correspondants | couvert |
-| Powerup custom : couleur xy | pas d'attribut de démarrage xy en ZCL : couleur précédente gardée (`powerup_color_xy_unsupported`) | impossible |
-| Sensibilité du capteur de mouvement | select ZHA `motion_sensitivity` (SML001 3 niveaux, SML002+ 5 niveaux) | couvert |
-| Seuils lumière du capteur (`dark_threshold`) | lux = 10^((v−1)/10000) (13678 ≈ 23,3 lx) : `numeric_state` (1 capteur) ou moyenne en modèle (plusieurs) ; ≥ 65534 = toujours sombre, pas de condition | couvert |
-| Marge de luminosité (`offset`) | ignorée, seul le seuil compte (`daylight_offset_ignored`) | approché |
-| Scène Hue | scène HA lumière par lumière : luminosité %×2,54, mirek → kelvin, xy, `color_mode` | couvert |
-| Luminosité 0 % d'une scène | plancher de la lampe : max(3, min_dim_level×2,54) ; jamais le niveau 1 (invisible en ZHA) | couvert |
-| Même créneau sur plusieurs pièces | une scène HA fusionnée (« hue2zha – Séjour+Cuisine Lecture ») | couvert |
-| Scène dynamique / effets | scène fixe, effets non recréés (`dynamic_scene_static`, `scene_effects_dropped`) | approché |
-| Smart scene rappelée (capteur, bouton `recall_single`) | `choose` sur ses propres créneaux, coucher du soleil compris (`sun.sun`, `sunset_needs_sun`) | couvert |
-| Smart scene : `transition_duration` (ex. 60 000 ms) | c'est le passage lent d'un créneau de la smart scene au suivant **pendant qu'elle est active** (doc API Hue), pas un fondu au rappel. Recréé dans la règle de capteur : déclencheur à l'heure de début de chaque créneau (ou `sun` coucher du soleil), si les lampes ont été allumées par le capteur et sont encore allumées, scène du nouveau créneau avec `transition: 60` (ZHA : move_to_level_with_on_off, en dixièmes de seconde) | couvert |
-| Smart scene dans un créneau de bouton `time_based` | scène de son premier créneau (`smart_scene_approx`) | approché |
-| Bouton : appui court `time_based_extended` | scène du créneau courant ; appuis rapprochés (fenêtre input_number partagée, **2 s**) → créneau suivant ; `with_off` : un appui sur lampes allumées hors fenêtre éteint, sans `with_off` On n'éteint jamais ; déclencheur `remote_button_short_press` seul | couvert (validé RDM005 + RWL021) |
-| Index de scène | input_number partagé par toutes les télécommandes des mêmes lampes (`hue2zha <pièces> index scene`, max 19, lu avec `i if 0 <= i < n`) | couvert (validé) |
-| RWL02x On : double appui | ZHA `remote_button_double_press` → deux scènes plus loin (comme deux appuis rapprochés) | couvert (validé) |
-| RWL02x Off `all_off` | bascule : allumé → tout éteint ; éteint → dernière scène (index partagé), sinon celle du créneau (`rwl_off_toggle`) | couvert (constaté sur la vraie télécommande, le backup dit seulement `all_off`) |
-| RWL02x +/− `on_repeat` `dim_up`/`dim_down` | appui court = un cran de 15 %, maintien = crans répétés (long_press répété par ZHA) ; montée `brightness_step_pct` sur les lampes allumées (ou toutes) ; descente lampe par lampe, plancher 3 | couvert (validé) |
-| Bouton : appui long `dim_alternate` | baisse d'abord, alternance à chaque relâchement (input_boolean sans `initial`), retour à la baisse après un appui court ou 10 s ; plancher 3 | couvert (validé) |
-| Bouton : `all_off`, `home_off`, `do_nothing` | `light.turn_off` des lampes de la règle / de toutes les lampes de la maison pilotables ; rien | couvert |
-| Bouton : `recall_single(_extended)` | scène, ou `last_on` = `light.turn_on` sans données (HA rallume avec le dernier état) ; `with_off` = bascule | couvert |
-| Bouton : `scene_cycle_extended` | allumé → scène suivante de la liste, éteint → reprend à la première (`scene_cycle_restart_approx`). Index propre au bouton (`hue2zha <bouton> index cycle`) quand la liste diffère des créneaux, pour ne pas décaler l'index partagé des autres télécommandes | approché (reprise à la première : constat de Thomas sur le Tap séjour, non documenté par Hue) |
-| Bouton resté sur Hue (Tap Green Power…) | déclencheur `hue_event` (appareil HA trouvé par identifiant Hue dans le registre) ; seules les lampes migrées sont pilotées, le bridge garde les autres | couvert |
-| Règle de capteur : créneaux, extinction après N min | mouvement sur n'importe quel capteur (service_group : tous ses capteurs) → scène du créneau ; extinction quand chaque capteur est sans mouvement depuis le délai du créneau courant ; mode `queued` | couvert |
-| Capteur et lampes allumées à la main | input_boolean « allumé par le capteur » : le capteur n'allume que si tout est éteint (et sombre), n'éteint que ce qu'il a allumé ; remis à zéro quand tout est éteint à la main (`motion_manual_lights`) | approché (comportement Hue documenté, non vérifié ici) |
-| Pré-extinction (avertissement avant extinction) | 30 s avant l'extinction (délai > 30 s, extinction par `light.turn_off`), si les lampes ont été allumées par le capteur : luminosité divisée par 2, plancher 3 (déclencheur `pre_off_N`). Un mouvement pendant ces 30 s rappelle la scène du créneau en cours ; hors pré-extinction, un mouvement sur une lampe déjà allumée par le capteur ne change rien. Constaté sous Hue : une mise à jour de la lampe 30 s avant chaque extinction (t479u) ; que ce soit une baisse de moitié est une hypothèse | approché |
-| Réveil (wake-up), désactivé sur Hue | automatisation générée `disabled` : heure + jours, minimum puis fondu jusqu'à `end_brightness` en `fade_in_duration`, extinction après `turn_lights_off_after` ; listée, jamais créée ; style « sunrise » sans couleurs (`wake_up_sunrise_approx`) | listé |
-| Règles désactivées sur Hue (tous types) | générées avec `disabled`, hors revue d'exécution, jamais créées (`hue_rule_disabled`) | listé |
-| Quitter le domicile (recette, présence) | non recréé : listé dans les restes du bridge (`leaving_home_unsupported`) | non couvert |
+| Device name, room | `name_by_user`, HA area (device registry) | covered |
+| entity_id of the Hue entities | renaming of the ZHA entities (light, battery, illuminance, temperature) | covered |
+| Secondary ZHA entities (`*_rssi`, `*_lqi`...) | renamed after the device name | covered |
+| Entities specific to Hue (`event.*`, `*_zigbee_connectivity`) | none (listed as "Hue only") | impossible |
+| Powerup "safety" | values written as the backup describes them (`on`, brightness, mirek) in the start-up attributes | covered |
+| Powerup "powerfail" / last_on_state | `start_up_on_off` = PreviousValue (0xFF), level 0xFF, temperature 0xFFFF (`zha.set_zigbee_cluster_attribute`, ep 11, read back after writing) | covered |
+| Powerup custom: on/off, level, temperature | the matching ZCL start-up attributes | covered |
+| Powerup custom: xy color | no xy start-up attribute in ZCL: previous color kept (`powerup_color_xy_unsupported`) | impossible |
+| Motion sensor sensitivity | ZHA `motion_sensitivity` select (SML001 3 levels, SML002+ 5 levels) | covered |
+| Sensor light thresholds (`dark_threshold`) | lux = 10^((v−1)/10000) (13678 ≈ 23.3 lx): `numeric_state` (1 sensor) or template average (several); ≥ 65534 = always dark, no condition | covered |
+| Brightness margin (`offset`) | ignored, only the threshold counts (`daylight_offset_ignored`) | approximated |
+| Hue scene | HA light scene, light by light: brightness %×2.54, mirek → kelvin, xy, `color_mode` | covered |
+| Scene brightness 0 % | floor of the lamp: max(3, min_dim_level×2.54); never level 1 (invisible in ZHA) | covered |
+| Same slot on several rooms | one merged HA scene ("hue2zha – Séjour+Cuisine Lecture") | covered |
+| Dynamic scene / effects | fixed scene, effects not recreated (`dynamic_scene_static`, `scene_effects_dropped`) | approximated |
+| Smart scene recalled (sensor, button `recall_single`) | `choose` on its own slots, sunset included (`sun.sun`, `sunset_needs_sun`) | covered |
+| Smart scene: `transition_duration` (e.g. 60 000 ms) | this is the slow passage from one slot of the smart scene to the next **while it is active** (Hue API doc), not a fade at recall. Recreated in the sensor rule: trigger at the start time of each slot (or `sun` sunset), if the lamps were switched on by the sensor and are still on, scene of the new slot with `transition: 60` (ZHA: move_to_level_with_on_off, in tenths of a second) | covered |
+| Smart scene in a `time_based` button slot | scene of its first slot (`smart_scene_approx`) | approximated |
+| Button: short press `time_based_extended` | scene of the current slot; quick successive presses (shared input_number window, **2 s**) → next slot; `with_off`: a press on lit lamps outside the window switches off, without `with_off` On never switches off; `remote_button_short_press` trigger only | covered (validated on RDM005 + RWL021) |
+| Scene index | input_number shared by all the remotes of the same lamps (`hue2zha <rooms> index scene`, max 19, read with `i if 0 <= i < n`) | covered (validated) |
+| Button: double press on a scene cycle | ZHA `remote_button_double_press` → two scenes further (like two quick presses). zha-quirks reports two releases within 300 ms as this event alone, on every Philips remote (dimmer, smart button, wall switch module, tap dial buttons) | covered (validated on RWL021; read in the zha-quirks source for the others) |
+| Remote helpers | named after the remote (`hue2zha <remote> dernier appui court`…); two remotes whose names give the same entity id get the first characters of their Hue device id in the name, so they do not share them | covered |
+| RWL02x Off `all_off` | toggle: on → everything off; off → last scene (shared index), otherwise the one of the slot (`rwl_off_toggle`) | covered (observed on the real remote, the backup only says `all_off`) |
+| RWL02x +/− `on_repeat` `dim_up`/`dim_down` | short press = one 15 % step, hold = repeated steps (long_press repeated by ZHA); up `brightness_step_pct` on the lit lamps (or all); down lamp by lamp, floor 3 | covered (validated) |
+| Button: long press `dim_alternate` | dims down first, alternates at each release (input_boolean without `initial`), back to dimming down after a short press or 10 s; floor 3 | covered (validated) |
+| Button: `all_off`, `home_off`, `do_nothing` | `light.turn_off` of the lamps of the rule / of every controllable lamp of the home; nothing | covered |
+| Button: `recall_single(_extended)` | scene, or `last_on` = `light.turn_on` without data (HA turns on again with the last state); `with_off` = toggle | covered |
+| Button: `scene_cycle_extended` | on → next scene of the list, off → starts again at the first (`scene_cycle_restart_approx`). Index of its own to the button (`hue2zha <button> index cycle`) when the list differs from the slots, so as not to shift the shared index of the other remotes | approximated (restart at the first: observed by Thomas on the living-room Tap, not documented by Hue) |
+| Button left on Hue (Green Power Tap...) | `hue_event` trigger (HA device found by Hue identifier in the registry); only the migrated lamps are driven, the bridge keeps the others | covered |
+| Hue Tap migrated to ZHA | `state` trigger on the event entity of the button (zha-quirks unique id suffix `button_1`..`button_4`, control_id N → button_N), `not_from`/`not_to: unavailable`; placeholder `<ZHA event entity: …>` until the Tap has joined (`entity_id_placeholder`); press only: a hold or release of the rule is not recreated (`tap_press_only`); `zha_trigger_to_check` | approximated (read in the quirk, not validated on a real Tap) |
+| Sensor rule: slots, off after N min | motion on any sensor (service_group: all its sensors) → scene of the slot; off when every sensor has had no motion for the delay of the current slot (time elapsed since the last change of the sensor that calmed down last), checked at the end of each timer (`no_motion_N`) and at the start of each slot (`slot_start`, when the delays differ): with slots 08:00 (4 min) and 23:00 (2 min), a motion that ended at 22:57 switches off at 23:00, with the off steps of the current slot, only once; mode `queued` | covered |
+| Sensor and lamps switched on by hand | input_boolean "switched on by the sensor": the sensor only switches on if no lamp of the rule is on (a lamp cut at the wall, `unavailable`, does not block) and it is dark, only switches off what it switched on; reset when no lamp is on any more (switched off by hand or cut) (`motion_manual_lights`) | approximated (documented Hue behavior, not verified here) |
+| Pre-off (warning before switching off) | 30 s before the off (delay > 30 s, off by `light.turn_off`), if the lamps were switched on by the sensor: brightness divided by 2, floor 3 (trigger `pre_off_N` of the delay of the current slot, or slot start; only once, the one of the sensor that calmed down last). A motion during these 30 s recalls the scene of the current slot; outside pre-off, a motion on a lamp already switched on by the sensor changes nothing. Observed under Hue: a lamp update 30 s before each off (t479u); that it is a halving is a hypothesis | approximated |
+| Wake-up, disabled on Hue | generated automation `disabled`: time + days, minimum then fade up to `end_brightness` over `fade_in_duration`, off after `turn_lights_off_after`; listed, never created; "sunrise" style without colors (`wake_up_sunrise_approx`) | listed |
+| Rules disabled on Hue (all types) | generated with `disabled`, outside the run review, never created (`hue_rule_disabled`) | listed |
+| Leaving home (recipe, presence) | not recreated: listed in the bridge leftovers (`leaving_home_unsupported`) | not covered |
 
-### Création idempotente et adoptive (`audit.py`)
+### Idempotent and adoptive creation (`audit.py`)
 
-Avant d'écrire, chaque automatisation générée est comparée à ce qui existe dans Home Assistant
-(`automations.yaml`, `scenes.yaml`, états des entrées) :
-- **même id** → identique (rien à faire) ou différente (« Mettre à jour », diff YAML affiché) ;
-- **autre automatisation déclenchée par la même télécommande** (déclencheur `device`, `zha_event`
-  par `device_id` ou IEEE, entrée de blueprint = id de l'appareil ZHA ; ex. faites à la main
-  `hue2zha_bouton_bureau`, blueprint `hue2zha_variateur_bureau`) → **conflit** : rien n'est écrit
-  sans choix. « Adopter » garde la vôtre telle quelle (comptée comme faite), « Mettre à jour » la
-  réécrit sous **son** id avec **vos** entrées d'aide (même rôle reconnu par la fin du nom :
-  `…_index_scene`, `…_fenetre_cycle`), « Remplacer » écrit la générée et **désactive** (sans
-  supprimer) les autres. Deux automatisations ou plus sur la même télécommande sont signalées ;
-- **scènes** : les entités ajoutées par l'utilisateur (ex. lampe corner) sont conservées par
-  Créer / Mettre à jour ; « Remplacer » les liste dans la confirmation avant de les retirer.
-  Les écarts d'attributs sont affichés (tolérance luminosité ±1, kelvin ±10, xy ±0,002).
+Before writing, each generated automation is compared with what exists in Home Assistant
+(`automations.yaml`, `scenes.yaml`, helper states):
+- **same id** → identical (nothing to do) or different ("Update", YAML diff shown);
+- **another automation triggered by the same remote** (`device` trigger, `zha_event` by `device_id`
+  or IEEE, blueprint input = id of the ZHA device; e.g. made by hand `hue2zha_bouton_bureau`,
+  blueprint `hue2zha_variateur_bureau`) or, for a sensor, triggered by the same `binary_sensor`
+  (`state` trigger, old `trigger:` format included) **and** that drives a lamp of the rule (named
+  in its actions or in a scene it recalls; a plain notification is not a conflict) → **conflict**:
+  nothing is written without a choice. A disabled automation (switched off, e.g. after "Replace")
+  is listed but does not make a conflict, and is never adopted. "Adopt" keeps yours as it is
+  (counted as done), "Update" rewrites it under **its** id with **your** helper entries (same role
+  recognized by the end of the name: `…_index_scene`, `…_fenetre_cycle`); never a blueprint
+  automation (its `use_blueprint` would be lost) nor when two active automations already fire on the
+  remote (`update_blocked`: `blueprint` / `several`, only Adopt / Replace remain). "Replace" writes
+  the generated one and **disables** (without deleting) the others. Two or more active automations
+  on the same remote are reported;
+- **scenes**: the entities added by the user (e.g. corner lamp) are kept by Create / Update;
+  "Replace" lists them in the confirmation before removing them. Attribute differences are shown
+  (tolerance brightness ±1, kelvin ±10, xy ±0.002).
 
-Dans la boucle interne, un conflit ne bloque pas : rien n'est écrit pour cette automatisation,
-l'appareil finit avec `rules.status = conflict`, et le choix se fait dans « Automatisations des
-appareils migrés ». Relancer donne les mêmes fichiers (même id, `_write_by_id`).
+In the inner loop, a conflict does not block: nothing is written for that automation, the device
+ends with `rules.status = conflict`, and the choice is made in "Automations of the migrated
+devices". Running again gives the same files (same id, `_write_by_id`). After the reload, only the
+automations loaded by Home Assistant (entity present and not `unavailable`) are in `created`; those
+it rejected are in `not_loaded`.
 
-### Audit d'une sauvegarde (même ancienne)
+### Audit of a backup (even an old one)
 
-Section « Audit : sauvegarde vs Home Assistant actuel » : choisir une sauvegarde de
-`/config/hue2zha/backups` ou importer un fichier JSON (`backup/import` : validé, clés retirées,
-copié dans le dossier). `audit/run` n'utilise **que** la sauvegarde (pont vide ou absent possible) :
-- appareils : dans ZHA / encore sur Hue / absent ; nom et pièce comparés à la vue HA de la
-  sauvegarde ; réglages de démarrage et sensibilité comparés aux états des entités de
-  configuration ZHA (`start_up_on_off`, `start_up_current_level`, `start_up_color_temperature`,
-  `motion_sensitivity` ; dernière valeur lue par ZHA, pas de lecture Zigbee ici) ;
-- automatisations et scènes que la sauvegarde produit pour les appareils déjà dans ZHA :
-  manquant / identique / différent / conflit, avec les mêmes actions (Créer / Adopter / Mettre à
-  jour / Remplacer, `audit/apply`) ;
-- objets `hue2zha*` présents dans HA que la sauvegarde ne produit pas.
-`plan/generate {backup_id}` construit le plan depuis la sauvegarde seule (`source: backup`).
+Section "Audit: backup vs current Home Assistant": choose a backup from `/config/hue2zha/backups` or
+import a JSON file (`backup/import`: validated, keys removed, copied into the folder). `audit/run`
+uses **only** the backup (empty or absent bridge possible):
+- devices: in ZHA / still on Hue / absent; name and area compared with the HA view of the backup;
+  start-up settings and sensitivity compared with the states of the ZHA configuration entities
+  (`start_up_on_off`, `start_up_current_level`, `start_up_color_temperature`, `motion_sensitivity`;
+  last value read by ZHA, no Zigbee read here);
+- automations and scenes that the backup produces for the devices already in ZHA: missing / identical
+  / different / conflict, with the same actions (Create / Adopt / Update / Replace, `audit/apply`);
+- `hue2zha*` objects present in HA that the backup does not produce.
+`plan/generate {backup_id}` builds the plan from the backup alone (`source: backup`).
 
-Les entrées d'aide (input_number, input_datetime, input_boolean) sont créées par le panneau via
-l'API standard des entrées (comme Paramètres > Entrées), seulement si elles manquent, sans valeur
-`initial` ; le serveur refuse de créer l'automatisation tant qu'elles manquent (`helpers_missing`).
-Les modèles Jinja lisent les input_number avec `| float(..) | int(..)` (`'4.0' | int(0)` vaut 0 dans HA).
-Les scènes visent les entity_id finaux : entités ZHA après renommage, entités Hue actuelles (registre).
+The helper entries (input_number, input_datetime, input_boolean) are created by the panel through the
+standard entries API (like Settings > Helpers), only if they are missing, without an `initial` value;
+the server refuses to create the automation as long as they are missing (`helpers_missing`). The Jinja
+templates read the input_numbers with `| float(..) | int(..)` (`'4.0' | int(0)` is 0 in HA).
+The scenes target the final entity_ids: ZHA entities after renaming, current Hue entities (registry).
 
-### Dry-run (par défaut)
+### Dry-run (default)
 
-Le backend dry-run ne fait que des lectures et journalise ce qu'il aurait fait
+The dry-run backend only reads and logs what it would have done
 (`would_delete clip/v2/resource/device/<id>`, `would_permit_join`, `would_rename …`).
-Les mutations réelles n'existent que dans le backend réel, testé uniquement contre des mocks.
+The real mutations only exist in the real backend, tested only against mocks (and the in-memory
+fakes of the ports).
 
-## Sauvegarde
+## Backup
 
-`/config/hue2zha/backups/hue2zha_backup_<horodatage>.json`, téléchargeable depuis le
-panneau (vue HTTP authentifiée `/api/hue2zha/backups/<id>`, admin) :
-- par bridge : titre, entry_id, toutes les ressources CLIP v2 (GET `clip/v2/resource` +
-  behaviors), **sans la clé applicative** (jamais exportée) ;
-- côté HA : pour chaque appareil Hue, nom, zone, entités (entity_id, unique_id, nom,
-  plateforme, désactivée ou non) et automatisations / scripts qui les référencent ;
-  la liste des zones.
-Elle ne remplace pas une sauvegarde complète de HA (conseillée avant de passer en réel).
+`/config/hue2zha/backups/hue2zha_backup_<timestamp>.json`, downloadable from the panel
+(authenticated HTTP view `/api/hue2zha/backups/<id>`, admin):
+- per bridge: title, entry_id, every CLIP v2 resource (GET `clip/v2/resource` + behaviors),
+  **without the application key** (never exported);
+- HA side: for each Hue device, name, area, entities (entity_id, unique_id, name, platform,
+  disabled or not) and the automations / scripts that reference them; the list of areas.
+It does not replace a full backup of HA (advised before switching to real mode).
 
-## Rollback et limites
+## Rollback and limits
 
-- Pas de retour automatique : un appareil supprimé du bridge se réappaire dans l'app Hue
-  (la sauvegarde liste ses noms, pièces, scènes, behaviors pour les recréer).
-- La suppression d'un appareil par `DELETE clip/v2/resource/device/<id>` est supposée
-  supportée par le bridge (hypothèse à valider sur matériel avant le premier run réel).
-- Les scènes, behaviors et scènes intelligentes Hue ne sont pas convertis automatiquement :
-  l'outil les liste pour recréation (automatisations / blueprints HA, plus tard).
-- Green Power (Hue Tap) : exclu par défaut.
-- Multi-bridge : chaque item porte son bridge ; un plan couvre tous les bridges chargés.
+- No automatic return: a device deleted from the bridge is paired again in the Hue app (the backup
+  lists its names, rooms, scenes, behaviors to recreate them).
+- The deletion of a device by `DELETE clip/v2/resource/device/<id>` is assumed to be supported by the
+  bridge (hypothesis to validate on hardware before the first real run).
+- The Hue scenes, behaviors and smart scenes are converted into proposals (see "Hue setting → HA/ZHA
+  equivalent"); what cannot be converted (e.g. leaving home) is listed for recreation by hand.
+- Green Power: the Hue Tap is excluded by default and migrated on the user's choice (ZHA channel checked
+  first); other Green Power switches are not handled. Not validated on a real Tap (TODO.md, Known debt).
+- Multi-bridge: each item carries its bridge; a plan covers every loaded bridge.

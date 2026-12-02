@@ -26,7 +26,10 @@ def _ctx(h, devs, migrated, *, zha=None, hue=None, sensors=None):
 
 
 def _branch(cfg, tid):
-    return next(br["sequence"] for br in cfg["actions"][0]["choose"] if br["conditions"][0].get("id") == tid)
+    def ids(br):
+        i = br["conditions"][0].get("id")
+        return i if isinstance(i, list) else [i]
+    return next(br["sequence"] for br in cfg["actions"][0]["choose"] if tid in ids(br))
 
 
 def _kitchen():
@@ -183,12 +186,18 @@ def test_motion_sensor_darkness_slots_smart_scene_delays_and_manual_lights() -> 
     owner = "input_boolean.hue2zha_capteur_wc_allume_par_le_capteur"
     assert owner in {hp["entity_id"] for hp in p["helpers"]}
     motion = _branch(cfg, "motion")
-    assert "'state': 'off'" in str(motion) and f"'input_boolean.turn_on', 'target': {{'entity_id': '{owner}'}}" in str(motion)
+    # used to require every light 'off' (review defect 3: an unavailable lamp blocked the rule): now "none on"
+    none_on = {"condition": "not", "conditions": [{"condition": "state", "entity_id": ["light.wc"], "state": "on", "match": "any"}]}
+    assert motion[1]["if"][0] == none_on and f"'input_boolean.turn_on', 'target': {{'entity_id': '{owner}'}}" in str(motion)
     delays = {t["id"]: t["for"] for t in cfg["triggers"] if t.get("to") == "off" and "for" in t}
     assert delays == {"no_motion_4": {"minutes": 4}, "no_motion_2": {"minutes": 2},
                       "pre_off_4": {"seconds": 210}, "pre_off_2": {"seconds": 90}}  # pre-extinction 30 s before (t480u)
-    off4 = str(_branch(cfg, "no_motion_4"))
-    assert owner in off4 and "light.turn_off" in off4 and "slot | int in [0]" in off4
+    off4 = _branch(cfg, "no_motion_4")
+    # used to pin "slot | int in [0]" (review defect 1: the timer of the other slot never switched off); now one
+    # branch for every timer and slot start, the delay of the slot current now
+    assert _branch(cfg, "slot_start") is off4 and _branch(cfg, "pre_off_2") is off4
+    assert off4[0]["variables"]["delays"] == [240, 120] and off4[0]["variables"]["waits"] == [210, 90]
+    assert owner in str(off4) and "light.turn_off" in str(off4)
     # the smart scene follows its own time slots, sunset included
     assert "sun.sun" in text and "scene.hue2zha_toilette_stimulation" in text and "scene.hue2zha_toilette_lecture" in text
     assert "smart_scene_approx" not in p["notes"]
@@ -221,8 +230,9 @@ def test_grouped_motion_sensors_always_dark() -> None:
     assert "numeric_state" not in str(cfg)  # 65534: always dark on Hue
     on = next(t for t in cfg["triggers"] if t["id"] == "motion")
     assert on["entity_id"] == ["binary_sensor.c1_motion", "binary_sensor.c2_motion"]
-    assert "{'condition': 'state', 'entity_id': ['binary_sensor.c1_motion', 'binary_sensor.c2_motion'], 'state': 'off'}" in str(
-        _branch(cfg, "no_motion_3"))
+    # used to pin a plain "all sensors off now" (review defect 2: no duration on the other sensor): now the time
+    # since the last change of the sensor that went quiet last
+    assert "for e in ['binary_sensor.c1_motion', 'binary_sensor.c2_motion']" in str(_branch(cfg, "no_motion_3")[0]["variables"]["quiet"])
     # t480u: pre-extinction 30 s before the 3 min, on every sensor; a motion on either one during it recalls the scene
     pre = next(t for t in cfg["triggers"] if t["id"] == "pre_off_3")
     assert pre["entity_id"] == on["entity_id"] and pre["for"] == {"seconds": 150}

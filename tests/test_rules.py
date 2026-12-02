@@ -73,7 +73,9 @@ def test_migrated_button_toggles_cycles_time_slots_and_dims_like_hue() -> None:
     assert cfg["id"] == p["id"] == f"hue2zha_{d['smart']['id']}" and cfg["alias"].endswith("Smart button")
     triggers = {t["id"]: t for t in cfg["triggers"]}  # ZHA device triggers (quirk PhilipsROM001)
     assert {k: t["type"] for k, t in triggers.items()} == {
-        "b1_short": "remote_button_short_press", "b1_hold": "remote_button_long_press", "b1_release": "remote_button_long_release"}
+        "b1_short": "remote_button_short_press", "b1_hold": "remote_button_long_press", "b1_release": "remote_button_long_release",
+        # 0.9.1: two releases within 300 ms reach ZHA as one double press and no short press (zha-quirks)
+        "b1_double": "remote_button_double_press"}
     assert all(t["trigger"] == "device" and t["domain"] == "zha" and t["subtype"] == "turn_on"
                and t["device_id"] == "zha-dev-button" for t in triggers.values())
     assert cfg["mode"] == "queued"

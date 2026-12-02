@@ -20,7 +20,48 @@ from typing import Any
 
 import yaml
 
+from .rules import slug
+
 HELPER_RE = re.compile(r"\b(input_(?:number|boolean|datetime|text|select)\.[a-z0-9_]+)")
+LIGHT_RE = re.compile(r"\b(light\.[a-z0-9_]+)")
+SCENE_RE = re.compile(r"\b(scene\.[a-z0-9_]+)")
+BINARY_RE = re.compile(r"\b(binary_sensor\.[a-z0-9_]+)")
+
+
+def _triggers(cfg: dict) -> list[dict]:
+    """The triggers, `trigger:` (legacy, possibly a single dict) or `triggers:`."""
+    raw = cfg.get("triggers") or cfg.get("trigger") or []
+    return [t for t in ([raw] if isinstance(raw, dict) else raw) if isinstance(t, dict)]
+
+
+def _entity_list(value: Any) -> list[str]:
+    return [value] if isinstance(value, str) else [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
+
+
+def motion_entities(cfg: dict) -> set[str]:
+    """binary_sensor entities whose state fires the automation (state triggers)."""
+    return {e for t in _triggers(cfg) if (t.get("trigger") or t.get("platform")) == "state"
+            for e in _entity_list(t.get("entity_id")) if e.startswith("binary_sensor.")}
+
+
+def light_entities(cfg: dict, scenes: dict[str, set[str]] | None = None) -> set[str]:
+    """Lights the automation acts on: named in its actions (or blueprint inputs), or members of a scene
+    (scenes.yaml) it recalls. scenes: scene entity id -> its light entities."""
+    text = json.dumps([cfg.get("actions") or cfg.get("action") or [], (cfg.get("use_blueprint") or {}).get("input") or {}])
+    out = set(LIGHT_RE.findall(text))
+    for sid in SCENE_RE.findall(text):
+        out |= (scenes or {}).get(sid, set())
+    return out
+
+
+def by_entity(gen: dict, other: dict, scenes: dict[str, set[str]] | None = None) -> bool:
+    """`other` fires on a motion sensor of `gen` and drives one of its lights (a notification on the same
+    sensor is not a conflict). Blueprint inputs count as both trigger and action."""
+    sensors = motion_entities(gen)
+    if not sensors:
+        return False
+    watched = motion_entities(other) | set(BINARY_RE.findall(json.dumps((other.get("use_blueprint") or {}).get("input") or {})))
+    return bool(sensors & watched) and bool(light_entities(gen) & light_entities(other, scenes))
 
 
 def device_ids(cfg: dict, aliases: dict[str, str] | None = None) -> set[str]:
@@ -28,9 +69,7 @@ def device_ids(cfg: dict, aliases: dict[str, str] | None = None) -> set[str]:
     IEEE, blueprint inputs). aliases: IEEE -> device id."""
     aliases = aliases or {}
     out: set[str] = set()
-    for t in (cfg.get("triggers") or cfg.get("trigger") or []):
-        if not isinstance(t, dict):
-            continue
+    for t in _triggers(cfg):
         if isinstance(t.get("device_id"), str):
             out.add(t["device_id"])
         for key in ("device_id", "device_ieee"):
@@ -105,23 +144,36 @@ def _rename(cfg: dict, mapping: dict[str, str]) -> dict:
 
 def audit_rules(proposals: list[dict], ha: dict) -> dict[str, dict]:
     """ha: {"automations": [configs], "scenes": [configs], "states": set of entity ids,
-    "automation_entities": {automation id: entity id}, "device_aliases": {IEEE: device id}}."""
+    "automation_entities": {automation id: entity id}, "device_aliases": {IEEE: device id},
+    "automation_enabled": {automation id: bool} (entity state; absent: `initial_state`)}.
+
+    A turned-off automation is listed (`enabled: False`) but never makes a conflict. "update" is offered
+    only when it leaves one enabled automation on the remote: never on a blueprint automation (its
+    `use_blueprint` would be lost), never when ours and another one are both enabled (`update_blocked`)."""
     autos = ha.get("automations") or []
     by_id = {a.get("id"): a for a in autos}
     scenes = {s.get("id"): s for s in ha.get("scenes") or []}
+    scene_lights = {f"scene.{key}": set(LIGHT_RE.findall(" ".join(s.get("entities") or {})))
+                    for s in ha.get("scenes") or [] for key in (s.get("id"), slug(s.get("name") or "")) if key}
     states = set(ha.get("states") or ())
+    enabled = ha.get("automation_enabled") or {}
     out = {}
     for p in proposals:
         aliases = ha.get("device_aliases") or {}
         devs = device_ids(p["config"], aliases)
+        own_scenes = {f"scene.{slug(s.get('name') or '')}": set(s.get("entities") or {}) for s in p.get("scenes") or []}
+        gen = {**p["config"], "actions": [p["config"].get("actions"), sorted(e for v in own_scenes.values() for e in v)]}
         matches = []
         for a in autos:
             same = a.get("id") == p["id"]
-            if same or (devs & device_ids(a, aliases)):
+            by = "id" if same else "device" if devs & device_ids(a, aliases) else "entity" if by_entity(gen, a, scene_lights) else None
+            if by:
                 matches.append({"id": a.get("id"), "alias": a.get("alias"), "same_id": same,
-                                "entity_id": (ha.get("automation_entities") or {}).get(a.get("id")),
-                                "by": "id" if same else "device"})
-        foreign = [m for m in matches if not m["same_id"]]
+                                "entity_id": (ha.get("automation_entities") or {}).get(a.get("id")), "by": by,
+                                "enabled": enabled.get(a.get("id"), a.get("initial_state", True) is not False),
+                                "blueprint": "use_blueprint" in a})
+        live = [m for m in matches if m["enabled"]]
+        foreign = [m for m in live if not m["same_id"]]
         refs: set[str] = set()
         for m in foreign:
             refs |= set(HELPER_RE.findall(json.dumps(by_id[m["id"]])))
@@ -130,14 +182,16 @@ def audit_rules(proposals: list[dict], ha: dict) -> dict[str, dict]:
         helpers = {"present": [h for h in gen_helpers if h in states], "mapped": mapped,
                    "missing": [h for h in gen_helpers if h not in states and h not in mapped]}
         scene_rows = [scene_diff(sc, scenes.get(sc["id"])) for sc in p.get("scenes") or []]
-        row: dict[str, Any] = {"id": p["id"], "automations": matches, "duplicate": len(matches) >= 2,
+        row: dict[str, Any] = {"id": p["id"], "automations": matches, "duplicate": len(live) >= 2,
                                "helpers": helpers, "scenes": scene_rows, "config_diff": []}
         own = by_id.get(p["id"])
         if p.get("disabled"):
             row |= {"status": "disabled", "actions": []}
         elif foreign:
-            row |= {"status": "conflict", "actions": ["adopt", "update", "replace"]}
-            row["config_diff"] = _diff(by_id[foreign[0]["id"]], adapt(p, row, ha, "update")["config"])
+            blocked = "several" if len(live) > 1 else "blueprint" if foreign[0]["blueprint"] else None
+            row |= {"status": "conflict", "update_blocked": blocked,
+                    "actions": ["adopt", "replace"] if blocked else ["adopt", "update", "replace"]}
+            row["config_diff"] = _diff(by_id[foreign[0]["id"]], adapt(p, row, ha, "replace" if blocked else "update")["config"])
         elif own is not None:
             row["config_diff"] = _diff(own, p["config"]) if own != p["config"] else []
             different = row["config_diff"] or helpers["missing"] or any(s["status"] != "identical" for s in scene_rows)
@@ -153,13 +207,14 @@ def adapt(p: dict, row: dict, ha: dict, mode: str) -> dict:
     remote, with its helpers, scenes merged (user additions kept). replace: as generated, the other
     automations of the remote to disable, scenes as generated."""
     scenes = {s.get("id"): s for s in ha.get("scenes") or []}
-    foreign = [m for m in row["automations"] if not m["same_id"]]
+    foreign = [m for m in row["automations"] if not m["same_id"] and m.get("enabled", True)]
     if mode == "replace":
         return p | {"config": copy.deepcopy(p["config"]), "disable": [m["entity_id"] or f"automation.{m['id']}" for m in foreign]}
     mapped = row["helpers"]["mapped"]
     config = _rename(p["config"], mapped)
-    if foreign:
-        config["id"] = foreign[0]["id"]
+    target = next((m for m in foreign if not m.get("blueprint")), None)  # a blueprint automation is never rewritten
+    if target and not row.get("update_blocked"):
+        config["id"] = target["id"]
     merged = []
     for sc in p.get("scenes") or []:
         old = (scenes.get(sc["id"]) or {}).get("entities") or {}

@@ -16,12 +16,17 @@ Pure asyncio (no Home Assistant import). Every side effect goes through a Backen
 from __future__ import annotations
 
 import asyncio
+import inspect
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
+from .const import JOIN_TIMEOUT
+from .devices import REGISTRY as DEVICES
+from .domain import Batch, BatchRecap, LogEntry, Plan, PlanItem, RecapRules, Run
 from .errors import Hue2ZhaError
+from .issues import collect as collect_issues
 from .oplog import device_ref
 from .plan import (
     LOW_BATTERY_THRESHOLD,
@@ -57,18 +62,20 @@ class RunError(Hue2ZhaError):
 class Backend(Protocol):
     dry_run: bool
 
-    async def backup_contains(self, item: dict) -> bool: ...
-    async def hue_device_present(self, item: dict) -> bool: ...
-    async def remove_from_hue(self, item: dict) -> Any: ...
-    async def permit_join(self, item: dict) -> Any: ...
-    async def wait_joined(self, item: dict, timeout: float) -> bool: ...
-    async def restore(self, item: dict) -> Any: ...
-    async def light_state(self, item: dict) -> dict | None: ...
-    async def restore_light(self, item: dict) -> Any: ...
-    async def apply_settings(self, item: dict) -> Any: ...
-    async def rules_for(self, item: dict, plan: dict) -> list[dict]: ...
+    async def backup_contains(self, item: PlanItem) -> bool: ...
+    async def hue_device_present(self, item: PlanItem) -> bool: ...
+    async def hue_device_reachable(self, item: PlanItem) -> bool: ...
+    async def zigbee_channel(self) -> int | None: ...
+    async def remove_from_hue(self, item: PlanItem) -> Any: ...
+    async def permit_join(self, item: PlanItem) -> Any: ...
+    async def wait_joined(self, item: PlanItem, timeout: float) -> bool: ...
+    async def restore(self, item: PlanItem) -> Any: ...
+    async def light_state(self, item: PlanItem) -> dict | None: ...
+    async def restore_light(self, item: PlanItem) -> Any: ...
+    async def apply_settings(self, item: PlanItem) -> Any: ...
+    async def rules_for(self, item: PlanItem, plan: Plan) -> list[dict]: ...
     async def create_rules(self, proposals: list[dict], modes: dict[str, str] | None = None) -> Any: ...
-    async def verify(self, item: dict) -> Any: ...
+    async def verify(self, item: PlanItem) -> Any: ...
 
 
 class DryRunBackend:
@@ -87,6 +94,12 @@ class DryRunBackend:
 
     async def hue_device_present(self, item: dict) -> bool:
         return True
+
+    async def hue_device_reachable(self, item: dict) -> bool:
+        return True
+
+    async def zigbee_channel(self) -> int | None:
+        return None  # not read in a simulation (the real run checks it before the deletion)
 
     async def remove_from_hue(self, item: dict) -> str:
         return f"delete clip/v2/resource/device/{item['hue_device_id']} on {item['bridge_title']}"
@@ -129,7 +142,7 @@ class DryRunBackend:
         return f"check that {item['name']} is in ZHA with its name and area"
 
 
-def new_run() -> dict:
+def new_run() -> Run:
     return {"status": "idle", "dry_run": True, "current": None, "log": [], "phase": None, "wait": None, "batch": None,
             "review": None, "last_batch": None}
 
@@ -179,11 +192,11 @@ def _existing(p: dict) -> str | None:
     return next((a.get("id") for a in autos if not a.get("same_id")), None) or next((a.get("id") for a in autos), None)
 
 
-def current_item(plan: dict) -> str | None:
+def current_item(plan: Plan) -> str | None:
     return next((i for i in execution_order(plan) if plan["items"][i]["state"] not in TERMINAL), None)
 
 
-def controls(plan: dict, run: dict) -> dict:
+def controls(plan: Plan, run: Run) -> dict[str, Any]:
     """Which run actions are allowed now, with the reason code of each refused one.
 
     Single source for the panel (enabled buttons, tooltips) and for the runner (refusals).
@@ -203,7 +216,9 @@ def controls(plan: dict, run: dict) -> dict:
         start = _yes()
     state = plan["items"][cur]["state"] if cur else None
     in_batch = bool(cur) and cur in ((run.get("batch") or {}).get("ids") or ())  # the batch dialog confirmed it
-    flags = {"confirm_remove": bool(cur) and not run.get("dry_run", True) and state in ("pending", "backup_done") and not in_batch,
+    gone = bool(cur) and bool(plan["items"][cur].get("removed_from_hue"))  # nothing left to delete: nothing to confirm
+    flags = {"confirm_remove": (bool(cur) and not run.get("dry_run", True) and state in ("pending", "backup_done")
+                                and not in_batch and not gone),
              "resume": state not in (None, "pending")}
     if status in ("ready", "timeout") and cur:
         migrate = _yes(**flags)
@@ -230,6 +245,8 @@ def controls(plan: dict, run: dict) -> dict:
             skip = _no("not_current")
         elif item["state"] not in SKIPPABLE:
             skip = _no("mid_step")
+        elif _left_in_no_network(item, run):
+            skip = _yes(deleted=True)  # to confirm: skipping leaves it off Hue and out of ZHA
         else:
             skip = _yes()
         items[item_id] = {"retry": retry, "skip": skip}
@@ -237,7 +254,12 @@ def controls(plan: dict, run: dict) -> dict:
             "items": items}
 
 
-def progress(plan: dict, run: dict, item_id: str | None = None) -> dict:
+def _left_in_no_network(item: PlanItem, run: Run) -> bool:
+    """Real run, device deleted from the Hue bridge (or found absent) and never seen in ZHA."""
+    return not run.get("dry_run", True) and bool(item.get("removed_from_hue")) and not item.get("join_proof")
+
+
+def progress(plan: Plan, run: Run, item_id: str | None = None) -> dict[str, Any]:
     """Outer loop (device N/M, done / next) and inner loop (one entry per step, with its status:
     todo | active | done | failed | timeout | skipped, and the human point it needs, if any)."""
     order = execution_order(plan)
@@ -290,15 +312,19 @@ def _now() -> str:
 
 
 class Runner:
-    def __init__(self, plan: dict, run: dict, backend_factory: Callable[[bool], Backend], *,
+    def __init__(self, plan: Plan, run: Run,
+                 backend_factory: Callable[[bool], Backend] | Callable[[bool], Awaitable[Backend]], *,
                  save: Callable[[], None], notify: Callable[[dict], None],
-                 join_timeout: float = 300, oplog: Any = None) -> None:
+                 join_timeout: float = JOIN_TIMEOUT, oplog: Any = None) -> None:
         self.plan = plan
         self._oplog = oplog
         self.run = run
         if run.get("status") == "running" or run.get("status") in LEGACY:  # never continue without the user
             run["status"] = "ready"
             run["paused_reason"] = "restart"
+        # A Runner is built on a stored run only when Home Assistant starts: the batch confirmed before the
+        # restart is over, whatever the status it stopped in. The next deletion is confirmed again.
+        run["batch"] = None
         run.pop("mode", None)
         run.pop("pausing", None)
         for key in ("phase", "wait", "review"):
@@ -315,12 +341,14 @@ class Runner:
         self._lock = asyncio.Lock()
 
     # --- helpers ----------------------------------------------------------------------------------
-    @property
-    def backend(self) -> Backend:
-        return self._factory(self.run["dry_run"])
+    async def _backend(self) -> Backend:
+        """The backend for this run's mode. The factory may be async (the manager reads the backup in the
+        executor), or a plain function (tests)."""
+        backend = self._factory(self.run["dry_run"])
+        return await backend if inspect.isawaitable(backend) else backend
 
-    def _log(self, event: str, item: dict | None = None, detail: Any = None) -> None:
-        entry = {"at": _now(), "event": event}
+    def _log(self, event: str, item: PlanItem | None = None, detail: Any = None) -> None:
+        entry: LogEntry = {"at": _now(), "event": event}
         if item:
             entry |= {"item": item["id"], "name": item["name"], "state": item["state"]}
         if detail is not None:
@@ -333,7 +361,7 @@ class Runner:
                             dry_run=self.run.get("dry_run"), phase=self.run.get("phase"),
                             device=device_ref(item), detail=detail)
 
-    def _emit(self, item: dict | None = None) -> None:
+    def _emit(self, item: PlanItem | None = None) -> None:
         self.run["current"] = current_item(self.plan)
         self._save()
         self._notify({"run": {k: v for k, v in self.run.items() if k != "log"},
@@ -350,11 +378,11 @@ class Runner:
         if not rule["enabled"]:
             raise RunError(f"{action} not allowed now ({rule['reason']})", rule["reason"])
 
-    def _set(self, item: dict, state: str, **kw) -> None:
+    def _set(self, item: PlanItem, state: str, **kw: Any) -> None:
         transition(item, state, **kw)
         self._log("transition", item, kw.get("note") or kw.get("error"))
 
-    def _did(self, backend: Backend, item: dict, result: Any) -> None:
+    def _did(self, backend: Backend, item: PlanItem, result: Any) -> None:
         if backend.dry_run and result is not None:
             self._log("would", item, result if isinstance(result, str) else f"{self.run.get('phase')} {result}")
 
@@ -421,19 +449,23 @@ class Runner:
         self.run["last_batch"] = self._recap(b, done)
         self._log("batch_end", detail={"stopped": bool(b["stop"]), "done": done})
 
-    def _recap(self, b: dict, done: int) -> dict:
+    def _recap(self, b: Batch, done: int) -> BatchRecap:
         """End of batch: what was created, adopted, and left as is (to review later)."""
-        out: dict[str, list] = {"created": [], "adopted": [], "left": []}
+        out: RecapRules = {"created": [], "adopted": [], "left": []}
         for i in b["ids"]:
             item = self.plan["items"][i]
             for r in (item.get("rules") or {}).get("auto_results") or []:
                 row = {"device": item["name"], "id": r["id"], "alias": r.get("alias"), "existing": r.get("existing")}
-                if r["outcome"] in ("created", "adopted"):
-                    out[r["outcome"]].append(row)
+                if r["outcome"] == "created":
+                    out["created"].append(row)
+                elif r["outcome"] == "adopted":
+                    out["adopted"].append(row)
                 else:
                     out["left"].append(row | {"reason": r["outcome"]})
+        issues = [{"device": self.plan["items"][i]["name"], "id": i, "issues": self.plan["items"][i]["issues"]}
+                  for i in b["ids"] if self.plan["items"][i].get("issues")]
         return {"total": b["total"], "done": done, "stopped": bool(b["stop"]), "step_by_step": bool(b.get("step")),
-                "rules": out}
+                "rules": out, "issues": issues}
 
     async def _continue_batch(self) -> None:
         """Next device of the batch, without asking again, while the previous one ended normally."""
@@ -475,10 +507,20 @@ class Runner:
             except asyncio.CancelledError:
                 pass
 
-    def skip(self, item_id: str) -> None:
+    def skip(self, item_id: str, *, confirm_deleted: bool = False) -> None:
+        """Give up on a device. Once it is deleted from the bridge and not in ZHA, skipping leaves it in
+        neither network: that needs confirm_deleted, and the device is kept as an orphan (shown as such,
+        and put back in the queue by including it again)."""
         self._require("skip", item_id)
         item = self.plan["items"][item_id]
-        self._set(item, "skipped", note="skipped by user")
+        orphan = _left_in_no_network(item, self.run)
+        if orphan and not confirm_deleted:
+            raise RunError("this device is already deleted from the Hue bridge and not in ZHA: skipping it leaves "
+                           "it in neither network (confirm_deleted=true)", "confirm_skip_deleted")
+        if orphan:
+            item["orphan"] = True
+        item.pop("error_code", None)
+        self._set(item, "skipped", note="skipped by user: deleted from Hue, not in ZHA" if orphan else "skipped by user")
         self._next_device()
         self._emit(item)
 
@@ -486,6 +528,7 @@ class Runner:
         self._require("retry", item_id)
         item = self.plan["items"][item_id]
         item.pop("failed_step", None)
+        item.pop("error_code", None)
         self._set(item, "pending", note="retry")
         if self.run["status"] in ("failed", "timeout"):
             self.run["status"] = "ready"
@@ -526,16 +569,17 @@ class Runner:
                 item = self.plan["items"].get(self.run.get("current") or "") or item
                 if item is not None and item["state"] != "failed":
                     item["failed_step"] = self.run.get("phase") or STEPS[NEXT_STEP.get(item["state"], 0)]
+                    item["error_code"] = getattr(err, "code", None)
                     self._set(item, "failed", error=f"{type(err).__name__}: {err}")
                 self.run.update(status="failed", phase=None, wait=None)
                 self._emit(item)
 
-    def _phase(self, code: str, item: dict) -> None:
+    def _phase(self, code: str, item: PlanItem) -> None:
         self.run["phase"] = code
         self._emit(item)
 
-    async def _chain(self, item: dict) -> None:
-        backend = self.backend
+    async def _chain(self, item: PlanItem) -> None:
+        backend = await self._backend()
         permitted = False
         while True:
             state = item["state"]
@@ -548,20 +592,35 @@ class Runner:
                 self._phase("remove_from_hue", item)
                 if "pre_state" not in item:  # a reset bulb comes back on: its state, put back after the join
                     item["pre_state"] = await backend.light_state(item)
+                await self._check_green_power_channel(item, backend)
                 if await backend.hue_device_present(item):
+                    # The bridge resets a lamp by telling it to leave the network: one it cannot reach would be
+                    # deleted and stay bound to Hue. Devices reset by hand (button) do not depend on it.
+                    if ((item.get("pairing") or {}).get("method") == "hue_delete_resets"
+                            and not await backend.hue_device_reachable(item)):
+                        raise RunError("the Hue bridge cannot reach this device (switched off at the wall?): deleting it "
+                                       "would not reset it. Nothing was deleted: power it on, then retry", "hue_unreachable")
+                    # Nothing is deleted before ZHA has accepted to open the pairing: a failure here leaves the
+                    # device on the bridge.
+                    self._did(backend, item, await backend.permit_join(item))
+                    permitted = True
                     self._did(backend, item, await backend.remove_from_hue(item))
+                    item["removed_from_hue"] = True
                     self._set(item, "removing_from_hue")
                 else:
+                    item["removed_from_hue"] = True
                     self._set(item, "removing_from_hue", note="already absent from the bridge")
             elif state == "removing_from_hue":
                 self._phase("permit_join", item)
-                self._did(backend, item, await backend.permit_join(item))
-                permitted = True
+                seen = bool(item.get("join_proof"))  # a retry after the join: already in ZHA, the network stays closed
+                if not permitted and not seen:
+                    self._did(backend, item, await backend.permit_join(item))
+                    permitted = True
                 self._set(item, "waiting_pairing")
-                if item.get("needs_user_action"):
+                if item.get("needs_user_action") and not seen:
                     self._log("user_action_required", item, item["pairing"])
             elif state == "waiting_pairing":
-                if not permitted:  # wait again / after a restart: pairing is open for 254 s only
+                if not permitted and not item.get("join_proof"):  # wait again / after a restart: the window is short
                     self._phase("permit_join", item)
                     self._did(backend, item, await backend.permit_join(item))
                     permitted = True
@@ -573,11 +632,17 @@ class Runner:
                 result = await backend.restore(item)
                 item["restore_result"] = result
                 self._did(backend, item, result)
-                result = await backend.restore_light(item)  # t480u: on/off, brightness, colour from before the DELETE
-                item["light_restore"] = result
-                self._did(backend, item, result)
+                done = item.get("light_restore")
+                if not (isinstance(done, dict) and "error" not in done):  # once: a retry never puts an old state back
+                    result = await backend.restore_light(item)  # t480u: on/off, brightness, colour from before the DELETE
+                    item["light_restore"] = result
+                    self._did(backend, item, result)
                 self._phase("settings", item)
-                result = await backend.apply_settings(item)
+                try:
+                    result = await backend.apply_settings(item)
+                except Exception as err:  # noqa: BLE001 - the device is migrated: reported, written again later
+                    result = {"error": f"{type(err).__name__}: {err}"}
+                    self._log("settings_failed", item, result["error"])
                 item["settings_result"] = result
                 self._did(backend, item, result)
                 self._set(item, "configured")
@@ -598,18 +663,36 @@ class Runner:
                 return
             self._emit(item)
 
-    async def _finish(self, item: dict, proposals: list[dict], *, create: bool) -> None:
-        backend = self.backend
+    async def _check_green_power_channel(self, item: PlanItem, backend: Backend) -> None:
+        """A Green Power switch (Hue Tap) joins only a network on one of its channels, and deleting it from the
+        bridge does not reset it: the ZHA channel is checked before anything is deleted (real run only)."""
+        if (item.get("pairing") or {}).get("method") != "green_power_channel" or backend.dry_run:
+            return
+        switch = DEVICES.green_power_switch(item.get("model_id"))
+        allowed = ", ".join(str(c) for c in sorted(switch.channels)) if switch else "?"
+        channel = await backend.zigbee_channel()
+        if channel is None:
+            raise RunError(f"the ZHA channel cannot be read: this Green Power switch joins only a network on channel "
+                           f"{allowed}. Nothing was deleted", "zgp_channel_unknown")
+        if switch is None or channel not in switch.channels:
+            raise RunError(f"ZHA runs on channel {channel}: this Green Power switch joins only channel {allowed}. "
+                           "Nothing was deleted: it stays on the Hue bridge", "zgp_channel_wrong")
+
+    async def _finish(self, item: PlanItem, proposals: list[dict], *, create: bool) -> None:
+        backend = await self._backend()
         if proposals:
             self._phase("rules", item)
             if create:
                 result = await backend.create_rules(proposals)
                 self._did(backend, item, result)
-                conflicts = (result.get("conflicts") or []) if isinstance(result, dict) else []
+                result = result if isinstance(result, dict) else {}
+                conflicts = result.get("conflicts") or []
                 ids = [p["id"] for p in proposals]
                 # another automation already fires on this remote: nothing written, the user chooses
                 # (adopt / update / replace) in "Automations of the migrated devices"
                 item["rules"] = {"status": "conflict" if conflicts else "created", "ids": ids, "conflicts": conflicts}
+                if result.get("not_loaded"):  # written, then rejected by Home Assistant at the reload
+                    item["rules"]["not_loaded"] = list(result["not_loaded"])
                 self._log("rules_conflict" if conflicts else "rules_created", item, conflicts or ids)
             else:
                 item["rules"] = {"status": "later", "ids": [p["id"] for p in proposals]}
@@ -621,14 +704,17 @@ class Runner:
         result = await backend.verify(item)
         item["verify_result"] = result
         self._did(backend, item, result)
+        item["issues"] = collect_issues(item)  # what the restore left undone: shown on the device and in the recap
+        if item["issues"]:
+            self._log("device_issues", item, [i["code"] for i in item["issues"]])
         self._set(item, "restored")
         self._log("device_done", item)
         self._next_device()
         self._emit(item)
 
-    async def _auto_rules(self, item: dict, proposals: list[dict]) -> None:
+    async def _auto_rules(self, item: PlanItem, proposals: list[dict]) -> None:
         """No review (t478u): safe defaults, nothing replaced nor disabled; then the device ends as usual."""
-        backend = self.backend
+        backend = await self._backend()
         modes, outcome = safe_modes(proposals)
         result = await backend.create_rules(proposals, modes)
         self._did(backend, item, result)
@@ -636,6 +722,9 @@ class Runner:
         for pid in result.get("conflicts") or []:  # the backend saw a conflict the audit had not: kept
             if outcome.get(pid) == "created":
                 outcome[pid] = "conflict"
+        not_loaded = [pid for pid in result.get("not_loaded") or [] if outcome.get(pid) == "created"]
+        for pid in not_loaded:  # written, then rejected by Home Assistant at the reload: not "created"
+            outcome[pid] = "not_loaded"
         reported = result.get("adopted") or {}
         adopted = {p["id"]: reported.get(p["id"]) or _existing(p) for p in proposals if outcome.get(p["id"]) == "adopted"}
         if not backend.dry_run:  # a simulation adopts nothing
@@ -643,9 +732,9 @@ class Runner:
         results = [{"id": p["id"], "alias": p.get("alias") or (p.get("config") or {}).get("alias"), "outcome": outcome[p["id"]],
                     "existing": _existing(p) if outcome[p["id"]] != "created" else None}
                    for p in proposals if p["id"] in outcome]
-        left = [r["id"] for r in results if r["outcome"] not in ("created", "adopted")]
+        left = [r["id"] for r in results if r["outcome"] not in ("created", "adopted", "not_loaded")]
         item["rules"] = {"status": "conflict" if left else "created", "auto": True, "ids": [p["id"] for p in proposals],
-                         "conflicts": left, "auto_results": results}
+                         "conflicts": left, "auto_results": results} | ({"not_loaded": not_loaded} if not_loaded else {})
         self._log("rules_auto", item, {"modes": modes, "outcome": outcome})
         await self._finish(item, [], create=False)
 
@@ -664,7 +753,7 @@ class Runner:
             return False
         return True
 
-    async def _wait_join(self, item: dict, backend: Backend) -> bool:
+    async def _wait_join(self, item: PlanItem, backend: Backend) -> bool:
         self.run["phase"] = "wait_join"
         started = datetime.now(UTC)
         needs = bool(item.get("needs_user_action"))
@@ -706,6 +795,7 @@ class Runner:
             self._log("joined", item)
             return True
         stopped = stopper in done and waiter not in done
+        item.pop("join_proof", None)  # not there (any more): waiting again opens the pairing
         self.run.update(status="timeout", phase=None, wait={**self.run["wait"], "stopped": stopped})
         self._log("wait_stopped" if stopped else "join_timeout", item, {"timeout": self.join_timeout})
         self._emit(item)

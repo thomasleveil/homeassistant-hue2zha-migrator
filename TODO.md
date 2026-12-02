@@ -1,37 +1,63 @@
 # TODO
 
-## Avant migration
-- [x] **Avertir des batteries faibles** avant de lancer la migration : lister les appareils sur pile sous un seuil (relevé du 30/11/2026 : dimmer cuisine 2 %, Smart button petite chambre 1 %, Smart button chambre (2) 1 %) et demander confirmation / remplacement avant de continuer. Risque (hypothèse) : ré-appairage qui échoue avec une pile trop faible.
+## Before migration
+- [x] **Warn about low batteries** before starting the migration: list the battery devices under a threshold (survey of 30/11/2026: kitchen dimmer 2 %, little bedroom Smart button 1 %, bedroom Smart button (2) 1 %) and ask for confirmation / replacement before continuing. Risk (hypothesis): pairing that fails with a battery that is too low.
 
-## Ordre de migration (plan + boucle)
-Source : [guide communautaire HA](https://community.home-assistant.io/t/migrating-from-a-philips-hue-bridge-to-the-zha-zigbee-home-automation-integration/620862)
+## Migration order (plan + loop)
+Source: [HA community guide](https://community.home-assistant.io/t/migrating-from-a-philips-hue-bridge-to-the-zha-zigbee-home-automation-integration/620862)
 
-- [x] **Pièce par pièce, en partant du coordinateur ZHA vers l'extérieur**, en gardant un équilibre secteur / pile sur l'ancien et le nouveau réseau.
-- [x] **Routeurs d'abord** : migrer d'abord la plupart des appareils sur secteur connus comme routeurs Zigbee, en commençant par les plus proches du coordinateur, pour construire l'ossature du nouveau maillage.
-  - Ne sont PAS routeurs (connu de la communauté) : ampoules Sengled, variateurs/interrupteurs sans neutre (2 fils), la plupart des interrupteurs Zemismart.
-- [x] **End devices (pile) ensuite, mais pas tout à la fin** : une fois toutes les ampoules retirées de Hue, les capteurs/boutons restants deviennent « Not accessible » s'il ne reste aucun appareil secteur à portée ; il faudrait alors les passer en appairage autrement. → intercaler les appareils sur pile d'une pièce dès que ses routeurs (ou ceux d'à côté) sont passés côté ZHA, et garder des routeurs Hue à portée de ceux qui restent.
-- [ ] **Appairer sur place** : en cas d'échec, ne PAS rapprocher l'appareil du coordinateur ; appairer là où il sera utilisé (bonne pratique générale).
-- [ ] Données nécessaires : position des pièces par rapport au coordinateur (à demander à l'utilisateur, ou une distance/ordre de pièces en config), rôle routeur/end device (déductible : secteur = routeur probable, pile = end device, Tap = Green Power).
+- [x] **Room by room, from the ZHA coordinator outwards**, keeping a mains / battery balance on the old and the new network.
+- [x] **Routers first**: migrate first most of the mains-powered devices known to be Zigbee routers, starting with those closest to the coordinator, to build the backbone of the new mesh.
+  - Are NOT routers (known by the community): Sengled bulbs, dimmers/switches without neutral (2 wires), most Zemismart switches.
+- [x] **End devices (battery) next, but not all at the very end**: once every bulb has left Hue, the remaining sensors/buttons become "Not accessible" if no mains-powered device is left within range; they would then have to be paired another way. → interleave the battery devices of a room as soon as its routers (or the neighbouring ones) have moved to the ZHA side, and keep Hue routers within range of those that remain.
+- [ ] **Pair in place**: on failure, do NOT move the device closer to the coordinator; pair where it will be used (general good practice).
+- [ ] Data needed: position of the rooms relative to the coordinator (to ask the user, or a distance/room order in config), router/end device role (deducible: mains = probable router, battery = end device, Tap = Green Power).
 
-## Méthodes de mise en appairage à proposer (invite à l'utilisateur)
-- [x] Suppression dans Hue (API, codée derrière le mode réel ; à valider sur matériel) → mode appairage.
-- [x] **Appareils Hue sur pile** : bouton reset (trou d'aiguille) — capteur de mouvement : au dos, en haut ; autres : dans le compartiment pile ; capteur extérieur : bouton au dos (le décrocher du mur). Maintenir 10 s jusqu'à LED verte puis clignotement orange/vert.
-- [x] **Ampoules** : avec un dimmer Hue, lampe allumée, dimmer collé à l'ampoule, maintenir haut + bas ~10 s jusqu'au clignotement.
+## Pairing methods to offer (prompt to the user)
+- [x] Deletion in Hue (API, coded behind real mode; to validate on hardware) → pairing mode.
+- [x] **Hue battery devices**: reset button (pin hole) — motion sensor: on the back, at the top; others: in the battery compartment; outdoor sensor: button on the back (take it off the wall). Hold 10 s until green LED then orange/green blinking.
+- [x] **Bulbs**: with a Hue dimmer, lamp on, dimmer held against the bulb, hold up + down ~10 s until blinking.
 
-## Reste à faire (outil générique, après l'incrément du 30/11/2026)
-- [ ] **Valider sur matériel, avec un seul appareil peu important** : `DELETE clip/v2/resource/device/<id>`
-      (supporté ? l'ampoule se remet-elle bien en usine ?), `zha.permit`, détection de l'arrivée, reprise.
-      Le mode réel n'a été testé que contre des mocks.
-- [ ] Remplacer le polling d'arrivée ZHA par l'événement `zha_event`/registre (device_registry_updated).
-- [ ] Conflits d'entity_id : l'ancienne entité Hue occupe encore l'id → proposer de la supprimer
-      (aujourd'hui : signalé en « conflicts », à faire à la main).
-- [ ] Réordonner les pièces directement (aujourd'hui : appareil par appareil) et saisir la
-      distance des pièces au coordinateur.
-- [ ] Options (délai d'appairage, seuil de pile) dans un options flow.
-- [ ] Green Power (Hue Tap) : vérifier l'état du support dans zigpy/ZHA ; aujourd'hui exclu.
-- [ ] Conversion assistée des behaviors (boutons, capteurs) et scènes Hue en automatisations /
-      blueprints HA, scènes HA.
-- [ ] Restaurer depuis une sauvegarde (réappairage Hue guidé) ; import d'une sauvegarde.
-- [ ] Traduire les événements du journal dans le panneau ; tests frontend automatisés (seulement
-      un essai headless manuel pour l'instant).
-- [ ] Empaquetage HACS (`hacs.json`), release.
+## Still to do (generic tool, after the increment of 30/11/2026)
+- [ ] **Validate on hardware, with a single unimportant device**: `DELETE clip/v2/resource/device/<id>`
+      (supported? does the bulb reset properly?), `zha.permit`, arrival detection, resume.
+      Real mode has only been tested against mocks.
+- [x] Replace the ZHA arrival polling by the `zha_event`/registry event (device_registry_updated):
+      `ZhaAdapter.wait_ready` listens to `EVENT_DEVICE_REGISTRY_UPDATED` and `EVENT_ENTITY_REGISTRY_UPDATED`,
+      no polling (`custom_components/hue2zha/adapters/zha.py:49-60`).
+- [ ] entity_id conflicts: the old Hue entity still holds the id → offer to delete it
+      (today: reported as "conflicts", to be done by hand).
+- [ ] Reorder the rooms directly (today: device by device) and enter the
+      distance of the rooms to the coordinator.
+- [ ] Options (pairing delay, battery threshold) in an options flow.
+- [x] Green Power (Hue Tap): ZHA takes it since Home Assistant 2026.11.0; migrated on the user's choice,
+      excluded by default (`custom_components/hue2zha/devices/hue_tap.py`). Other Green Power switches: not handled.
+- [x] Assisted conversion of the Hue behaviors (buttons, sensors) and scenes into HA automations /
+      blueprints, HA scenes: done as automations and scenes (no blueprint), reviewed in the panel
+      (`custom_components/hue2zha/rules.py:35`, `generate`; converters in `custom_components/hue2zha/behaviors/`).
+- [ ] Restore from a backup (guided Hue re-pairing).
+- [x] Import of a backup: `backup.py:65` (`import_backup`), WebSocket command `backup/import`
+      (`custom_components/hue2zha/websocket.py:155`).
+- [x] Translate the log events in the panel (`custom_components/hue2zha/frontend/run.js:124`,
+      `log_events` in `frontend/i18n/en.js` and `fr.js`); automated frontend tests
+      (`tests/test_panel_js.py`, headless Chrome on `tests/frontend/harness.html`).
+- [ ] HACS packaging (`hacs.json`), release.
+
+## Known debt
+What the code comments and the tests say is not validated. Nothing here has been checked on real
+hardware unless it says so.
+- [ ] **Hue Tap in ZHA** (`custom_components/hue2zha/devices/hue_tap.py`): read in zigpy, ZHA and zha-quirks
+      2.4.x, never run on a real Tap. To check: the bridge writes the source id most significant byte first
+      (the ZHA address match), Hue control_id N is the quirk's button_N, the channel gesture joins ZHA, the
+      Tap's event entities fire once per press, and whether the bridge still reacts to the Tap after the join.
+- [ ] **DELETE of a device through CLIP v2**: assumed to be supported by the bridge, tested only
+      against fakes and mocks (`custom_components/hue2zha/backend.py:8`, `custom_components/hue2zha/adapters/hue.py:3`).
+- [ ] **ZHA attribute read-back on a live device**: after writing the start-up attributes,
+      `ZhaAdapter.read_attribute` reads them back bypassing the cache, swallows every exception and returns
+      `None` when it cannot read (`custom_components/hue2zha/adapters/zha.py:93`); the read-back is only
+      exercised against mocks and fakes.
+- [ ] **ZHA triggers of the RWL022**: not validated on a real device (`to_check` in
+      `custom_components/hue2zha/devices/dimmer_switch.py:20`). A remote model matched by prefix alone has no known
+      trigger subtypes (`zha_trigger_to_check`).
+- [ ] **Scene cycle restarting at the first scene**: a hypothesis (`custom_components/hue2zha/behaviors/draft.py:237`), noted as
+      `scene_cycle_restart_approx`.

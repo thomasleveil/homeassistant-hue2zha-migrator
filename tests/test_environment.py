@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import logging
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
@@ -11,6 +10,9 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
+
+from custom_components.hue2zha import _digest
+from custom_components.hue2zha.const import STATIC_URL
 
 from .conftest import FAKE_API_KEY, FakeHueBridgeV2, other_bridge
 from .test_dump import home  # noqa: F401
@@ -123,6 +125,8 @@ async def test_panel_url_is_cache_busted(hass: HomeAssistant, tmp_path) -> None:
     hass.config.components.add("frontend")
     with patch("homeassistant.components.panel_custom.async_register_panel", AsyncMock()) as register:
         assert await async_setup_component(hass, "hue2zha", {"hue2zha": {}})
-    js = Path(__file__).parents[1] / "custom_components" / "hue2zha" / "frontend" / "hue2zha-panel.js"
-    digest = hashlib.sha256(js.read_bytes()).hexdigest()[:12]
-    assert register.await_args.kwargs["module_url"].endswith(f"hue2zha-panel.js?v={digest}")
+    # The panel is an entry plus ES modules: the version is a directory of the URL, computed from every
+    # file of frontend/ (a ?v= on the entry would not reach the modules it imports). Each file's effect on
+    # the digest is covered in test_panel_cache_busting.py.
+    frontend = Path(__file__).parents[1] / "custom_components" / "hue2zha" / "frontend"
+    assert register.await_args.kwargs["module_url"] == f"{STATIC_URL}/{_digest(frontend)}/hue2zha-panel.js"

@@ -35,12 +35,25 @@ class MockBackend:
     async def hue_device_present(self, item):
         return self.present
 
+    reachable = True  # False: the bridge has lost the device (zigbee_connectivity is not "connected")
+    channel: int | None = 11  # the Zigbee channel of the ZHA network (None: it cannot be read)
+
+    async def zigbee_channel(self):
+        return self.channel
+
+    async def hue_device_reachable(self, item):
+        return self.reachable
+
     async def remove_from_hue(self, item):
         if self.fail_on == item["name"]:
             raise RuntimeError("bridge said no")
         self.calls.append(("delete", item["name"]))
 
+    permit_fails = False  # True: ZHA refuses to open the pairing (radio down, integration unloaded)
+
     async def permit_join(self, item):
+        if self.permit_fails:
+            raise RuntimeError("zha.permit failed")
         self.calls.append(("permit", item["name"]))
 
     async def wait_joined(self, item, timeout):
@@ -138,7 +151,9 @@ async def test_migrate_chains_every_automatic_step_without_any_click() -> None:
     await runner.migrate(confirm_remove=True)
     await runner.wait()
     assert _first(plan)["state"] == "restored"
-    assert backend.calls == [("light_state", "Lamp A"), ("delete", "Lamp A"), ("permit", "Lamp A"), ("wait", "Lamp A"),
+    # this assertion used to pin the DELETE before zha.permit: a ZHA that refuses pairing was only found out
+    # once the device was gone from the bridge. Pairing is opened first, then the device is deleted.
+    assert backend.calls == [("light_state", "Lamp A"), ("permit", "Lamp A"), ("delete", "Lamp A"), ("wait", "Lamp A"),
                              ("restore", "Lamp A"), ("restore_light", "Lamp A"), ("settings", "Lamp A"), ("verify", "Lamp A")]
     # back to the outer loop: the next device waits for the user's decision
     assert runner.run["status"] == "ready" and runner.run["current"] == plan["order"][1]
@@ -208,8 +223,14 @@ async def test_join_timeout_then_wait_again_or_skip() -> None:
     backend.joins = False
     await runner.migrate(confirm_remove=True)
     await runner.wait()
-    runner.skip(plan["order"][1])  # deleted from the bridge but never joined: left to check by hand
+    # deleted from the bridge but never joined. This used to be one unconfirmed call that left the device in
+    # neither network and counted it as done: it now needs an explicit confirmation and is tracked.
+    with pytest.raises(RunError) as err:
+        runner.skip(plan["order"][1])
+    assert err.value.code == "confirm_skip_deleted"
+    runner.skip(plan["order"][1], confirm_deleted=True)
     assert plan["items"][plan["order"][1]]["state"] == "skipped" and runner.run["status"] == "ready"
+    assert plan["items"][plan["order"][1]]["orphan"] is True
 
 
 async def test_stop_waiting() -> None:

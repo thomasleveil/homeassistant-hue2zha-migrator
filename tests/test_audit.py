@@ -44,7 +44,8 @@ def test_nothing_in_ha_is_missing_and_offers_create() -> None:
 
 def test_automations_made_by_hand_on_the_same_remote_are_a_conflict_not_a_double() -> None:
     row = audit_rules([GEN], _ha([MANUAL, BLUEPRINT], [SCENE_WITH_CORNER]))["hue2zha_b1"]
-    assert row["status"] == "conflict" and row["actions"] == ["adopt", "update", "replace"]
+    # used to offer "update" here (review defect 5: it rewrote one of two enabled automations, both kept firing)
+    assert row["status"] == "conflict" and row["actions"] == ["adopt", "replace"] and row["update_blocked"] == "several"
     assert [a["id"] for a in row["automations"]] == ["hue2zha_bouton_bureau", "hue2zha_variateur_bureau"]
     assert row["duplicate"] is True  # two automations already fire on this remote
     # the helpers made by hand stand for the generated ones (same role: index, cycle window)

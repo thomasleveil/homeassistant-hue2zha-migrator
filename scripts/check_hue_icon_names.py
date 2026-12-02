@@ -11,7 +11,7 @@ import sys
 import urllib.request
 
 sys.path.insert(0, "custom_components/hue2zha")
-from icons import all_hue_names
+from devices import all_hue_names  # the pure package alone: hue2zha/__init__ needs Home Assistant
 
 ref = sys.argv[1] if len(sys.argv) > 1 else "main"
 url = f"https://raw.githubusercontent.com/arallsopp/hass-hue-icons/{ref}/dist/hass-hue-icons.js"
