@@ -180,15 +180,12 @@ class HABackend:
         return ctx
 
     async def rules_for(self, item: dict, plan: dict) -> list[dict]:
-        from .plan import TERMINAL, execution_order
+        from .plan import split_migrated
         from .rules import generate, owned_by
 
         if not self.backup:
             return []
-        migrated = {it["hue_device_id"] for it in plan["items"].values()
-                    if it["state"] in ("restored", "configured") or it["id"] == item["id"]}
-        remaining = {plan["items"][i]["hue_device_id"] for i in execution_order(plan)
-                     if plan["items"][i]["state"] not in TERMINAL and i != item["id"]}
+        migrated, remaining = split_migrated(plan, [item["id"]])
         ctx = self.rules_context(migrated, plan)
         resources = [r for b in self.backup["bridges"] if b["entry_id"] == item["bridge"] for r in b["resources"]]
         from .audit import audit_rules
