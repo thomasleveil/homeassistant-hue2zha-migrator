@@ -36,6 +36,13 @@ def _join(hass, entry, mac=MAC, entities=(("light", "light", None),)) -> dr.Devi
     return dev
 
 
+def _written(out: dict) -> list[str]:
+    """Automations written to automations.yaml. These tests mock `automation.reload`, so nothing is ever
+    loaded: they used to read `created`, which reported a write as a success without checking the load
+    (the load check has its own test against the real automation integration, test_review_rules_backend)."""
+    return out["created"] + out["not_loaded"]
+
+
 def _backend(hass) -> HABackend:
     b = HABackend(hass, bridges={}, backup=None)
     b.settle = 0
@@ -91,7 +98,7 @@ async def test_create_rules_writes_automations_yaml_and_reloads(hass: HomeAssist
     backend = _backend(hass)
     prop = {"id": "hue2zha_x", "config": {"id": "hue2zha_x", "alias": "Hue → ZHA: x", "triggers": [], "actions": []}}
     out = await backend.create_rules([prop])
-    assert out["created"] == ["hue2zha_x"] and len(reloads) == 1
+    assert _written(out) == ["hue2zha_x"] and len(reloads) == 1
     prop["config"]["alias"] = "Hue → ZHA: x (v2)"
     await backend.create_rules([prop])  # same id: replaced, never duplicated
     data = yaml.safe_load((tmp_path / "automations.yaml").read_text())
@@ -109,7 +116,7 @@ async def test_create_rules_refuses_while_helpers_are_missing(hass: HomeAssistan
         await _backend(hass).create_rules([prop])
     assert err.value.code == "helpers_missing" and not (tmp_path / "automations.yaml").exists()
     hass.states.async_set("input_boolean.hue2zha_b_variation_montante", "off")
-    assert (await _backend(hass).create_rules([prop]))["created"] == ["hue2zha_x"]
+    assert _written(await _backend(hass).create_rules([prop])) == ["hue2zha_x"]
 
 
 async def test_create_rules_never_creates_a_rule_disabled_on_hue(hass: HomeAssistant, tmp_path) -> None:
@@ -117,7 +124,7 @@ async def test_create_rules_never_creates_a_rule_disabled_on_hue(hass: HomeAssis
     async_mock_service(hass, "automation", "reload")
     on = {"id": "hue2zha_on", "config": {"id": "hue2zha_on", "alias": "on", "triggers": [], "actions": []}}
     off = {"id": "hue2zha_off", "disabled": True, "config": {"id": "hue2zha_off", "alias": "off", "triggers": [], "actions": []}}
-    assert (await _backend(hass).create_rules([on, off]))["created"] == ["hue2zha_on"]
+    assert _written(await _backend(hass).create_rules([on, off])) == ["hue2zha_on"]
     assert [a["id"] for a in yaml.safe_load((tmp_path / "automations.yaml").read_text())] == ["hue2zha_on"]
 
 
@@ -254,13 +261,13 @@ async def test_update_rewrites_the_hand_made_one_with_its_helpers_and_keeps_the_
     _adoption_home(hass, tmp_path)
     out = await _backend(hass).create_rules([_remote_prop()], modes={"hue2zha_b1": "update"})
     autos = yaml.safe_load((tmp_path / "automations.yaml").read_text())
-    assert [a["id"] for a in autos] == ["hue2zha_bouton_bureau"] and out["created"] == ["hue2zha_bouton_bureau"]
+    assert [a["id"] for a in autos] == ["hue2zha_bouton_bureau"] and _written(out) == ["hue2zha_bouton_bureau"]
     assert autos[0]["actions"][0]["target"]["entity_id"] == "input_number.hue2zha_bouton_bureau_index_scene"
     scenes = yaml.safe_load((tmp_path / "scenes.yaml").read_text())
     assert set(scenes[0]["entities"]) == {"light.canape", "light.corner"}
     again = await _backend(hass).create_rules([_remote_prop()], modes={"hue2zha_b1": "update"})
     assert yaml.safe_load((tmp_path / "automations.yaml").read_text()) == autos  # idempotent
-    assert again["created"] == ["hue2zha_bouton_bureau"]
+    assert _written(again) == ["hue2zha_bouton_bureau"]
 
 
 async def test_replace_disables_the_hand_made_one(hass: HomeAssistant, tmp_path) -> None:

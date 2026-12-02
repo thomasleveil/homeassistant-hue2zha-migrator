@@ -101,9 +101,19 @@ PROPOSAL = {"id": "hue2zha_b1", "behavior": "Smart button", "behavior_id": "b1",
                          "entity_id": "input_boolean.hue2zha_dimmer_variation_montante", "config": {}, "value": None}], "yaml": "alias: 'Hue → ZHA: Smart button'\nmode: queued\n"}
 
 
-def _audit_fixture() -> tuple[dict, dict]:
+ISSUES = [{"code": "entity_ids_manual", "ids": ["light.lamp_a_2", "light.lamp_a_3"]},
+          {"code": "entity_id_conflicts", "pairs": [{"from": "light.lamp_a_2", "to": "light.lamp_a"}]},
+          {"code": "name_not_applied", "expected": "Lamp A"}, {"code": "area_not_applied", "expected": "Salon"},
+          {"code": "settings_failed", "error": "ZigbeeException: timeout"},
+          {"code": "settings_mismatch", "names": ["start_up_on_off", "start_up_color_temperature"]},
+          {"code": "light_state_not_restored", "error": "state off"}, {"code": "rules_not_loaded", "ids": ["hue2zha_b1"]}]
+
+
+def _audit_fixture(with_blueprint: bool = True) -> tuple[dict, dict]:
     """A backup audit: an automation made by hand on the remote (conflict), a scene with a lamp added by
-    the user, a missing automation; a lamp in ZHA whose area and start-up colour differ."""
+    the user, a missing automation; a lamp in ZHA whose area and start-up colour differ.
+    with_blueprint: a second automation, from a blueprint, fires on the same remote (Update is then refused:
+    it would leave two automations, or rewrite the blueprint one)."""
     remote = {"id": "hue2zha_b1", "behavior": "Smart button", "devices": [], "notes": [], "yaml": "alias: x",
               "config": {"id": "hue2zha_b1", "alias": "Hue → ZHA: Smart button",
                          "triggers": [{"trigger": "device", "domain": "zha", "device_id": "zr", "type": "remote_button_short_press"}],
@@ -116,7 +126,7 @@ def _audit_fixture() -> tuple[dict, dict]:
             "triggers": [{"trigger": "device", "domain": "zha", "device_id": "zr", "type": "remote_button_short_press"}],
             "actions": [{"action": "input_number.set_value", "target": {"entity_id": "input_number.hue2zha_bouton_salon_index_scene"}}]}
     blueprint = {"id": "hue2zha_variateur", "alias": "variateur (blueprint)", "use_blueprint": {"path": "x", "input": {"remote": "zr"}}}
-    ha = {"automations": [hand, blueprint], "states": set(),
+    ha = {"automations": [hand, blueprint] if with_blueprint else [hand], "states": set(),
           "scenes": [{"id": "hue2zha_salon_day", "name": "hue2zha – Salon Day",
                       "entities": {"light.lamp_a": {"state": "on", "brightness": 200}, "light.corner": {"state": "on"}}}],
           "automation_entities": {"hue2zha_bouton_salon": "automation.bouton_salon", "hue2zha_variateur": "automation.variateur"}}
@@ -214,9 +224,32 @@ def _states() -> dict:
                                          "resources": 40, "ha_devices": 2, "imported": True}]}
     alone["environment"] |= {"hue": {"loaded": [], "not_loaded": [], "api_v1": []}, "can_backup": False}
     out["audit"], out["audit_result"] = alone, audit
+    out["audit_result_single"] = _audit_fixture(with_blueprint=False)[0]
     plan, dim = _at_dimmer("configured")
     out["run_review_conflict"] = run_state(plan, dim, status="review", dry_run=False,
                                            review=[PROPOSAL | {"devices": [plan["items"][dim]["hue_device_id"]], "audit": conflict}])
+    # UX review: a device deleted from Hue (skip needs a confirmation), an orphan, restore issues, a failure after the deletion
+    skip_deleted = copy.deepcopy(out["run_timeout"])
+    cur = skip_deleted["run"]["current"]
+    skip_deleted["plan"]["items"][cur]["removed_from_hue"] = True
+    skip_deleted["controls"]["items"][cur]["skip"] = {"enabled": True, "reason": None, "deleted": True}
+    out["run_skip_deleted"] = skip_deleted
+    plan, dim = _at_dimmer("waiting_pairing")
+    plan["items"][_named(plan, "Lamp B")] |= {"removed_from_hue": True, "orphan": True}
+    out["run_orphan"] = run_state(plan, dim, status="timeout", dry_run=False, wait=_wait(stopped=False))
+    plan, dim = _at_dimmer("waiting_pairing")
+    plan["items"][_named(plan, "Lamp A")]["issues"] = ISSUES
+    out["run_issues"] = run_state(plan, dim, status="timeout", dry_run=False, wait=_wait(stopped=False))
+    plan, dim = _at_dimmer("restored")
+    lamp_a = _named(plan, "Lamp A")
+    plan["items"][dim]["issues"] = ISSUES[:3]
+    plan["items"][lamp_a]["issues"] = ISSUES[7:]
+    out["run_batch_issues"] = run_state(plan, None, status="done", dry_run=False, last_batch={
+        "total": 3, "done": 3, "stopped": False, "step_by_step": False, "rules": {"created": [], "adopted": [], "left": []},
+        "issues": [{"device": "Dimmer", "id": dim, "issues": ISSUES[:3]}, {"device": "Lamp A", "id": lamp_a, "issues": ISSUES[7:]}]})
+    plan, dim = _at_dimmer("failed")
+    plan["items"][dim] |= {"error": "RuntimeError: ZHA gave up", "failed_step": "restore", "removed_from_hue": True}
+    out["run_failed_removed"] = run_state(plan, dim, status="failed", dry_run=False)
     return out
 
 
@@ -241,7 +274,7 @@ def test_panel_in_headless_chrome(tmp_path, socket_enabled) -> None:
     assert match, out[-2000:]
     results = json.loads(match.group(1).replace("&quot;", '"'))
     failures = {k: v for k, v in results.items() if v != "ok"}
-    assert len(results) >= 47 and not failures, failures
+    assert len(results) >= 71 and not failures, failures
 
 
 class _Quiet(SimpleHTTPRequestHandler):

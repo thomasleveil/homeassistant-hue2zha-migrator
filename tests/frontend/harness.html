@@ -634,7 +634,8 @@ await test("status_bar_sticky_with_device_mini_stepper_and_countdown", async () 
   assert(bar && getComputedStyle(bar).position === "sticky", "no sticky status bar");
   assert(/Dimmer/.test(bar.textContent) && bar.querySelectorAll(".minis .mini").length === 8, "device or mini stepper missing");
   assert(bar.querySelector(".countdown") && bar.querySelector('[data-act="stop"]'), "countdown/stop missing in the bar");
-  assert(new RegExp(`3\\s*/\\s*${states.run_wait.progress.total}`).test(bar.textContent), `progress: ${bar.textContent}`);
+  // the bar and the card count the same way: "Device 4 / 4" (the one in progress) and "3 done"
+  assert(new RegExp(`Device 4 / ${states.run_wait.progress.total} · 3 done`).test(bar.textContent.replace(/\s+/g, " ")), `progress: ${bar.textContent}`);
   assert(p.q(".mode-banner.real") && /REAL/.test(p.q(".mode-banner").textContent), "real banner missing");
 });
 
@@ -715,19 +716,32 @@ await test("audit_of_a_backup_without_bridge_lists_and_offers_adopt_update_repla
   const items = p.qa("section#audit .rules-list > li");
   const remote = items[0], motion = items[1];
   const modes = [...remote.querySelectorAll('[data-act="rule_mode"]')].map((b) => b.dataset.id.split("|")[2]);
-  assert(JSON.stringify(modes) === '["adopt","update","replace"]', `conflict actions: ${modes}`);
+  // This used to expect Update here, with a hand-made and a blueprint automation both live on the remote:
+  // Update rewrote one of them and left two firing. It is offered only when one automation is on the remote.
+  assert(JSON.stringify(modes) === '["adopt","replace"]', `conflict actions: ${modes}`);
   assert(/already exists/.test(remote.textContent) && /bouton salon \(à la main\)/.test(remote.textContent), remote.textContent);
   assert(/2 automations fire on this remote/.test(remote.textContent), "duplicate not warned");
   assert(/added by you \(kept\): light\.corner/.test(remote.textContent), "user scene addition not shown");
   const mm = [...motion.querySelectorAll('[data-act="rule_mode"]')].map((b) => b.dataset.id.split("|")[2]);
   assert(JSON.stringify(mm) === '["create"]', `missing actions: ${mm}`);
   assert(/scene hue2zha_old/.test(p.q("section#audit").textContent), "extra in HA not listed");
-  remote.querySelector('[data-id$="|update"]').click(); await sleep(60);
+  // one hand-made automation alone on the remote: Update is offered
+  const single = states.audit_result_single;
+  const u = mount({ base: states.audit, plan: null, responses: {
+    "hue2zha/audit/run": () => Promise.resolve(single),
+    "hue2zha/audit/apply": () => Promise.resolve({ result: { created: ["hue2zha_bouton_salon"], adopted: {}, disabled: [], conflicts: [] }, audit: single }) } });
+  await sleep(30);
+  u.q('[data-act="audit_run"]').click(); await sleep(40);
+  const alone = u.qa("section#audit .rules-list > li")[0];
+  const um = [...alone.querySelectorAll('[data-act="rule_mode"]')].map((b) => b.dataset.id.split("|")[2]);
+  assert(JSON.stringify(um) === '["adopt","update","replace"]', `single conflict actions: ${um}`);
+  alone.querySelector('[data-id$="|update"]').click(); await sleep(60);
   assert(/Kept in the scenes \(added by you\): light\.corner/.test(asked.join("\n")), asked.join("\n"));
-  const apply = p.sent.find((m) => m.type === "hue2zha/audit/apply");
+  const apply = u.sent.find((m) => m.type === "hue2zha/audit/apply");
   assert(apply && apply.ids[0] === "hue2zha_b1" && apply.modes.hue2zha_b1 === "update", JSON.stringify(apply));
   // helpers mapped to the hand-made ones are not created again
-  assert(!p.sent.some((m) => m.type === "input_number/create"), "a helper reused from the hand-made automation was created");
+  assert(!u.sent.some((m) => m.type === "input_number/create"), "a helper reused from the hand-made automation was created");
+  u.el.remove();
   p.q("section#audit").querySelector('[data-id$="|replace"]').click(); await sleep(60);
   assert(/Disabled \(not deleted\): bouton salon \(à la main\), variateur \(blueprint\)/.test(asked.at(-1)) && /Removed from the scenes \(added by you\): light\.corner/.test(asked.at(-1)), asked.at(-1));
   for (const theme of ["light", "dark"]) {
@@ -840,6 +854,231 @@ await test("english_typography", async () => {
     assert(!/[A-Za-z] :/.test(text), `${name}: French-style colon in English: ${(text.match(/.{20}[A-Za-z] :.{10}/) || [""])[0]}`);
     p.el.remove();
   }
+});
+
+
+// --- UX review 2026-12 ------------------------------------------------------------------------------
+const inPhone = (p) => { p.el.style.width = "390px"; p.el._render(); return p; };  // the panel measures its own width
+const visible = (e) => e.getClientRects().length > 0;
+const active = (p) => p.el.shadowRoot.activeElement;
+const NO_ISSUE_TEXT = { en: ["Entity IDs to rename by hand: light.lamp_a_2, light.lamp_a_3", "Name not applied: expected “Lamp A”", "Area not applied: expected “Salon”",
+  "Hue settings not written: ZigbeeException: timeout", "start_up_color_temperature", "Light state not restored: state off", "Automations not loaded: hue2zha_b1", "light.lamp_a_2 → light.lamp_a"],
+  fr: ["Entity ID à renommer à la main : light.lamp_a_2, light.lamp_a_3", "Nom non appliqué : « Lamp A » attendu", "Pièce non appliquée : « Salon » attendue",
+  "Réglages Hue non écrits : ZigbeeException: timeout", "start_up_color_temperature", "État de la lampe non rétabli : state off", "Automatisations non chargées : hue2zha_b1", "light.lamp_a_2 → light.lamp_a"] };
+
+await test("ux1_batch_dialog_never_prefocuses_a_destructive_button_single_is_primary_from_migrate_this_device", async () => {
+  const p = mount({ base: states.run_real_ready }); await sleep(30);
+  inRun(p, '[data-act="migrate"]').click(); await sleep(30);
+  const a = active(p);
+  assert(a && a.dataset.act === "batch_cancel", `focus on ${a ? a.dataset.act + "/" + a.textContent.trim() : "nothing"}`);
+  const one = p.q('.modal [data-act="batch_ok"][data-id="one"]'), all = p.q('.modal [data-act="batch_ok"][data-id="all"]');
+  assert(one.classList.contains("primary") && !all.classList.contains("primary"), `from "Migrate this device": one=${one.className} all=${all.className}`);
+  const q = mount({ base: states.run_idle }); await sleep(30);
+  q.el._dry = false; q.el._render();
+  inRun(q, '[data-act="start"]').click(); await sleep(30);
+  assert(active(q) && active(q).dataset.act === "batch_cancel", "Start: focus not on Cancel");
+  assert(q.q('.modal [data-act="batch_ok"][data-id="all"]').classList.contains("primary"), "Start: the whole batch should stay the primary choice");
+});
+
+await test("ux2_skip_after_deletion_asks_an_in_panel_confirmation_plain_skip_stays_one_click", async () => {
+  const used = noNativeDialogs();
+  for (const [lang, a, b, c] of [["en", /already deleted from the Hue bridge/, /neither network/, "Skip anyway"], ["fr", /déjà supprimé du bridge Hue/, /aucun des deux réseaux/, "Passer quand même"]]) {
+    const p = mount({ base: states.run_skip_deleted, lang }); await sleep(30);
+    const id = states.run_skip_deleted.run.current;
+    inRun(p, `[data-act="skip"][data-id="${id}"]`).click(); await sleep(30);
+    assert(!p.sent.some((m) => m.type === "hue2zha/run/skip"), `${lang}: skip sent without confirmation`);
+    const dlg = p.q('.modal[role="dialog"]');
+    assert(dlg && a.test(dlg.textContent) && b.test(dlg.textContent) && dlg.textContent.includes("Dimmer"), `${lang}: ${dlg ? dlg.textContent : "no dialog"}`);
+    assert(active(p) && active(p).dataset.act === "skip_cancel", `${lang}: focus on ${active(p) && active(p).dataset.act}`);
+    p.q('.modal [data-act="skip_cancel"]').click(); await sleep(30);
+    assert(!p.q(".modal") && !p.sent.some((m) => m.type === "hue2zha/run/skip"), `${lang}: cancel sent something`);
+    p.q(`section#plan tr[data-id="${id}"] [data-act="skip"]`).click(); await sleep(30);  // same path from the plan row
+    const ok = p.q('.modal [data-act="skip_ok"]');
+    assert(ok && ok.textContent.includes(c), `${lang}: ${ok ? ok.textContent : "no confirm button"}`);
+    ok.click(); await sleep(40);
+    const m = p.sent.find((x) => x.type === "hue2zha/run/skip");
+    assert(m && m.item_id === id && m.confirm_deleted === true, JSON.stringify(m));
+    assert(!p.q(".modal"), "dialog still open");
+    p.el.remove();
+  }
+  assert(!used.length, used.join(" | "));
+  const q = mount({ base: states.run_timeout }); await sleep(30);
+  inRun(q, '[data-act="skip"]').click(); await sleep(30);
+  const m = q.sent.find((x) => x.type === "hue2zha/run/skip");
+  assert(m && !q.q(".modal") && !("confirm_deleted" in m), "a plain skip must stay one click without confirm_deleted: " + JSON.stringify(m));
+});
+
+await test("ux3_orphan_is_tagged_in_plan_and_done_queue_and_can_be_put_back", async () => {
+  for (const [lang, tag, back] of [["en", "deleted from Hue, not in ZHA", /Put back in the queue/], ["fr", "supprimé de Hue, pas dans ZHA", /Remettre dans la file/]]) {
+    const st = states.run_orphan, b = Object.keys(st.plan.items).find((i) => st.plan.items[i].orphan);
+    const p = mount({ base: st, lang }); await sleep(30);
+    const row = p.q(`section#plan tr[data-id="${b}"]`);
+    assert(row && row.querySelector(".tag.orphan") && row.querySelector(".tag.orphan").textContent.includes(tag), `${lang}: ${row ? row.textContent : "no row"}`);
+    const others = p.qa("section#plan tr[data-id]").filter((r) => r.dataset.id !== b);
+    assert(others.every((r) => !r.querySelector(".tag.orphan")), "tag on a normal device");
+    const chip = p.qa("section#run .queue .chip.done").find((c) => c.textContent.includes("Lamp B"));
+    assert(chip && chip.textContent.includes(tag), `${lang}: orphan not told in the Done queue: ${chip ? chip.textContent : "no chip"}`);
+    const btn = row.querySelector('[data-act="requeue"]');
+    assert(btn && !btn.disabled && back.test(btn.textContent), `${lang}: no put-back button`);
+    btn.click(); await sleep(30);
+    const m = p.sent.find((x) => x.type === "hue2zha/plan/flags");
+    assert(m && m.item_id === b && m.excluded === false, JSON.stringify(p.sent));
+    p.el.remove();
+  }
+  for (const theme of ["light", "dark"]) for (const lang of ["en", "fr"]) {
+    const q = mount({ base: states.run_orphan, theme, lang }); await sleep(30);
+    const issues = contrastIssues(q);
+    assert(!issues.length, `${theme}/${lang}: ${issues.slice(0, 4).join(" | ")}`);
+    q.el.remove();
+  }
+});
+
+await test("ux4_restore_issues_listed_on_row_card_queue_and_recap_in_plain_words", async () => {
+  for (const lang of ["en", "fr"]) {
+    const st = states.run_issues, a = Object.keys(st.plan.items).find((i) => st.plan.items[i].issues && st.plan.items[i].issues.length);
+    const p = mount({ base: st, lang }); await sleep(30);
+    const row = p.q(`section#plan tr[data-id="${a}"]`), box = row && row.querySelector(".issues");
+    assert(box, `${lang}: no issues on the row`);
+    for (const x of NO_ISSUE_TEXT[lang]) assert(box.textContent.includes(x), `${lang}: "${x}" not in ${box.textContent}`);
+    assert(box.querySelector("ha-icon"), "issues carry no icon");
+    const clean = p.qa("section#plan tr[data-id]").filter((r) => r.dataset.id !== a);
+    assert(clean.every((r) => !r.querySelector(".issues")), "issues shown on a clean device");
+    const chip = p.qa("section#run .queue .chip.done").find((c) => c.textContent.includes("Lamp A"));
+    assert(chip && chip.classList.contains("has-issues") && chip.querySelector("ha-icon.issue-icon") && /to check|à vérifier/.test(chip.textContent), `${lang}: queue chip: ${chip ? chip.outerHTML : "none"}`);
+    const cleanChip = p.qa("section#run .queue .chip.done").find((c) => c.textContent.includes("Lamp C"));
+    assert(cleanChip && !cleanChip.classList.contains("has-issues"), "clean chip marked");
+    p.el.remove();
+    // the card of a device that has just finished
+    const base = JSON.parse(JSON.stringify(st)); base.run.current = a; base.run.status = "ready"; base.progress = { ...base.progress, item: a, steps: [] };
+    const q = mount({ base, lang }); await sleep(30);
+    assert(inRun(q, ".device-card .issues") && inRun(q, ".device-card .issues").textContent.includes(NO_ISSUE_TEXT[lang][2]), `${lang}: no issues on the card`);
+    q.el.remove();
+    const r = mount({ base: states.run_batch_issues, lang }); await sleep(30);
+    const recap = inRun(r, ".batch-recap");
+    assert(recap && /Dimmer/.test(recap.textContent) && recap.textContent.includes(NO_ISSUE_TEXT[lang][1]) && recap.textContent.includes(NO_ISSUE_TEXT[lang][6]) && recap.textContent.includes(NO_ISSUE_TEXT[lang][7]), `${lang}: recap: ${recap ? recap.textContent : "none"}`);
+    assert(/Devices to check \(2\)|Appareils à vérifier \(2\)/.test(recap.textContent), "recap issues title: " + recap.textContent.slice(0, 200));
+    r.el.remove();
+    for (const theme of ["light", "dark"]) for (const name of ["run_issues", "run_batch_issues"]) {
+      const c = mount({ base: states[name], theme, lang }); await sleep(30);
+      const bad = contrastIssues(c);
+      assert(!bad.length, `${name}/${theme}/${lang}: ${bad.slice(0, 4).join(" | ")}`);
+      c.el.remove();
+    }
+  }
+});
+
+await test("ux5_failure_card_says_where_the_device_is", async () => {
+  for (const [lang, name, re] of [["en", "run_failed", /still on the Hue bridge.*nothing was deleted/], ["fr", "run_failed", /toujours sur le bridge Hue.*rien n'a été supprimé/],
+                                  ["en", "run_failed_removed", /already deleted from the Hue bridge.*not in ZHA/], ["fr", "run_failed_removed", /déjà supprimé du bridge Hue.*pas encore dans ZHA/]]) {
+    const p = mount({ base: states[name], lang }); await sleep(30);
+    const w = inRun(p, "li.step.failed .where");
+    assert(w && re.test(w.textContent), `${name}/${lang}: ${w ? w.textContent : "no where line"}`);
+    assert(w.previousElementSibling && w.previousElementSibling.classList.contains("err"), "the line is not under the error");
+    p.el.remove();
+  }
+  const bad = mount({ base: states.run_failed_removed, theme: "dark", lang: "fr" }); await sleep(30);
+  assert(!contrastIssues(bad).length, contrastIssues(bad).join(" | "));
+});
+
+await test("ux6_timeout_row_and_counters_agree_with_the_run_status", async () => {
+  for (const lang of ["en", "fr"]) {
+    const st = states.run_timeout, id = st.run.current;
+    const p = mount({ base: st, lang }); await sleep(30);
+    const t = lang === "fr" ? { waiting: /attente d'appairage/, not: /pairing|appairage non détecté/ } : { waiting: /waiting for pairing/, not: /pairing not detected/ };
+    const cell = p.q(`section#plan tr[data-id="${id}"] .state`);
+    assert(cell && !t.waiting.test(cell.textContent) && t.not.test(cell.textContent), `${lang}: row says "${cell && cell.textContent}" during a timeout`);
+    const card = inRun(p, ".dc-n").textContent.trim();
+    assert(p.q(".run-bar").textContent.includes(card), `${lang}: bar "${p.q(".run-bar .bar-line").textContent.replace(/\s+/g, " ").trim()}" vs card "${card}"`);
+    p.el.remove();
+  }
+  const w = mount({ base: states.run_wait }); await sleep(30);
+  assert(/waiting for pairing/.test(w.q(`section#plan tr[data-id="${states.run_wait.run.current}"] .state`).textContent), "a running wait must still say waiting for pairing");
+  assert(w.q(".run-bar").textContent.includes(inRun(w, ".dc-n").textContent.trim()), "bar and card disagree while waiting");
+});
+
+const focusables = (m) => [...m.querySelectorAll("button, input, select, a[href], [tabindex]")].filter((e) => !e.disabled && e.tabIndex >= 0 && visible(e));
+const tab = (p, shift) => { const e = new KeyboardEvent("keydown", { key: "Tab", shiftKey: shift, bubbles: true, cancelable: true, composed: true }); (active(p) || p.el.shadowRoot).dispatchEvent(e); return e; };
+
+await test("ux7_modals_trap_focus_close_on_escape_and_give_focus_back_to_the_opener", async () => {
+  const cases = [["batch", states.run_real_ready, '[data-act="migrate"]', "batch_cancel"], ["skip", states.run_skip_deleted, '[data-act="skip"]', "skip_cancel"]];
+  for (const [kind, base, opener, cancel] of cases) {
+    const p = mount({ base }); await sleep(30);
+    const op = inRun(p, opener);
+    op.focus(); op.click(); await sleep(30);
+    const m = p.q(".modal");
+    assert(m, `${kind}: no dialog`);
+    const f = focusables(m), first = f[0], last = f[f.length - 1];
+    assert(f.length >= 2 && m.contains(active(p)), `${kind}: focus not inside the dialog`);
+    last.focus(); let e = tab(p, false);
+    assert(e.defaultPrevented && active(p) === first, `${kind}: Tab on the last control does not wrap (${active(p) && active(p).dataset.act})`);
+    first.focus(); e = tab(p, true);
+    assert(e.defaultPrevented && active(p) === last, `${kind}: Shift+Tab on the first control does not wrap`);
+    p.el._render(); await sleep(10);  // a state push re-renders the panel behind the dialog
+    assert(p.q(".modal") && p.q(".modal").contains(active(p)), `${kind}: focus lost on a re-render (${active(p)})`);
+    p.el.shadowRoot.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await sleep(20);
+    assert(!p.q(".modal"), `${kind}: Escape does not close`);
+    assert(active(p) === inRun(p, opener), `${kind}: focus not returned to the opener (${active(p) && active(p).dataset.act})`);
+    inRun(p, opener).click(); await sleep(30);
+    p.q(`.modal [data-act="${cancel}"]`).click(); await sleep(20);
+    assert(active(p) === inRun(p, opener), `${kind}: focus not returned after Cancel`);
+    p.el.remove();
+  }
+});
+
+await test("ux8_every_button_is_24px_high_and_the_pairing_gesture_actions_44px_on_a_phone", async () => {
+  const short = [];
+  for (const name of ["default", "mixed", "run_ready", "run_wait", "run_timeout", "run_failed", "run_review", "migrated", "run_orphan", "run_issues", "run_skip_deleted", "run_batch_recap", "audit"]) {
+    for (const narrow of [false, true]) {
+      const p = mount({ base: states[name], plan: name === "audit" ? null : undefined }); await sleep(30);
+      if (narrow) inPhone(p);
+      p.el._toast("error", "Failed");
+      for (const b of p.qa("button")) if (visible(b) && b.getBoundingClientRect().height < 23.99) short.push(`${name}${narrow ? "@390" : ""}/${b.dataset.act} ${b.getBoundingClientRect().height.toFixed(1)}`);
+      p.el.remove();
+    }
+  }
+  for (const name of ["run_real_ready", "run_skip_deleted"]) {
+    const p = mount({ base: states[name] }); await sleep(30);
+    inRun(p, name === "run_real_ready" ? '[data-act="migrate"]' : '[data-act="skip"]').click(); await sleep(30);
+    for (const b of p.qa(".modal button")) if (b.getBoundingClientRect().height < 23.99) short.push(`modal ${name}/${b.dataset.act} ${b.getBoundingClientRect().height.toFixed(1)}`);
+    p.el.remove();
+  }
+  assert(!short.length, [...new Set(short)].slice(0, 12).join(" | "));
+  const small = [];
+  for (const name of ["run_wait", "run_timeout", "run_failed", "run_ready"]) {
+    const p = inPhone(mount({ base: states[name] })); await sleep(30);
+    for (const b of p.qa("section#run .device-card button, section#run .cta button, section#run .row-retry button, .run-bar button")) {
+      if (visible(b) && b.dataset.act !== "goto_current" && b.getBoundingClientRect().height < 43.99) small.push(`${name}/${b.dataset.act} ${b.getBoundingClientRect().height.toFixed(1)}`);
+    }
+    p.el.remove();
+  }
+  assert(!small.length, "phone, under 44 px: " + [...new Set(small)].join(" | "));
+});
+
+await test("ux9_no_horizontal_scroll_at_390px_and_a_gesture_scrolls_to_the_instruction_block", async () => {
+  const wide = [];
+  for (const name of ["default", "mixed", "run_ready", "run_wait", "run_timeout", "run_failed", "run_review_conflict", "migrated", "run_orphan", "run_issues", "run_batch_recap", "run_batch_issues", "audit"]) {
+    for (const lang of ["en", "fr"]) {
+      const p = inPhone(mount({ base: states[name], lang, plan: name === "audit" ? null : undefined })); await sleep(30);
+      if (name === "audit") { p.q('[data-act="audit_run"]').click(); await sleep(40); }
+      const over = p.el.scrollWidth - p.el.clientWidth;
+      if (over > 0) {
+        const edge = p.el.getBoundingClientRect().right;
+        const culprits = p.qa("*").filter((e) => e.getBoundingClientRect().right > edge + 1 && visible(e)).slice(0, 3).map((e) => `${e.tagName.toLowerCase()}.${[...e.classList].join(".")}`);
+        wide.push(`${name}/${lang} +${over}px (${culprits.join(", ")})`);
+      }
+      p.el.remove();
+    }
+  }
+  assert(!wide.length, wide.join(" | "));
+  const q = mount({ base: states.run_real_ready }); await sleep(30);
+  inRun(q, '[data-act="migrate"]').click(); await sleep(30);
+  const dlg = inPhone(q).q(".modal"); const r = dlg.getBoundingClientRect();
+  assert(r.left >= 0 && r.right <= 800 && dlg.scrollWidth <= dlg.clientWidth, "dialog wider than its box");
+  q.el.remove();
+  window.scrollTo(0, 0);
+  const p = inPhone(mount({ base: states.run_wait })); await sleep(60);
+  const cta = inRun(p, ".cta"), rect = cta.getBoundingClientRect();
+  assert(rect.top >= 0 && rect.bottom <= window.innerHeight, `instruction block not in view: top ${rect.top.toFixed(0)}, bottom ${rect.bottom.toFixed(0)} of ${window.innerHeight}`);
 });
 
 document.getElementById("result").textContent = JSON.stringify(results);
