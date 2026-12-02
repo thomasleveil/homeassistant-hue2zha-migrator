@@ -3,6 +3,7 @@
 Each test asserts the correct behaviour. A defect not fixed yet is a strict xfail: it flips (and fails the
 suite) the day the defect is fixed, so the marker is removed with the fix. Fixed in 0.9.1: a device put
 ahead of one in progress, same-named remotes sharing their helpers, the double press of every Philips remote.
+Fixed in 0.9.2: the icon of the RDM004 wall switch module.
 """
 
 from __future__ import annotations
@@ -159,9 +160,9 @@ def test_smart_button_scene_cycle_listens_to_the_double_press() -> None:
     assert "remote_button_double_press" in text
 
 
-@pytest.mark.xfail(strict=True, reason="RDM004 is a revision of the wall switch module (same zha-quirks class as "
-                   "RDM001) but takes the smart button's icon through the RDM prefix")
 def test_rdm004_shows_the_wall_switch_module_icon() -> None:
+    """RDM004 is a revision of the wall switch module (same zha-quirks class as RDM001): it took the smart
+    button's icon through the RDM prefix."""
     assert icon_for("RDM004", "unknown_archetype", "button") == icon_for("RDM001", "unknown_archetype", "button")
 
 
