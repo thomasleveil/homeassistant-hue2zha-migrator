@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+from .devices import MANUAL_PAIRING, REGISTRY, is_hue
 from .icons import icon_for
 
 PLAN_VERSION = 1
@@ -30,7 +31,6 @@ TRANSITIONS: dict[str, set[str]] = {
 }
 TERMINAL = {"restored", "skipped"}
 EDITABLE = {"pending", "skipped"}
-MANUAL_PAIRING = {"reset_button_back", "reset_button_battery", "manufacturer_reset"}
 # zigbee_connectivity statuses of a device the bridge cannot talk to (anything but "connected")
 UNREACHABLE = {"connectivity_issue", "disconnected", "unidirectional_incoming"}
 
@@ -67,40 +67,16 @@ def transition(item: dict, state: str, *, now: str | None = None, error: str | N
 # --- generation -----------------------------------------------------------------------------------
 
 def _is_hue(dev: dict) -> bool:
-    return any(k in (dev.get("manufacturer") or "") for k in ("Signify", "Philips"))
+    return is_hue(dev.get("manufacturer"))
 
 
 def _category(dev: dict) -> str:
-    services = dev.get("services") or []
-    model = (dev.get("model_id") or "").upper()
-    if dev["role"] == "green_power":
-        return "green_power"
-    if "motion" in services:
-        return "motion_sensor"
-    if "light" in services:
-        return "plug" if dev.get("archetype") == "plug" else "light"
-    if "button" in services or "relative_rotary" in services:
-        if model.startswith("RWL"):
-            return "dimmer"
-        if model.startswith(("ROM", "RDM")):
-            return "button"
-        return "switch"
-    return "router_other" if dev["role"] == "router" else "sensor_other"
+    """Plan category of a normalized device: that of its family (devices/)."""
+    return REGISTRY.profile_for(dev).category
 
 
 def _pairing(dev: dict, category: str) -> dict:
-    hue = _is_hue(dev)
-    if category == "green_power":
-        return {"method": "not_supported", "fallback": []}
-    if category in ("light", "plug"):
-        if hue:
-            return {"method": "hue_delete_resets", "fallback": ["touchlink_dimmer", "manufacturer_reset"]}
-        return {"method": "manufacturer_reset", "fallback": ["touchlink_dimmer"]}
-    if hue and category == "motion_sensor":
-        return {"method": "reset_button_back", "fallback": []}
-    if hue and category in ("dimmer", "button", "switch"):
-        return {"method": "reset_button_battery", "fallback": []}
-    return {"method": "manufacturer_reset", "fallback": []}
+    return REGISTRY.pairing(category, hue=_is_hue(dev)).as_dict()
 
 
 def _low_battery(dev: dict, threshold: int) -> bool:
