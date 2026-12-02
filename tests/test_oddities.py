@@ -6,11 +6,15 @@ defect is fixed, so the marker is removed with the fix.
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from custom_components.hue2zha import plan as plan_mod
 from custom_components.hue2zha import rules
-from custom_components.hue2zha.plan import PlanError
+from custom_components.hue2zha.icons import icon_for
+from custom_components.hue2zha.normalize import normalize
+from custom_components.hue2zha.plan import PlanError, build_plan
 from custom_components.hue2zha.runner import current_item
 
 from .hue_factory import HueHome
@@ -58,3 +62,39 @@ def test_same_named_remotes_do_not_share_helpers() -> None:
     p1, p2 = rules.generate(h.resources, ctx)
     assert _helper_ids(p1) and _helper_ids(p2)
     assert not _helper_ids(p1) & _helper_ids(p2), sorted(_helper_ids(p1) & _helper_ids(p2))
+
+
+@pytest.mark.xfail(strict=True, reason="zha-quirks' PhilipsRemoteCluster (every Philips remote, ROM001 included) "
+                   "turns two releases within 300 ms into one remote_button_double_press and no short press; "
+                   "the smart button family declares double_press=False, so a quick double press does nothing")
+def test_smart_button_scene_cycle_listens_to_the_double_press() -> None:
+    h = HueHome()
+    light = h.light("L", "Salon")
+    btn = h.button("Bouton", "Salon")
+    a = h.scene("A", "Salon", [(light, {"brightness": 80.0})])
+    b = h.scene("B", "Salon", [(light, {"brightness": 30.0})])
+    h.accessory("Bouton", btn, {1: {"on_short_release": {"time_based_extended": {
+        "slots": h.slots((7, 0, [a]), (20, 0, [b])), "with_off": {"enabled": False}}}, "where": h.where(h.room("Salon"))}})
+    ctx = {"light_entities": {h.svc(light, "light")[0]["id"]: "light.l"}, "migrated": {light["id"], btn["id"]}}
+    (p,) = rules.generate(h.resources, ctx)
+    text = json.dumps(p["config"])
+    assert "remote_button_short_press" in text  # the converter ran on the ZHA side
+    assert "remote_button_double_press" in text
+
+
+@pytest.mark.xfail(strict=True, reason="RDM004 is a revision of the wall switch module (same zha-quirks class as "
+                   "RDM001) but takes the smart button's icon through the RDM prefix")
+def test_rdm004_shows_the_wall_switch_module_icon() -> None:
+    assert icon_for("RDM004", "unknown_archetype", "button") == icon_for("RDM001", "unknown_archetype", "button")
+
+
+@pytest.mark.xfail(strict=True, reason="ZHA supports Green Power since Home Assistant 2026.11.0 and the installed "
+                   "zha-quirks ships a Hue Tap quirk (philips/hue_tap.py); the plan still excludes the Hue Tap as "
+                   "'Green Power: not supported by ZHA'")
+def test_hue_tap_is_not_excluded_as_unsupported_by_zha() -> None:
+    h = HueHome()
+    tap = h.tap("Tap", "Salon")
+    plan = build_plan([{"entry_id": "b1", "title": "Bridge", "norm": normalize(h.resources), "ha": {}}])
+    item = plan["items"][f"b1:{tap['id']}"]
+    assert item["exclusion_reason"] != "green_power_unsupported"
+    assert item["pairing"]["method"] != "not_supported"
