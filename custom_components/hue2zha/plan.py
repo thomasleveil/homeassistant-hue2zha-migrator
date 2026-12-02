@@ -6,10 +6,12 @@ stored as is in .storage and sent to the panel.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, NamedTuple, cast
 
 from .devices import MANUAL_PAIRING, REGISTRY, is_hue
+from .domain import EDITABLE, MIGRATED, TERMINAL, HistoryEntry, Plan, PlanItem, Step  # sets: importable here
 from .icons import icon_for
 
 PLAN_VERSION = 1
@@ -29,8 +31,6 @@ TRANSITIONS: dict[str, set[str]] = {
     "failed": {"pending", "skipped"},  # skipped: the user gives up on it (state left to check by hand)
     "skipped": {"pending"},
 }
-TERMINAL = {"restored", "skipped"}
-EDITABLE = {"pending", "skipped"}
 # zigbee_connectivity statuses of a device the bridge cannot talk to (anything but "connected")
 UNREACHABLE = {"connectivity_issue", "disconnected", "unidirectional_incoming"}
 
@@ -49,13 +49,13 @@ def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
-def transition(item: dict, state: str, *, now: str | None = None, error: str | None = None,
-               note: str | None = None) -> dict:
+def transition(item: PlanItem, state: str, *, now: str | None = None, error: str | None = None,
+               note: str | None = None) -> PlanItem:
     if state not in TRANSITIONS.get(item["state"], set()):
         raise InvalidTransition(f"{item['id']}: {item['state']} -> {state}")
     item["state"] = state
     item["error"] = error if state == "failed" else None
-    entry = {"state": state, "at": now or _now()}
+    entry: HistoryEntry = {"state": state, "at": now or _now()}
     if note:
         entry["note"] = note
     if error:
@@ -90,8 +90,8 @@ def _low_battery(dev: dict, threshold: int) -> bool:
     return bat.get("battery_state") in ("low", "critical")
 
 
-def _steps(dev: dict, item: dict, norm: dict, title: str, ha: dict | None) -> list[dict]:
-    steps = [
+def _steps(dev: dict, item: dict, norm: dict, title: str, ha: dict | None) -> list[Step]:
+    steps: list[Step] = [
         {"code": "check_backup", "params": {}},
         {"code": "remove_from_hue", "params": {"bridge": title}},
         {"code": "pairing", "params": dict(item["pairing"])},
@@ -119,7 +119,7 @@ def _steps(dev: dict, item: dict, norm: dict, title: str, ha: dict | None) -> li
     return steps
 
 
-def _item(bridge: dict, dev: dict, zha_macs: set[str], threshold: int) -> dict:
+def _item(bridge: dict, dev: dict, zha_macs: set[str], threshold: int) -> PlanItem:
     mac = (dev.get("mac") or dev.get("zgp_source_id") or "").lower() or None
     ha = (bridge.get("ha") or {}).get(mac) if mac else None
     category = _category(dev)
@@ -150,17 +150,17 @@ def _item(bridge: dict, dev: dict, zha_macs: set[str], threshold: int) -> dict:
     if not ha and category != "green_power":
         item["warnings"].append("no_ha_device")
     item["steps"] = _steps(dev, item, bridge["norm"], bridge["title"], ha)
-    return item
+    return cast(PlanItem, item)  # built key by key above: every PlanItem key is set
 
 
 def build_plan(bridges: list[dict], *, coordinator_area: str | None = None, zha_macs=(),
-               low_battery_threshold: int = LOW_BATTERY_THRESHOLD, now: str | None = None) -> dict:
+               low_battery_threshold: int = LOW_BATTERY_THRESHOLD, now: str | None = None) -> Plan:
     """Default plan: rooms from the coordinator's outwards, routers then battery devices per room.
 
     bridges: [{"entry_id", "title", "norm": normalize(...), "ha": {mac: ha_view}}]
     """
     zha = {m.lower() for m in zha_macs}
-    items: list[dict] = []
+    items: list[PlanItem] = []
     for bridge in bridges:
         for dev in bridge["norm"]["devices"]:
             if dev["role"] in ("bridge", "non_zigbee"):
@@ -176,7 +176,7 @@ def build_plan(bridges: list[dict], *, coordinator_area: str | None = None, zha_
                                                 -routers[r], (r or "").casefold()))
     rank = {r: i for i, r in enumerate(room_order)}
 
-    def kind(it: dict) -> int:
+    def kind(it: PlanItem) -> int:
         if it["category"] in ROUTER_CATEGORIES:
             return 0
         return 2 if it["category"] == "green_power" else 1
@@ -191,27 +191,49 @@ def build_plan(bridges: list[dict], *, coordinator_area: str | None = None, zha_
 
 # --- user edits -----------------------------------------------------------------------------------
 
-def execution_order(plan: dict) -> list[str]:
+def execution_order(plan: Plan) -> list[str]:
     """Ids to migrate, in order: the plan order with "keep last" items moved to the end."""
     ids = [i for i in plan["order"] if not plan["items"][i]["excluded"]]
     return [i for i in ids if not plan["items"][i]["keep_last"]] + [i for i in ids if plan["items"][i]["keep_last"]]
 
 
-def to_migrate(plan: dict) -> list[str]:
+class Split(NamedTuple):
+    """Hue device ids, for the automations generated from the backup."""
+
+    migrated: set[str]  # in ZHA (configured or restored), plus the devices about to finish
+    remaining: set[str]  # still to migrate after those: their Hue side stays as it is
+
+
+def split_migrated(plan: Plan, finishing: Iterable[str] = ()) -> Split:
+    """Which devices count as migrated and which are still to come, once the items `finishing` are done.
+
+    One answer for the simulation, the real run (finishing: the current device) and the batch helpers
+    (finishing: the whole queue). A device in "configured" other than one finishing is in both sets:
+    MIGRATED holds it, TERMINAL does not (only the current device is ever in that state).
+    """
+    done = set(finishing)
+    items = plan["items"]
+    migrated = {it["hue_device_id"] for it in items.values() if it["state"] in MIGRATED or it["id"] in done}
+    remaining = {items[i]["hue_device_id"] for i in execution_order(plan)
+                 if items[i]["state"] not in TERMINAL and i not in done}
+    return Split(migrated, remaining)
+
+
+def to_migrate(plan: Plan) -> list[str]:
     """Execution order without the devices already finished (migrated or skipped)."""
     return [i for i in execution_order(plan) if plan["items"][i]["state"] not in TERMINAL]
 
 
-def low_battery_items(plan: dict) -> list[str]:
+def low_battery_items(plan: Plan) -> list[str]:
     """Devices to migrate whose battery is low: the reason why Start asks for the confirmation."""
     return [i for i in execution_order(plan) if "low_battery" in plan["items"][i]["warnings"]]
 
 
-def requires_low_battery_ack(plan: dict) -> bool:
+def requires_low_battery_ack(plan: Plan) -> bool:
     return bool(low_battery_items(plan))
 
 
-def _editable(plan: dict, item_id: str) -> dict:
+def _editable(plan: Plan, item_id: str) -> PlanItem:
     if item_id not in plan["items"]:
         raise PlanError(f"unknown item {item_id}")
     item = plan["items"][item_id]
@@ -220,7 +242,7 @@ def _editable(plan: dict, item_id: str) -> dict:
     return item
 
 
-def reorder(plan: dict, order: list[str]) -> dict:
+def reorder(plan: Plan, order: list[str]) -> Plan:
     if len(order) != len(plan["order"]) or set(order) != set(plan["order"]):
         raise PlanError("order must be a permutation of the plan items")
     for old, new in zip(plan["order"], order, strict=True):
@@ -231,7 +253,7 @@ def reorder(plan: dict, order: list[str]) -> dict:
     return plan
 
 
-def move(plan: dict, item_id: str, delta: int) -> dict:
+def move(plan: Plan, item_id: str, delta: int) -> Plan:
     _editable(plan, item_id)
     order = plan["order"]
     i = order.index(item_id)
@@ -241,7 +263,7 @@ def move(plan: dict, item_id: str, delta: int) -> dict:
     return reorder(plan, new)
 
 
-def set_flags(plan: dict, item_id: str, *, excluded: bool | None = None, keep_last: bool | None = None) -> dict:
+def set_flags(plan: Plan, item_id: str, *, excluded: bool | None = None, keep_last: bool | None = None) -> Plan:
     item = _editable(plan, item_id)
     if keep_last is not None:
         item["keep_last"] = bool(keep_last)
@@ -262,12 +284,12 @@ def set_flags(plan: dict, item_id: str, *, excluded: bool | None = None, keep_la
 AUTO_EXCLUSIONS = {"green_power_unsupported", "already_in_zha"}
 
 
-def _selectable(item: dict) -> bool:
+def _selectable(item: PlanItem) -> bool:
     """The user may include/exclude it: not started, and not excluded automatically."""
     return item["state"] in EDITABLE and item["exclusion_reason"] not in AUTO_EXCLUSIONS
 
 
-def _rooms_in_order(plan: dict) -> list[str | None]:
+def _rooms_in_order(plan: Plan) -> list[str | None]:
     rooms = list(plan.get("room_order") or [])
     for item_id in plan["order"]:
         room = plan["items"][item_id]["room"]
@@ -276,7 +298,7 @@ def _rooms_in_order(plan: dict) -> list[str | None]:
     return rooms
 
 
-def room_summary(plan: dict) -> list[dict]:
+def room_summary(plan: Plan) -> list[dict[str, Any]]:
     """Per room: counters and the state of its "select all" box (all / none / mixed / locked)."""
     summary = []
     for room in _rooms_in_order(plan):
@@ -296,14 +318,14 @@ def room_summary(plan: dict) -> list[dict]:
     return summary
 
 
-def _room_ids(plan: dict, room: str | None) -> list[str]:
+def _room_ids(plan: Plan, room: str | None) -> list[str]:
     ids = [i for i in plan["order"] if plan["items"][i]["room"] == room]
     if not ids:
         raise PlanError(f"unknown room {room!r}")
     return ids
 
 
-def _apply(plan: dict, ids: list[str], *, excluded: bool) -> list[str]:
+def _apply(plan: Plan, ids: list[str], *, excluded: bool) -> list[str]:
     changed = []
     for item_id in ids:
         item = plan["items"][item_id]
@@ -314,7 +336,7 @@ def _apply(plan: dict, ids: list[str], *, excluded: bool) -> list[str]:
     return changed
 
 
-def set_room(plan: dict, room: str | None, *, included: bool) -> list[str]:
+def set_room(plan: Plan, room: str | None, *, included: bool) -> list[str]:
     """Include or exclude every selectable device of a room. Returns the ids that changed."""
     ids = _room_ids(plan, room)
     if not any(_selectable(plan["items"][i]) for i in ids):
@@ -322,7 +344,7 @@ def set_room(plan: dict, room: str | None, *, included: bool) -> list[str]:
     return _apply(plan, ids, excluded=not included)
 
 
-def only_room(plan: dict, room: str | None) -> list[str]:
+def only_room(plan: Plan, room: str | None) -> list[str]:
     """Migrate only this room: include its selectable devices, exclude every other selectable device."""
     ids = _room_ids(plan, room)
     if not any(_selectable(plan["items"][i]) for i in ids):
