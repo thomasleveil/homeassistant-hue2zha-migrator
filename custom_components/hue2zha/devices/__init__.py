@@ -14,9 +14,15 @@ Adding a family:
    PROFILE: name, kind, category, models / prefixes / archetypes, pairing, icons, and `remote` for a remote.
 2. Import it below and add it to FAMILIES (tests/test_devices.py fails for a module left out).
 3. Run `uv run pytest tests/test_devices.py`: the registry refuses a model or prefix already claimed by
-   another family of the same kind, and a category whose families disagree on pairing or icon. If the new
-   family changes what an existing device gets, tests/test_devices_golden.py fails: that is a behaviour
-   change, regenerate the golden file only on purpose.
+   another family of the same kind, and a category whose families disagree on pairing or icon. The tests
+   spell some tables out, so they fail until the new family is in them: `test_needs_gesture` lists every
+   family, and for a remote `ZHA_SUBTYPES` lists its models (it is compared with `rules.ZHA_SUBTYPES`).
+   Both tables come from the 0.8.0 rules: `test_double_press_and_trigger_check_follow_the_rules` still
+   expects a double press and an Off toggle for the RWL models only.
+4. If the family changes what an existing device gets, tests/test_devices_golden.py fails: that is a
+   behaviour change, regenerate the golden file (`uv run python -m tests.test_devices_golden`) only on
+   purpose. Check the `hue:` icon names against hass-hue-icons with `uv run python
+   scripts/check_hue_icon_names.py` (network).
 """
 
 from __future__ import annotations
