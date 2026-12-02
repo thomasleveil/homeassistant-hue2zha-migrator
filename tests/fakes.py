@@ -171,6 +171,7 @@ class FakeZha:
         self.ha = ha
         self.endpoints: dict[tuple[str, int], int] = {}  # (mac, cluster) -> endpoint; else 11
         self.attributes: dict[tuple[str, int, int, int], Any] = {}  # what the device answers to a read
+        self.channel: int | None = None  # the network's Zigbee channel (None: ZHA not running)
 
     # arrange
     def join(self, mac: str, entities: Iterable[str] = (), **fields: Any) -> FakeDevice:
@@ -189,6 +190,9 @@ class FakeZha:
 
     def device_ids_by_mac(self) -> dict[str, str]:
         return {d.zha_mac.lower(): d.id for d in self.ha.devices.values() if d.zha_mac}
+
+    def network_channel(self) -> int | None:
+        return self.channel or None
 
     async def wait_ready(self, mac: str, timeout: float) -> bool:
         loop = asyncio.get_running_loop()

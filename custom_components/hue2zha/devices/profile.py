@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Literal
 
-# Pairing methods that need the user at the device (reset button, battery, manufacturer procedure).
-MANUAL_PAIRING = frozenset({"reset_button_back", "reset_button_battery", "manufacturer_reset"})
+# Pairing methods that need the user at the device (reset button, battery, manufacturer procedure, the Hue
+# Tap's channel button).
+MANUAL_PAIRING = frozenset({"reset_button_back", "reset_button_battery", "manufacturer_reset", "green_power_channel"})
 HUE_MANUFACTURERS = ("Signify", "Philips")
 
 # What the bridge itself tells about a device, before any model id is read. See device_kind().
@@ -101,6 +103,50 @@ class Remote:
     to_check: frozenset[str] = frozenset()
 
 
+# The Hue bridge writes a Green Power source id as an 8-byte address: four zero bytes, then the 32-bit SrcID
+# (shape observed on a real bridge, 2026-11-30, tests/fixtures/make_hue_fixture.py). zigpy registers a SrcID
+# Green Power device under synthetic_ieee(src_id): the SrcID's 4 bytes then 4 zero bytes, little endian
+# (zigpy/zgp/util.py), which EUI64 prints most significant byte first and ZHA puts in the device registry:
+# "00:00:00:00:" + the SrcID. Both are the same string when the bridge prints the SrcID most significant byte
+# first, as it prints IEEE addresses. Only a real Tap confirms that byte order; a SrcID read the other way
+# round lands outside the Hue Tap quirk's range, which keeps such a Tap out (GreenPowerSwitch.covers).
+_SOURCE_ID = re.compile(r"00:00:00:00(?::[0-9a-f]{2}){4}")
+
+
+def green_power_ieee(source_id: str | None) -> str | None:
+    """The ZHA address (IEEE, lower case) of a Green Power device from the bridge's source id; None when the
+    source id is not an 8-byte address with four zero bytes first."""
+    value = (source_id or "").strip().lower()
+    return value if _SOURCE_ID.fullmatch(value) else None
+
+
+def source_id_number(source_id: str | None) -> int | None:
+    """The 32-bit Green Power SrcID of a bridge source id (None: not one)."""
+    ieee = green_power_ieee(source_id)
+    return int(ieee.replace(":", ""), 16) if ieee else None
+
+
+@dataclass(frozen=True, kw_only=True)
+class GreenPowerSwitch:
+    """A Green Power switch ZHA takes through a zha-quirks Green Power quirk.
+
+    `source_ids`: the SrcID range the quirk applies to (inclusive). `channels`: the Zigbee channels the switch
+    can be set to. `entities`: Hue control_id -> unique id suffix of its ZHA event entity. `event_type`: the
+    one event type those entities fire. `to_check`: not validated on a real device.
+    """
+
+    source_ids: tuple[int, int]
+    channels: frozenset[int]
+    entities: Mapping[int, str]
+    event_type: str
+    to_check: bool = True
+
+    def covers(self, source_id: str | None) -> bool:
+        """The quirk applies to a device of this source id (ZHA gives it its event entities)."""
+        number = source_id_number(source_id)
+        return number is not None and self.source_ids[0] <= number <= self.source_ids[1]
+
+
 @dataclass(frozen=True, kw_only=True)
 class Profile:
     """One device family. Model ids and prefixes are upper case (model ids are compared upper-cased).
@@ -121,6 +167,7 @@ class Profile:
     icons: Icons = field(default_factory=Icons)
     motion_sensitivity: Sensitivity | None = None
     remote: Remote | None = None
+    green_power: GreenPowerSwitch | None = None  # a Green Power switch ZHA takes (exact `models` only)
 
     @property
     def fallback(self) -> bool:

@@ -67,6 +67,9 @@ class FakeWorld:
     def hue_device(self, bridge: str, hue_device_id: str, connectivity: str | None = "connected") -> None:
         self.hue.add_device(bridge, hue_device_id, connectivity)
 
+    def set_zha_channel(self, channel: int) -> None:
+        self.zha.channel = channel
+
     def calls(self, domain: str, service: str) -> list[dict]:
         return [data for d, s, data in self.ha.calls if (d, s) == (domain, service)]
 
@@ -90,8 +93,9 @@ class FakeAiohue:
 
 
 class RealWorld:
-    def __init__(self, hass: HomeAssistant) -> None:
+    def __init__(self, hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch | None = None) -> None:
         self.hass = hass
+        self.monkeypatch = monkeypatch
         self.entries = {}
         for domain in ("zha", "hue", "other"):
             self.entries[domain] = MockConfigEntry(domain=domain, title=domain)
@@ -149,14 +153,25 @@ class RealWorld:
             client.resources.append({"id": f"zc-{hue_device_id}", "type": "zigbee_connectivity", "status": connectivity,
                                      "owner": {"rid": hue_device_id, "rtype": "device"}})
 
+    def set_zha_channel(self, channel: int) -> None:
+        """A running ZHA network on this channel, as its gateway proxy reports it."""
+        from types import SimpleNamespace
+
+        from homeassistant.components.zha import helpers
+
+        network = SimpleNamespace(channel=channel)
+        proxy = SimpleNamespace(gateway=SimpleNamespace(state=SimpleNamespace(network_info=network)))
+        assert self.monkeypatch is not None
+        self.monkeypatch.setattr(helpers, "get_zha_gateway_proxy", lambda hass: proxy)
+
     def calls(self, domain: str, service: str) -> list[dict]:
         return [dict(c.data) for c in self.mocks[(domain, service)]]
 
 
 @pytest.fixture(params=["fake", "real"])
-async def world(request, hass: HomeAssistant, tmp_path) -> FakeWorld | RealWorld:
+async def world(request, hass: HomeAssistant, tmp_path, monkeypatch) -> FakeWorld | RealWorld:
     hass.config.config_dir = str(tmp_path)
-    return FakeWorld() if request.param == "fake" else RealWorld(hass)
+    return FakeWorld() if request.param == "fake" else RealWorld(hass, monkeypatch)
 
 
 # --- Hue ----------------------------------------------------------------------------------------------
@@ -226,6 +241,23 @@ async def test_zha_wait_ready_detects_the_join(world) -> None:
     assert not task.done()
     world.join(MAC, ("light.lamp",))
     assert await asyncio.wait_for(task, 2) is True
+
+
+async def test_zha_network_channel_is_none_when_it_cannot_be_read(world) -> None:
+    assert world.zha.network_channel() is None
+
+
+async def test_zha_network_channel(world) -> None:
+    world.set_zha_channel(15)
+    assert world.zha.network_channel() == 15
+    world.set_zha_channel(0)  # zigpy's "no channel set"
+    assert world.zha.network_channel() is None
+
+
+async def test_device_entities_expose_their_unique_id(world) -> None:
+    device = world.join(MAC)
+    world.add_entity("event.tap_button_1", device_id=device.id, unique_id=f"{MAC}-button_1")
+    assert [e.unique_id for e in world.ha.device_entities(device.id)] == [f"{MAC}-button_1"]
 
 
 async def test_zha_cluster_endpoint_falls_back_to_the_hue_light_endpoint(world) -> None:

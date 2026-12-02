@@ -33,6 +33,7 @@ from . import (
     bridge,
     dimmer_switch,
     green_power,
+    hue_tap,
     light,
     motion_sensor,
     other_remote,
@@ -43,11 +44,23 @@ from . import (
     tap_dial,
     wall_switch_module,
 )
-from .profile import MANUAL_PAIRING, Icons, Kind, Pairing, Profile, Remote, Sensitivity, device_kind, is_hue
+from .profile import (
+    MANUAL_PAIRING,
+    GreenPowerSwitch,
+    Icons,
+    Kind,
+    Pairing,
+    Profile,
+    Remote,
+    Sensitivity,
+    device_kind,
+    green_power_ieee,
+    is_hue,
+)
 from .registry import Registry, RegistryError
 
 FAMILIES: tuple[ModuleType, ...] = (
-    light, plug, dimmer_switch, smart_button, wall_switch_module, tap_dial, motion_sensor, green_power, bridge,
+    light, plug, dimmer_switch, smart_button, wall_switch_module, tap_dial, motion_sensor, hue_tap, green_power, bridge,
     other_remote, other_router, other_sensor,
 )
 
@@ -60,6 +73,6 @@ def all_hue_names() -> set[str]:
 
 
 __all__ = [
-    "FAMILIES", "MANUAL_PAIRING", "REGISTRY", "Icons", "Kind", "Pairing", "Profile", "Registry", "RegistryError",
-    "Remote", "Sensitivity", "all_hue_names", "device_kind", "is_hue",
+    "FAMILIES", "MANUAL_PAIRING", "REGISTRY", "GreenPowerSwitch", "Icons", "Kind", "Pairing", "Profile", "Registry",
+    "RegistryError", "Remote", "Sensitivity", "all_hue_names", "device_kind", "green_power_ieee", "is_hue",
 ]

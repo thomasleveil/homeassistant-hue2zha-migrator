@@ -36,6 +36,10 @@ class MockBackend:
         return self.present
 
     reachable = True  # False: the bridge has lost the device (zigbee_connectivity is not "connected")
+    channel: int | None = 11  # the Zigbee channel of the ZHA network (None: it cannot be read)
+
+    async def zigbee_channel(self):
+        return self.channel
 
     async def hue_device_reachable(self, item):
         return self.reachable

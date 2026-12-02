@@ -44,6 +44,8 @@ class Entity(Protocol):
     @property
     def domain(self) -> str: ...
     @property
+    def unique_id(self) -> str: ...
+    @property
     def translation_key(self) -> str | None: ...
     @property
     def device_class(self) -> str | None: ...
@@ -85,6 +87,9 @@ class ZhaGateway(Protocol):
 
     def device_ids_by_mac(self) -> dict[str, str]:
         """Every ZHA device: lower-case address -> Home Assistant device id."""
+
+    def network_channel(self) -> int | None:
+        """The Zigbee channel the ZHA network runs on; None when it cannot be read (ZHA not running)."""
 
     async def wait_ready(self, mac: str, timeout: float) -> bool:
         """Wait until the device is in ZHA with at least one entity (its interview is done)."""

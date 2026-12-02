@@ -81,8 +81,8 @@ def test_green_power_zha_low_battery_and_connectivity() -> None:
     plan = build_plan([_bridge(h)], zha_macs={norm_lamp_mac})
     items = {i["name"]: i for i in plan["items"].values()}
 
-    assert items["Tap"]["excluded"] and items["Tap"]["exclusion_reason"] == "green_power_unsupported"
-    assert items["Tap"]["state"] == "skipped" and items["Tap"]["pairing"]["method"] == "not_supported"
+    assert items["Tap"]["excluded"] and items["Tap"]["exclusion_reason"] == "hue_tap_opt_in"
+    assert items["Tap"]["state"] == "skipped" and items["Tap"]["pairing"]["method"] == "green_power_channel"
     assert items["Bedroom lamp"]["excluded"] and items["Bedroom lamp"]["exclusion_reason"] == "already_in_zha"
     assert "connectivity_issue" in items["Flaky"]["warnings"]
     assert "low_battery" in items["Weak button"]["warnings"]

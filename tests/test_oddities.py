@@ -166,9 +166,6 @@ def test_rdm004_shows_the_wall_switch_module_icon() -> None:
     assert icon_for("RDM004", "unknown_archetype", "button") == icon_for("RDM001", "unknown_archetype", "button")
 
 
-@pytest.mark.xfail(strict=True, reason="ZHA supports Green Power since Home Assistant 2026.11.0 and the installed "
-                   "zha-quirks ships a Hue Tap quirk (philips/hue_tap.py); the plan still excludes the Hue Tap as "
-                   "'Green Power: not supported by ZHA'")
 def test_hue_tap_is_not_excluded_as_unsupported_by_zha() -> None:
     h = HueHome()
     tap = h.tap("Tap", "Salon")

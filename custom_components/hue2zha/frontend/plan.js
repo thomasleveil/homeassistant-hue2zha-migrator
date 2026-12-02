@@ -66,7 +66,7 @@ export const PlanMixin = (Base) => class extends Base {
         <td data-label="${esc(t.col_room)}">${esc(it.room || t.none)}</td>
         <td data-label="${esc(t.col_kind)}">${esc(t.categories[it.category] || it.category)}<br><small>${esc(t.roles[it.role] || it.role)}</small></td>
         <td data-label="${esc(t.col_battery)}">${battery}</td>
-        <td data-label="${esc(t.col_state)}"><span class="state ${esc(it.state)}${timeout ? " timeout" : ""}">${esc(stateLabel)}</span>${orphan}${issueTag}${simTag}${it.error ? `<br><small class="err">${esc(it.error)}</small>` : ""}</td>
+        <td data-label="${esc(t.col_state)}"><span class="state ${esc(it.state)}${timeout ? " timeout" : ""}">${esc(stateLabel)}</span>${orphan}${issueTag}${simTag}${it.error ? `<br><small class="err">${esc((t.item_errors || {})[it.error_code] || it.error)}</small>` : ""}</td>
         <td class="actions">
           ${this._btn("up", "▲", { id, disabled: !can, tip: t.tips.up, why })}
           ${this._btn("down", "▼", { id, disabled: !can, tip: t.tips.down, why })}

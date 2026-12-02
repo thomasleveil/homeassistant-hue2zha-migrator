@@ -80,7 +80,7 @@ def test_no_two_profiles_claim_the_same_device() -> None:
     (_dev("XYZ123", None, kind="light", manufacturer="IKEA of Sweden"), "light", "light"),
     (_dev("SML001", kind="motion"), "motion_sensor", "motion_sensor"),
     (_dev("SML001", role="router", services=["light"]), "light", "light"),  # services decide first
-    (_dev("ZGPSWITCH", kind="green_power"), "green_power", "green_power"),
+    (_dev("ZGPSWITCH", kind="green_power"), "hue_tap", "hue_tap"),
     (_dev("RWL021", kind="green_power"), "green_power", "green_power"),  # green power whatever the model
     (_dev("XYZ123", kind="router"), "other_router", "router_other"),
     (_dev("XYZ123", kind="other"), "other_sensor", "sensor_other"),
@@ -110,6 +110,7 @@ def test_needs_gesture() -> None:
     gesture = {p.name: p.needs_gesture for p in PROFILES}
     assert gesture == {
         "light": False, "plug": False, "green_power": False,  # deleted from the bridge / not migrated
+        "hue_tap": True,  # the button of the ZHA channel, held 10 s
         "dimmer_switch": True, "smart_button": True, "wall_switch_module": True, "tap_dial": True,
         "motion_sensor": True, "other_remote": True, "bridge": True, "other_router": True, "other_sensor": True,
     }

@@ -99,7 +99,7 @@ class PlanItem(TypedDict):
     bridge: str  # Hue config entry id
     bridge_title: str
     hue_device_id: str
-    mac: str | None  # IEEE (or Green Power source id), lower case
+    mac: str | None  # IEEE, lower case; a Green Power device: its source id, which is its ZHA address
     name: str | None
     model_id: str | None
     product_name: str | None
@@ -111,7 +111,9 @@ class PlanItem(TypedDict):
     battery_state: str | None
     ha: HaView | None
     excluded: bool
-    exclusion_reason: str | None  # user | green_power_unsupported | already_in_zha
+    # user | already_in_zha | hue_tap_opt_in | hue_tap_unrecognized | green_power_not_handled
+    # (green_power_unsupported: plans stored by 0.9.2 and earlier)
+    exclusion_reason: str | None
     keep_last: bool  # moved to the end of the execution order
     warnings: list[str]  # low_battery, connectivity_issue, no_ha_device
     state: str  # one of plan.STATES

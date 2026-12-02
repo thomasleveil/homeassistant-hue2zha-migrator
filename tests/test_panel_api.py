@@ -74,7 +74,7 @@ async def test_plan_edit_and_auto_dry_run(hass: HomeAssistant, home: Path, fake_
     items = _by_name(plan)
     assert plan["backup_id"] is None
     assert items["Plafond salon"]["exclusion_reason"] == "already_in_zha"
-    assert items["Tap chambre"]["exclusion_reason"] == "green_power_unsupported"
+    assert items["Tap chambre"]["exclusion_reason"] == "hue_tap_unrecognized"
     assert items["Lampe chambre"]["ha"]["entity_ids"]
 
     msg = await _cmd(ws, "run/start")

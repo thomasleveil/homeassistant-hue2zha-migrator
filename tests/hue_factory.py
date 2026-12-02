@@ -89,9 +89,17 @@ class HueHome:
         return self._device(name, "SML001", "unknown_archetype", services=["motion"], room=room,
                             mac=self.mac(next(self._n)), battery=battery)
 
-    def tap(self, name, room):
+    def tap(self, name, room, *, source_id=None):
+        """A Hue Tap; its source id is in the range of the zha-quirks Hue Tap quirk (0x00400000-0x004FFFFF),
+        written the way the bridge writes it: four zero bytes, then the 32-bit id, most significant first."""
         return self._device(name, "ZGPSWITCH", "unknown_archetype", services=["button"] * 4, room=room,
-                            mac=f"00:00:00:00:00:f{self.bridge}:00:{next(self._n):02x}", gp=True)
+                            mac=source_id or f"00:00:00:00:00:4{self.bridge}:00:{next(self._n):02x}", gp=True)
+
+    def gp_switch(self, name, room, *, model="FOHSWITCH", manufacturer="PhilipsFoH"):
+        """A Green Power switch that is not a Hue Tap (Friends of Hue switch)."""
+        return self._device(name, model, "unknown_archetype", services=["button"] * 4, room=room,
+                            mac=f"00:00:00:00:01:7{self.bridge}:00:{next(self._n):02x}", gp=True,
+                            manufacturer=manufacturer)
 
     # --- scenes and behaviors (shape observed on a real bridge, 2026-11-30) -------------------------
     def svc(self, dev: dict, rtype: str) -> list[dict]:

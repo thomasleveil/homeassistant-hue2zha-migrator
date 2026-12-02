@@ -23,7 +23,8 @@ HA registries, with no assumption about the devices. Detailed design: [docs/desi
    pairing method by device type, name/area/entity_id carried over, buttons, sensor rules, scenes and
    automations to recreate). Move up/down or drag and drop, exclude, "keep last" (router lamps to
    keep on the Hue side for the mesh). Excluded by default: devices already in ZHA, Green Power
-   (Hue Tap). Low batteries: confirmation required.
+   switches. The Hue Tap is one you may include yourself (see "Hue Tap" below); the other Green Power
+   switches are not handled and stay on the bridge. Low batteries: confirmation required.
 3. **Run**, in two loops:
    - **per device**: a "Device N / M" card (icon, name, room, type, pairing method) with
      "Migrate this device" / "Skip", and the queue (done ✓ / next);
@@ -71,7 +72,8 @@ automations that were not recreated (e.g. "Leaving home") are listed.
 **Recreated Hue rules** (detail and covered/approximated status in `docs/design.md`): buttons
 (time slots, cycle by quick successive presses within a 2 s window and by double press, scene index
 shared by the remotes of the same lamps), RWL02x dimmers (On = slot/cycle, Off = toggle, +/− = 15 % step
-and hold, floor 3), Green Power Tap left on Hue (`hue_event`), `last_on`, `home_off`, scene cycle,
+and hold, floor 3), Green Power Tap left on Hue (`hue_event`) or migrated (its ZHA event entities,
+press only), `last_on`, `home_off`, scene cycle,
 motion sensors (brightness threshold, scene per slot including smart scenes with sunset, off delay
 per slot, lamps switched on by hand left alone, sensor groups). Rules disabled on Hue (wake-ups...)
 are listed as "disabled on Hue" and are never created.
@@ -99,8 +101,26 @@ matching button.
 a counter (`3/5 to migrate`), an "include / exclude all" checkbox (three states: checked, unchecked,
 or mixed when the room is partially selected) and a "Migrate only this room" button that excludes
 every other device. These shortcuts never touch devices that have already started nor those
-excluded by default (Green Power, already in ZHA); the selection is saved in the plan
-(`.storage/hue2zha`) and survives a restart.
+excluded by default (Green Power, already in ZHA): a Hue Tap is included only from its own row; the
+selection is saved in the plan (`.storage/hue2zha`) and survives a restart.
+
+### Hue Tap (Green Power)
+
+ZHA takes Green Power devices since Home Assistant 2026.11.0, and zha-quirks ships a Hue Tap quirk (four
+event entities, one per button, that report a press only). hue2zha can migrate a Tap, **on your choice
+only**: it is excluded by default and stays out of "select the whole room". Not tested on a real Tap.
+
+- The Tap joins only a ZHA network on **channel 11, 15, 20 or 25**: hue2zha reads the ZHA channel before
+  deleting the Tap from the bridge and refuses on any other channel, or when it cannot read it.
+- ZHA hears it only if the coordinator radio receives Green Power directly (ezsp, deconz or ziggurat) or
+  a router that forwards Green Power is in range (Home Assistant ZHA documentation).
+- Deleting it from the bridge does not reset it. To pair it, hold the button of the ZHA channel for
+  10 s: button 1 (one dot) for 11, 2 for 15, 3 for 20, 4 for 25 (zigbee2mqtt device page).
+- In ZHA it is found under the address built from its Green Power source id (zigpy's synthetic IEEE:
+  `00:00:00:00` then the source id), the same string the bridge shows as its source id.
+- Its automations fire on its event entities; a hold or a release in its Hue rule has no ZHA
+  equivalent and is listed in the notes. A Tap whose source id is outside the quirk's range
+  (0x00400000-0x004FFFFF) is kept out ("not recognized"); other Green Power switches are "not handled".
 
 ### Hue icons (optional)
 

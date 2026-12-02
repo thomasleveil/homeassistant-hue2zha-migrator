@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 
-from .profile import KINDS, MANUFACTURER_RESET, Pairing, Profile, device_kind
+from .profile import KINDS, MANUFACTURER_RESET, GreenPowerSwitch, Pairing, Profile, device_kind
 
 DEFAULT_MDI = "mdi:help-circle-outline"
 
@@ -152,6 +152,12 @@ class Registry:
     def off_button_toggles(self, model_id: str | None) -> bool:
         profile = self.remote_profile(model_id)
         return bool(profile and profile.remote and profile.remote.off_toggle)
+
+    def green_power_switch(self, model_id: str | None) -> GreenPowerSwitch | None:
+        """What ZHA makes of a Green Power switch of this model (exact model id); None: not handled."""
+        model = (model_id or "").upper()
+        return next((p.green_power for p in self.profiles
+                     if p.kind == "green_power" and p.green_power and model in p.models), None)
 
     def zha_trigger_to_check(self, model_id: str | None) -> bool:
         """The ZHA triggers of this remote are unknown or not validated on a real device yet."""

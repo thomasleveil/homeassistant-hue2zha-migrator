@@ -63,7 +63,7 @@ def context_from_backup(backup: dict, migrated: set[str]) -> dict:
     """Entity ids from the backup (Hue entities keep their ids: restore renames the ZHA ones to them).
     The real backend overrides it with the registries (ZHA device ids, ZHA entities)."""
     ctx: dict[str, Any] = {"light_entities": {}, "migrated": set(migrated), "zha_device_ids": {},
-                           "hue_device_ids": {}, "sensor_entities": {}}
+                           "hue_device_ids": {}, "sensor_entities": {}, "event_entities": {}}
     owner: dict[str, str] = {}
     rtype: dict[str, str] = {}
     for b in backup.get("bridges", []):
