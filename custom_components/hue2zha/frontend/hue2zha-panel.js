@@ -26,7 +26,7 @@ const I18N = {
     diag: "Problem? Diagnostic report", diag_export: "Export a diagnostic report", diag_pseudo: "Pseudonymize MAC/IEEE addresses, identifiers and IP addresses",
     diag_help: "Zip with the operation logs (config/hue2zha/logs), the plan, the state and the versions. Attach it to a GitHub issue or give it to an AI agent. Hue keys and tokens are never included.",
     busy: "Working…", close: "Close", backup_done: (id) => `Backup created: ${id}`,
-    errors: { no_hue: "No Philips Hue bridge available", bridge_unreachable: "Hue bridge unreachable", no_zha: "ZHA is not available",
+    errors: { confirm_skip_deleted: "Skipping needs a confirmation: the device is already deleted from the Hue bridge", no_hue: "No Philips Hue bridge available", bridge_unreachable: "Hue bridge unreachable", no_zha: "ZHA is not available",
               run_error: "Cannot run", plan_error: "Invalid change", unexpected: "Unexpected server error (see the Home Assistant log)",
               timeout: (s) => `No answer from Home Assistant after ${s} s`, unknown_command: "Home Assistant does not know this command: restart Home Assistant after updating hue2zha",
               unknown_error: "Server error (see the Home Assistant log)", unauthorized: "Administrator rights are required" },
@@ -146,7 +146,7 @@ const I18N = {
     diag: "Un problème ? Rapport de diagnostic", diag_export: "Exporter un rapport de diagnostic", diag_pseudo: "Pseudonymiser les adresses MAC/IEEE, identifiants et adresses IP",
     diag_help: "Zip avec le journal des opérations (config/hue2zha/logs), le plan, l'état et les versions. Joignez-le à une issue GitHub ou donnez-le à un agent IA. Les clés Hue et jetons n'y figurent jamais.",
     busy: "En cours…", close: "Fermer", backup_done: (id) => `Sauvegarde créée : ${id}`,
-    errors: { no_hue: "Aucun bridge Philips Hue disponible", bridge_unreachable: "Bridge Hue injoignable", no_zha: "ZHA n'est pas disponible",
+    errors: { confirm_skip_deleted: "Passer demande une confirmation : l'appareil est déjà supprimé du bridge Hue", no_hue: "Aucun bridge Philips Hue disponible", bridge_unreachable: "Bridge Hue injoignable", no_zha: "ZHA n'est pas disponible",
               run_error: "Lancement impossible", plan_error: "Modification refusée", unexpected: "Erreur inattendue du serveur (voir le journal de Home Assistant)",
               timeout: (s) => `Pas de réponse de Home Assistant après ${s} s`, unknown_command: "Home Assistant ne connaît pas cette commande : redémarrez Home Assistant après la mise à jour de hue2zha",
               unknown_error: "Erreur du serveur (voir le journal de Home Assistant)", unauthorized: "Droits administrateur nécessaires" },
@@ -263,7 +263,8 @@ const RUN_I18N = {
     recap_title: (done, n) => `Batch finished: ${done} / ${n} device(s)`, recap_stopped: "stopped on request",
     recap_created: (n) => `Created (${n})`, recap_adopted: (n) => `Adopted (${n})`, recap_left: (n) => `Left as is (${n})`,
     recap_none: "No automation to create for these devices.", recap_existing: "existing",
-    recap_reasons: { conflict: "an automation of yours already uses this remote, and differs: kept, nothing replaced or disabled",
+    recap_reasons: { not_loaded: "written, then refused by Home Assistant when automations were reloaded: see the Home Assistant log",
+      conflict: "an automation of yours already uses this remote, and differs: kept, nothing replaced or disabled",
                      different: "the automation already in Home Assistant was changed: kept as is",
                      helpers_missing: "helpers missing: to create from the review" },
     recap_review: "Review the automations",
@@ -350,8 +351,28 @@ const RUN_I18N = {
       not_waiting: "only while waiting for the pairing", no_review: "no automation to validate", review: "validate the automations first (Create or Later)",
       confirm_remove_required: "the deletion from the Hue bridge must be confirmed", running: "a device is being migrated: wait for it",
       helpers_missing: "the helpers of the automation are missing", not_started: "click Start first", failed_device: "a device failed: Retry or Skip it first" },
-    err_help: { helpers_missing: "Click Create again: the panel creates the missing helpers first.", confirm_remove_required: "Click “Migrate this device” and confirm the deletion.", running: "Wait for the current device.", review: "Create the automations or click Later." },
+    err_help: { confirm_skip_deleted: "This device is already deleted from the Hue bridge: use the Skip button again and confirm.", helpers_missing: "Click Create again: the panel creates the missing helpers first.", confirm_remove_required: "Click “Migrate this device” and confirm the deletion.", running: "Wait for the current device.", review: "Create the automations or click Later." },
     states: { configured: "settings restored" },
+    skip_title: (name) => `“${name}” is already off the Hue bridge`,
+    skip_deleted_msg: (name) => `“${name}” is already deleted from the Hue bridge. If you skip it, it will be in neither network (Hue or ZHA) until you pair it to ZHA by hand.`,
+    skip_anyway: "Skip anyway", skip_cancel: "Cancel",
+    orphan: "deleted from Hue, not in ZHA", requeue: "Put back in the queue",
+    issues_title: (n) => `To check (${n})`, issues_short: "to check", issues_recap: (n) => `Devices to check (${n})`,
+    issues: {
+      entity_ids_manual: (i) => `Entity IDs to rename by hand: ${(i.ids || []).join(", ")}`,
+      entity_id_conflicts: (i) => `Entity ID not restored, already used: ${(i.pairs || []).map((x) => `${x.from} → ${x.to}`).join(", ")}`,
+      name_not_applied: (i) => `Name not applied: expected “${i.expected}”`,
+      area_not_applied: (i) => `Area not applied: expected “${i.expected}”`,
+      settings_failed: (i) => `Hue settings not written: ${i.error}`,
+      settings_mismatch: (i) => `Settings read back different from the backup: ${(i.names || []).join(", ")}`,
+      light_state_not_restored: (i) => `Light state not restored: ${i.error}`,
+      rules_not_loaded: (i) => `Automations not loaded: ${(i.ids || []).join(", ")}`,
+    },
+    where_hue: "The device is still on the Hue bridge: nothing was deleted. Retry, or Skip to leave it on Hue.",
+    where_removed: "The device is already deleted from the Hue bridge and not in ZHA yet. Retry to continue its pairing; if you skip it, it will be in neither network.",
+    done_n: (n) => `${n} done`, all_done: (n, m) => `${n} / ${m} done`,
+    tips_more: { skip_ok: "Skip this device: it stays deleted from the Hue bridge and is not paired to ZHA", skip_cancel: "Close, the device stays in the queue",
+      requeue: "Put this device back in the migration queue: it resumes where it stopped" },
   },
   fr: {
     start: "Lancer", skip: "Passer", retry: "Réessayer",
@@ -370,7 +391,8 @@ const RUN_I18N = {
     recap_title: (done, n) => `Lot terminé : ${done} / ${n} appareil(s)`, recap_stopped: "arrêté à votre demande",
     recap_created: (n) => `Créées (${n})`, recap_adopted: (n) => `Adoptées (${n})`, recap_left: (n) => `Laissées telles quelles (${n})`,
     recap_none: "Aucune automatisation à créer pour ces appareils.", recap_existing: "existante",
-    recap_reasons: { conflict: "une de vos automatisations utilise déjà cette télécommande, et diffère : gardée, rien remplacé ni désactivé",
+    recap_reasons: { not_loaded: "écrite, puis refusée par Home Assistant au rechargement des automatisations : voir le journal de Home Assistant",
+      conflict: "une de vos automatisations utilise déjà cette télécommande, et diffère : gardée, rien remplacé ni désactivé",
                      different: "l'automatisation déjà dans Home Assistant a été modifiée : gardée telle quelle",
                      helpers_missing: "entrées d'aide manquantes : à créer depuis la révision" },
     recap_review: "Réviser les automatisations",
@@ -457,8 +479,28 @@ const RUN_I18N = {
       not_waiting: "seulement pendant l'attente de l'appairage", no_review: "aucune automatisation à valider", review: "validez d'abord les automatisations (Créer ou Plus tard)",
       confirm_remove_required: "la suppression du bridge Hue doit être confirmée", running: "un appareil est en cours de migration : attendez-le",
       helpers_missing: "les entrées d'aide de l'automatisation manquent", not_started: "cliquez d'abord Lancer", failed_device: "un appareil a échoué : réessayez-le ou passez-le" },
-    err_help: { helpers_missing: "Cliquez à nouveau Créer : le panneau crée d'abord les entrées d'aide manquantes.", confirm_remove_required: "Cliquez « Migrer cet appareil » et confirmez la suppression.", running: "Attendez la fin de l'appareil en cours.", review: "Créez les automatisations ou cliquez Plus tard." },
+    err_help: { confirm_skip_deleted: "Cet appareil est déjà supprimé du bridge Hue : cliquez à nouveau Passer et confirmez.", helpers_missing: "Cliquez à nouveau Créer : le panneau crée d'abord les entrées d'aide manquantes.", confirm_remove_required: "Cliquez « Migrer cet appareil » et confirmez la suppression.", running: "Attendez la fin de l'appareil en cours.", review: "Créez les automatisations ou cliquez Plus tard." },
     states: { configured: "réglages repris" },
+    skip_title: (name) => `« ${name} » n'est déjà plus sur le bridge Hue`,
+    skip_deleted_msg: (name) => `« ${name} » est déjà supprimé du bridge Hue. Si vous le passez, il ne sera dans aucun des deux réseaux (Hue ou ZHA) tant que vous ne l'aurez pas appairé à ZHA à la main.`,
+    skip_anyway: "Passer quand même", skip_cancel: "Annuler",
+    orphan: "supprimé de Hue, pas dans ZHA", requeue: "Remettre dans la file",
+    issues_title: (n) => `À vérifier (${n})`, issues_short: "à vérifier", issues_recap: (n) => `Appareils à vérifier (${n})`,
+    issues: {
+      entity_ids_manual: (i) => `Entity ID à renommer à la main : ${(i.ids || []).join(", ")}`,
+      entity_id_conflicts: (i) => `Entity ID non repris, déjà utilisé : ${(i.pairs || []).map((x) => `${x.from} → ${x.to}`).join(", ")}`,
+      name_not_applied: (i) => `Nom non appliqué : « ${i.expected} » attendu`,
+      area_not_applied: (i) => `Pièce non appliquée : « ${i.expected} » attendue`,
+      settings_failed: (i) => `Réglages Hue non écrits : ${i.error}`,
+      settings_mismatch: (i) => `Réglages relus différents de la sauvegarde : ${(i.names || []).join(", ")}`,
+      light_state_not_restored: (i) => `État de la lampe non rétabli : ${i.error}`,
+      rules_not_loaded: (i) => `Automatisations non chargées : ${(i.ids || []).join(", ")}`,
+    },
+    where_hue: "L'appareil est toujours sur le bridge Hue : rien n'a été supprimé. Réessayez, ou passez-le pour le laisser sur Hue.",
+    where_removed: "L'appareil est déjà supprimé du bridge Hue et pas encore dans ZHA. Réessayez pour reprendre son appairage ; si vous le passez, il ne sera dans aucun des deux réseaux.",
+    done_n: (n) => `${n} fait(s)`, all_done: (n, m) => `${n} / ${m} fait(s)`,
+    tips_more: { skip_ok: "Passer cet appareil : il reste supprimé du bridge Hue et n'est pas appairé à ZHA", skip_cancel: "Fermer, l'appareil reste dans la file",
+      requeue: "Remettre cet appareil dans la file de migration : il reprend là où il s'était arrêté" },
   },
 };
 // Audit of a backup vs current Home Assistant, and the idempotent actions (never a second automation on a remote).
@@ -535,6 +577,8 @@ for (const extra of [RUN_I18N, AUDIT_I18N]) for (const lang of Object.keys(extra
   }
 }
 
+for (const lang of Object.keys(I18N)) { Object.assign(I18N[lang].tips, I18N[lang].tips_more); delete I18N[lang].tips_more; }
+
 // Optional iconset hass-hue-icons (https://github.com/arallsopp/hass-hue-icons, CC BY-NC-SA 4.0,
 // installed separately by the user, never shipped here): use `hue:` icons when it is registered.
 const hueIconsLoaded = () => Boolean(window.customIcons && window.customIcons.hue);
@@ -545,7 +589,7 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 // Long operations (bridge GET, backup file) get a longer client-side timeout.
 const ERR_ACTIONS = { plan_in_progress: "reset_plan", run_active: "reset_plan", no_backup: "backup", low_battery_ack: "goto_ack",
   failed_device: "goto_current", not_current: "goto_current", mid_step: "goto_current", running: "goto_run",
-  review: "goto_run", confirm_remove_required: "goto_run" };
+  review: "goto_run", confirm_remove_required: "goto_run", confirm_skip_deleted: "goto_current" };
 const LONG = new Set(["backup/create", "backup/import", "audit/run", "audit/apply", "plan/generate", "run/start", "run/migrate", "run/rules_apply", "rules/list", "rules/create", "device/settings"]);
 
 class Hue2ZhaPanel extends HTMLElement {
@@ -570,9 +614,16 @@ class Hue2ZhaPanel extends HTMLElement {
       if (r) e.dataTransfer.setData("text/plain", r.dataset.id);
     });
     root.addEventListener("dragover", (e) => e.preventDefault());
-    root.addEventListener("keydown", (e) => { if (e.key === "Escape" && this._batchDlg) this._closeBatch(); });
+    root.addEventListener("keydown", (e) => this._onKey(e));
+    // the layout follows the panel's own width (the sidebar takes room too), not the window's
+    if (typeof ResizeObserver !== "undefined") this._ro = new ResizeObserver(() => this._fit());
     root.addEventListener("drop", (e) => this._onDrop(e));
   }
+
+  connectedCallback() { if (this._ro) this._ro.observe(this); }
+
+  // Phone layout under 640 px of panel width: stacked table rows, 44 px targets (attribute `compact`).
+  _fit() { this.toggleAttribute("compact", this.clientWidth > 0 && this.clientWidth < 640); }
 
   set hass(hass) {
     const first = !this._hass;
@@ -602,6 +653,7 @@ class Hue2ZhaPanel extends HTMLElement {
   }
 
   disconnectedCallback() {
+    if (this._ro) this._ro.disconnect();
     if (this._unsub) this._unsub();
     clearInterval(this._timer);
     this._timer = null;
@@ -719,23 +771,85 @@ class Hue2ZhaPanel extends HTMLElement {
       + (elsewhere.length ? esc(this.t.only_room_elsewhere(elsewhere.length, elsewhere.map((id) => items[id].name).join(", "))) : ""));
   }
 
-  async _start() {
-    if (!this._dry) { this._openBatch(true); return; }  // real: the batch dialog is the only confirmation
+  async _start(opener) {
+    if (!this._dry) { this._openBatch(true, opener); return; }  // real: the batch dialog is the only confirmation
     await this._call("run/start", { dry_run: true }, { busy: "start" });
   }
 
   // Real mode: ONE in-panel dialog per batch (Thomas: a native confirm per device, with 50 devices, is a
   // pain; and it does not follow the theme). It lists the devices; then they chain without asking again.
-  _openBatch(start) {
+  // Focus goes to Cancel, never to a button that deletes (a stray Enter must not migrate the batch). From
+  // "Migrate this device" (start = false) the one-device choice is the primary one.
+  _openBatch(start, opener) {
     const st = this._state, ids = st.to_migrate || st.execution_order || [];
     if (!ids.length) return;
     this._batchDlg = { start, ids, step: false };
-    this._render();
-    const ok = this.shadowRoot.querySelector('.modal [data-act="batch_ok"]');
-    if (ok) ok.focus();
+    this._openModal(opener, "batch_cancel");
   }
 
-  _closeBatch() { this._batchDlg = null; this._render(); }
+  _closeBatch() { this._batchDlg = null; this._skipDlg = null; this._render(); this._focusOpener(); }
+
+  // --- modal dialogs: focus on open, trap, Escape, focus back to the opener ---------------------------
+  _ref(el) {
+    const q = (v) => String(v).replace(/["\\]/g, "\\$&");
+    const sel = `${el.tagName.toLowerCase()}[data-act="${q(el.dataset.act)}"]${el.dataset.id ? `[data-id="${q(el.dataset.id)}"]` : ""}`;
+    return { sel, idx: [...this.shadowRoot.querySelectorAll(sel)].indexOf(el) };
+  }
+
+  _byRef(r) { return r && r.idx >= 0 ? this.shadowRoot.querySelectorAll(r.sel)[r.idx] : null; }
+
+  _openModal(opener, focusAct) {
+    this._openerRef = opener && opener.dataset && opener.dataset.act ? this._ref(opener) : null;
+    this._render();
+    const first = this.shadowRoot.querySelector(`.modal [data-act="${focusAct}"]`);
+    if (first) first.focus();
+  }
+
+  _focusOpener() {
+    const r = this._openerRef; this._openerRef = null;
+    if (!r) return;
+    let el = this._byRef(r);
+    if (!el || el.disabled) {  // the opener is gone (the device moved on): land on the run section
+      el = this.shadowRoot.getElementById("run");
+      if (el) el.setAttribute("tabindex", "-1");
+    }
+    if (el) el.focus({ preventScroll: true });
+  }
+
+  _onKey(e) {
+    const m = this.shadowRoot.querySelector(".modal");
+    if (!m) return;
+    if (e.key === "Escape") { e.preventDefault(); this._closeBatch(); return; }
+    if (e.key !== "Tab") return;
+    const f = [...m.querySelectorAll('button, input, select, a[href]')].filter((x) => !x.disabled && x.getClientRects().length);
+    if (!f.length) return;
+    const cur = this.shadowRoot.activeElement, i = f.indexOf(cur);
+    if (e.shiftKey ? i <= 0 : i === f.length - 1 || i < 0) { e.preventDefault(); (e.shiftKey ? f[f.length - 1] : f[0]).focus(); }
+  }
+
+  _skip(id, opener) {
+    if (!this._itemCtl(id, "skip").deleted) return this._call("run/skip", { item_id: id }, { busy: `skip:${id}` });
+    this._skipDlg = { id };  // already off Hue: skipping leaves the device in neither network, so it is confirmed
+    this._openModal(opener, "skip_cancel");
+    return undefined;
+  }
+
+  async _skipOk() {
+    const d = this._skipDlg;
+    if (!d) return;
+    this._closeBatch();
+    await this._call("run/skip", { item_id: d.id, confirm_deleted: true }, { busy: `skip:${d.id}` });
+  }
+
+  _skipDialog() {
+    const d = this._skipDlg;
+    if (!d) return "";
+    const t = this.t, it = this._item(d.id);
+    if (!it) return "";
+    return `<div class="modal-backdrop" data-act="skip_cancel"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="skip-title" aria-describedby="skip-msg">
+      <h2 id="skip-title">${esc(t.skip_title(it.name))}</h2><p id="skip-msg">${esc(t.skip_deleted_msg(it.name))}</p>
+      <div class="buttons">${this._btn("skip_cancel", t.skip_cancel, { tip: t.tips.skip_cancel, cls: "primary" })}${this._btn("skip_ok", t.skip_anyway, { id: d.id, tip: t.tips.skip_ok })}</div></div></div>`;
+  }
 
   async _batchOk(mode) {
     const dlg = this._batchDlg;
@@ -761,8 +875,9 @@ class Hue2ZhaPanel extends HTMLElement {
       return `<li class="batch-item"><ha-icon icon="${esc(iconOf(it))}"></ha-icon> <b>${esc(it.name)}</b> <small>${esc([it.room, it.model_id].filter(Boolean).join(" · "))}</small>
         <span class="tag ${it.needs_user_action ? "human" : ""}">${esc(!["pending", "backup_done"].includes(it.state) ? t.batch_resume : it.needs_user_action ? t.batch_gesture : t.batch_auto)}</span></li>`; }).join("");
     const n = dlg.ids.length;
-    const buttons = n > 1
-      ? this._btn("batch_ok", t.batch_all(n), { id: "all", tip: t.tips.batch_all, cls: "primary danger" }) + this._btn("batch_ok", t.batch_one(first.name), { id: "one", tip: t.tips.batch_one })
+    const all = this._btn("batch_ok", t.batch_all(n), { id: "all", tip: t.tips.batch_all, cls: dlg.start ? "primary danger" : "" });
+    const one = this._btn("batch_ok", t.batch_one(first.name), { id: "one", tip: t.tips.batch_one, cls: dlg.start ? "" : "primary danger" });
+    const buttons = n > 1 ? (dlg.start ? all + one : one + all)
       : this._btn("batch_ok", t.batch_single, { id: "one", tip: t.tips.batch_all, cls: "primary danger" });
     return `<div class="modal-backdrop" data-act="batch_cancel"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="batch-title">
       <h2 id="batch-title">${esc(t.batch_title(n))}</h2><p>${esc(t.batch_intro)}</p>
@@ -788,11 +903,14 @@ class Hue2ZhaPanel extends HTMLElement {
       up: () => this._call("plan/move", { item_id: id, delta: -1 }, { busy: `up:${id}` }),
       down: () => this._call("plan/move", { item_id: id, delta: 1 }, { busy: `down:${id}` }),
       details: () => { this._open.has(id) ? this._open.delete(id) : this._open.add(id); this._render(); },
-      start: () => this._start(),
-      migrate: () => this._migrate(),
+      start: () => this._start(el),
+      migrate: () => this._migrate(el),
       stop: () => this._call("run/stop", {}, { busy: "stop" }),
       batch_ok: () => this._batchOk(id),
       batch_cancel: () => { if (!el.classList.contains("modal-backdrop") || ev.target === el) this._closeBatch(); },
+      skip_cancel: () => { if (!el.classList.contains("modal-backdrop") || ev.target === el) this._closeBatch(); },
+      skip_ok: () => this._skipOk(),
+      requeue: () => this._call("plan/flags", { item_id: id, excluded: false }, { busy: `requeue:${id}` }),
       batch_stop: () => this._call("run/batch_stop", {}, { busy: "batch_stop" }),
       gesture_done: () => this._call("run/gesture_done", {}, { busy: "gesture_done" }),
       rules_apply: () => this._applyRules(),
@@ -803,7 +921,7 @@ class Hue2ZhaPanel extends HTMLElement {
       audit_run: () => this._runAudit(),
       audit_plan: () => this._call("plan/generate", { backup_id: this._auditId() }, { busy: "audit_plan" }),
       reapply: () => this._reapply(),
-      skip: () => this._call("run/skip", { item_id: id }, { busy: `skip:${id}` }),
+      skip: () => this._skip(id, el),
       retry: () => this._call("run/retry", { item_id: id }, { busy: `retry:${id}` }),
       end_simulation: () => this._call("run/end_simulation", {}, { busy: "end_simulation" }),
       reset_plan: () => this._resetPlan(),
@@ -845,9 +963,9 @@ class Hue2ZhaPanel extends HTMLElement {
 
   // Real mode: the single click on "Migrate this device" is the confirmation of the deletion from the
   // bridge (checked again by the server). The pairing gesture needs no click: it is detected.
-  async _migrate() {
+  async _migrate(opener) {
     const v = this._runView(), mig = v.c("migrate");
-    if (!v.dry && v.run.status === "ready" && !v.run.batch) { this._openBatch(false); return; }  // real: one dialog for the batch
+    if (!v.dry && v.run.status === "ready" && !v.run.batch) { this._openBatch(false, opener); return; }  // real: one dialog for the batch
     await this._call("run/migrate", { confirm_remove: Boolean(mig.confirm_remove) }, { busy: "migrate" });  // wait again, simulation
   }
 
@@ -1008,9 +1126,9 @@ class Hue2ZhaPanel extends HTMLElement {
       const rows = a.devices.map((d) => {
         const diff = d.settings.filter((x) => x.status !== "identical"), same = d.settings.length - diff.length;
         return `<tr><td><ha-icon icon="${esc(iconOf(d))}"></ha-icon> ${esc(d.name.backup)} ${this._auditTag(d.status)}<br><small>${esc(d.hue_name)}${d.room ? ` · ${esc(d.room)}` : ""}</small></td>
-          <td>${esc(t.audit_where[d.where] || d.where)}${d.still_on_hue && d.where === "zha" ? ` <span class="tag warn">${esc(t.audit_where.hue)}</span>` : ""}</td>
-          <td>${this._auditField(d.name)}</td><td>${this._auditField(d.area)}</td>
-          <td>${same ? `<small>${esc(t.audit_settings_ok(same))}</small>` : ""}${diff.map((x) => `<div><small>${esc(x.name)}${t.colon} ${esc(x.ha ?? "—")} → ${esc(x.backup)}</small> ${this._auditTag(x.status)}</div>`).join("")}</td></tr>`;
+          <td data-label="${esc(t.audit_cols.where)}">${esc(t.audit_where[d.where] || d.where)}${d.still_on_hue && d.where === "zha" ? ` <span class="tag warn">${esc(t.audit_where.hue)}</span>` : ""}</td>
+          <td data-label="${esc(t.audit_cols.name)}">${this._auditField(d.name)}</td><td data-label="${esc(t.audit_cols.area)}">${this._auditField(d.area)}</td>
+          <td data-label="${esc(t.audit_cols.settings)}">${same ? `<small>${esc(t.audit_settings_ok(same))}</small>` : ""}${diff.map((x) => `<div><small>${esc(x.name)}${t.colon} ${esc(x.ha ?? "—")} → ${esc(x.backup)}</small> ${this._auditTag(x.status)}</div>`).join("")}</td></tr>`;
       }).join("");
       const extra = [...a.extra.automations.map((x) => `automation ${x}`), ...a.extra.scenes.map((x) => `scene ${x}`)];
       body = `<p>${esc(t.audit_devices)}${t.colon} ${esc(t.audit_summary(a.summary.devices))}${Object.keys(a.summary.rules).length ? ` · ${esc(t.audit_rules)}${t.colon} ${esc(t.audit_summary(a.summary.rules))}` : ""}</p>
@@ -1122,6 +1240,26 @@ class Hue2ZhaPanel extends HTMLElement {
     return `<section class="empty ${env.can_backup ? "soft" : ""}">${lines}</section>`;
   }
 
+  _issueText(i) {
+    const f = this.t.issues[i.code];
+    try { return f ? f(i) : String(i.code); } catch (_e) { return String(i.code); }
+  }
+
+  // What the restore left undone, in plain words (text and icon, never colour alone).
+  _issues(it) {
+    const list = it.issues || [];
+    if (!list.length) return "";
+    return `<div class="issues"><b><ha-icon icon="mdi:alert-circle-outline"></ha-icon> ${esc(this.t.issues_title(list.length))}</b>
+      <ul>${list.map((i) => `<li>${esc(this._issueText(i))}</li>`).join("")}</ul></div>`;
+  }
+
+  // Where the failed device is: nothing was deleted yet (still on Hue), or it is already off the bridge.
+  _where(it) {
+    const t = this.t, step = ["check_backup", "remove_from_hue", "permit_join", "wait_join", "restore", "settings", "rules", "verify"].indexOf(it.failed_step);
+    if (it.removed_from_hue || step > 1) return t.where_removed;
+    return step >= 0 ? t.where_hue : "";
+  }
+
   _steps(item) {
     const t = this.t;
     return item.steps.map((s) => `<li>${esc((t.steps[s.code] || (() => s.code))(s.params))}</li>`).join("");
@@ -1167,25 +1305,31 @@ class Hue2ZhaPanel extends HTMLElement {
       const reason = it.exclusion_reason ? `<span class="tag">${esc(t.reasons[it.exclusion_reason] || it.exclusion_reason)}</span>` : "";
       const battery = it.battery != null ? `${it.battery}\u00a0%` : t.none;
       const sim = st.simulation && st.simulation.items[id];
+      const timeout = st.run.status === "timeout" && st.run.current === id && it.state === "waiting_pairing";  // the row follows the run status
+      const stateLabel = timeout ? t.run_status.timeout : t.states[it.state] || it.state;
+      const orphan = it.orphan ? `<br><span class="tag orphan"><ha-icon icon="mdi:alert-octagon-outline"></ha-icon> ${esc(t.orphan)}</span>` : "";
+      const nIssues = (it.issues || []).length;
+      const issueTag = nIssues ? `<br><span class="tag issue"><ha-icon icon="mdi:alert-circle-outline"></ha-icon> ${esc(t.issues_title(nIssues))}</span>` : "";
       const simTag = sim && sim.state !== it.state ? ` <span class="tag sim" title="${esc(t.tips.sim_tag)}">${t.sim_tag}${t.colon} ${esc(t.states[sim.state] || sim.state)}</span>` : "";
       const ic = itemCtl[id];
+      const requeue = it.orphan ? this._btn("requeue", t.requeue, { id, disabled: locked, tip: t.tips.requeue, why: this._why("run_in_progress_edit") }) : "";
       const runBtns = ic && (started || it.state === "failed") ? `
           ${it.state === "failed" ? this._btn("retry", t.retry, { id, disabled: !ic.retry.enabled, tip: t.tips.retry, why: this._why(ic.retry.reason) }) : ""}
           ${this._btn("skip", t.skip, { id, disabled: !ic.skip.enabled, tip: t.tips.skip, why: this._why(ic.skip.reason) })}` : "";
       return `${head}<tr data-id="${esc(id)}" draggable="${can}" class="${exec.has(id) ? "" : "dim"} ${st.run.current === id ? "current" : ""}">
         <td title="${esc(can ? t.drag : why)}">${can ? "☰ " : ""}${pos[id] || t.none}</td>
-        <td><ha-icon class="dev" icon="${esc(iconOf(it))}"></ha-icon> <b>${esc(it.name)}</b><br><small>${esc(it.model_id)} · ${esc(it.bridge_title)}</small> ${warn} ${reason}</td>
-        <td>${esc(it.room || t.none)}</td>
-        <td>${esc(t.categories[it.category] || it.category)}<br><small>${esc(t.roles[it.role] || it.role)}</small></td>
-        <td>${battery}</td>
-        <td><span class="state ${esc(it.state)}">${esc(t.states[it.state] || it.state)}</span>${simTag}${it.error ? `<br><small class="err">${esc(it.error)}</small>` : ""}</td>
+        <td><ha-icon class="dev" icon="${esc(iconOf(it))}"></ha-icon> <b>${esc(it.name)}</b><br><small>${esc(it.model_id)} · ${esc(it.bridge_title)}</small> ${warn} ${reason}${this._issues(it)}</td>
+        <td data-label="${esc(t.col_room)}">${esc(it.room || t.none)}</td>
+        <td data-label="${esc(t.col_kind)}">${esc(t.categories[it.category] || it.category)}<br><small>${esc(t.roles[it.role] || it.role)}</small></td>
+        <td data-label="${esc(t.col_battery)}">${battery}</td>
+        <td data-label="${esc(t.col_state)}"><span class="state ${esc(it.state)}${timeout ? " timeout" : ""}">${esc(stateLabel)}</span>${orphan}${issueTag}${simTag}${it.error ? `<br><small class="err">${esc(it.error)}</small>` : ""}</td>
         <td class="actions">
           ${this._btn("up", "▲", { id, disabled: !can, tip: t.tips.up, why })}
           ${this._btn("down", "▼", { id, disabled: !can, tip: t.tips.down, why })}
           ${this._box("excluded", t.excluded, { checked: it.excluded, disabled: !can, tip: t.tips.excluded, why, attrs: `data-id="${esc(id)}"` })}
           ${this._box("keep_last", t.keep_last, { checked: it.keep_last, disabled: !can, tip: t.tips.keep_last, why, attrs: `data-id="${esc(id)}"` })}
           ${this._btn("details", t.details, { id, tip: t.tips.details })}
-          ${runBtns}
+          ${runBtns}${requeue}
         </td></tr>
         ${this._open.has(id) ? `<tr class="details"><td></td><td colspan="6"><ol>${this._steps(it)}</ol></td></tr>` : ""}`;
     }).join("");
@@ -1355,7 +1499,8 @@ class Hue2ZhaPanel extends HTMLElement {
           ? cta
           : `<div class="warn">${esc(v.run.wait && v.run.wait.stopped ? t.stopped_msg : t.timeout_msg(cur))}</div>${this._rowRetry(v, cur, s)}`;
       } else if (s.status === "failed" && cur) {
-        detail = `<div class="err">${esc(t.failed_msg(this._stepLabel(s.code), cur.error))}</div>${this._rowRetry(v, cur, s)}`;
+        const where = this._where(cur);
+        detail = `<div class="err">${esc(t.failed_msg(this._stepLabel(s.code), cur.error))}</div>${where ? `<div class="where"><ha-icon icon="mdi:map-marker-outline"></ha-icon> ${esc(where)}</div>` : ""}${this._rowRetry(v, cur, s)}`;
       }
       const human = s.human ? `<span class="tag human">${esc(t.human[s.human])}</span>` : "";
       const auto = s.auto ? `<span class="tag auto">${esc(t.auto[s.auto] || s.auto)}</span>` : "";
@@ -1382,7 +1527,7 @@ class Hue2ZhaPanel extends HTMLElement {
         <div><div class="dc-name">${esc(cur.name)}</div>
           <small>${esc(cur.room || t.no_room)} · ${esc(kind)} · ${esc(cur.model_id || "")} · ${t.pairing_label}${t.colon} ${esc(method)}</small></div>
         ${this._btn("goto_current", `<ha-icon icon="mdi:table-search"></ha-icon>`, { tip: t.tips.goto_current })}</div>
-      ${intro}
+      ${intro}${this._issues(cur)}
       ${v.run.status === "review" ? "" : `<div class="buttons">${this._actions(v)}</div>`}
       ${this._stepper(v, cur)}
       ${v.run.status === "review" ? this._review(v) : ""}
@@ -1395,8 +1540,11 @@ class Hue2ZhaPanel extends HTMLElement {
       const it = this._item(id);
       if (!it) return "";
       const mark = cls === "done" ? (it.state === "skipped" ? "mdi:debug-step-over" : "mdi:check") : "";
-      return `<span class="chip ${cls} ${esc(it.state)}" title="${esc(`${it.name} — ${t.states[it.state] || it.state}`)}">
-        ${mark ? `<ha-icon icon="${mark}"></ha-icon>` : ""}<ha-icon class="dev" icon="${esc(iconOf(it))}"></ha-icon>${esc(it.name)}</span>`;
+      const bad = cls === "done" && (it.issues || []).length, orphan = cls === "done" && it.orphan;
+      const note = orphan ? t.orphan : bad ? t.issues_short : "";
+      return `<span class="chip ${cls} ${esc(it.state)}${bad ? " has-issues" : ""}${orphan ? " orphan" : ""}" title="${esc(`${it.name} — ${t.states[it.state] || it.state}${note ? `, ${note}` : ""}`)}">
+        ${mark ? `<ha-icon icon="${mark}"></ha-icon>` : ""}<ha-icon class="dev" icon="${esc(iconOf(it))}"></ha-icon>${esc(it.name)}
+        ${note ? `<small class="chip-note"><ha-icon class="issue-icon" icon="${orphan ? "mdi:alert-octagon-outline" : "mdi:alert-circle-outline"}"></ha-icon> ${esc(note)}</small>` : ""}</span>`;
     };
     const next = v.pr.next.slice(0, 8).map((id) => chip(id, "next")).join("") + (v.pr.next.length > 8 ? `<span class="chip">${t.more_n(v.pr.next.length - 8)}</span>` : "");
     const done = v.pr.done.slice(-8).map((id) => chip(id, "done")).join("");
@@ -1442,8 +1590,11 @@ class Hue2ZhaPanel extends HTMLElement {
     const t = this.t, r = b.rules || { created: [], adopted: [], left: [] };
     const row = (x, why) => `<li><b>${esc(x.device)}</b> — ${esc(x.alias || x.id)}${x.existing ? ` <small>(${esc(t.recap_existing)}${t.colon} <code>${esc(x.existing)}</code>)</small>` : ""}${why ? `<div><small>${esc(why)}</small></div>` : ""}</li>`;
     const group = (title, list, cls, why) => list.length ? `<div class="recap-group ${cls}"><h4>${esc(title)}</h4><ul>${list.map((x) => row(x, why && why(x))).join("")}</ul></div>` : "";
-    const any = r.created.length + r.adopted.length + r.left.length;
+    const any = r.created.length + r.adopted.length + r.left.length, iss = b.issues || [];
+    const issues = iss.length ? `<div class="recap-group issues"><h4><ha-icon icon="mdi:alert-circle-outline"></ha-icon> ${esc(t.issues_recap(iss.length))}</h4>
+      <ul>${iss.map((d) => `<li><b>${esc(d.device)}</b><ul>${(d.issues || []).map((i) => `<li>${esc(this._issueText(i))}</li>`).join("")}</ul></li>`).join("")}</ul></div>` : "";
     return `<div class="batch-recap" role="status"><h3>${esc(t.recap_title(b.done, b.total))}${b.stopped ? ` <small>— ${esc(t.recap_stopped)}</small>` : ""}</h3>
+      ${issues}
       ${any ? group(t.recap_left(r.left.length), r.left, "left", (x) => t.recap_reasons[x.reason] || x.reason)
         + group(t.recap_created(r.created.length), r.created, "created") + group(t.recap_adopted(r.adopted.length), r.adopted, "adopted")
         : `<p class="hint">${esc(t.recap_none)}</p>`}
@@ -1472,7 +1623,8 @@ class Hue2ZhaPanel extends HTMLElement {
     return `<div class="run-bar ${v.dry ? "sim" : "real"}" role="status">
       <div class="mode-banner ${v.dry ? "sim" : "real"}">${v.dry ? t.banner_sim : t.banner_real}</div>
       <div class="bar-line"><b>${esc(t.run_status[v.run.status] || v.run.status)}</b>
-        <progress max="${v.pr.total || 1}" value="${done}"></progress> ${done} / ${v.pr.total}
+        <progress max="${v.pr.total || 1}" value="${done}" aria-label="${esc(t.all_done(done, v.pr.total))}"></progress>
+        ${cur && v.run.status !== "done" ? `${esc(t.device_n(v.pr.index || "?", v.pr.total))} · ${esc(t.done_n(done))}` : esc(t.all_done(done, v.pr.total))}
         ${v.run.batch ? `<span class="tag">${esc(t.batch_progress(Math.min(v.run.batch.total, v.run.batch.ids.filter((i) => ["restored", "skipped"].includes((this._item(i) || {}).state)).length + 1), v.run.batch.total))}</span>` : ""}
         ${cur && v.run.status !== "done" ? `· <ha-icon class="dev" icon="${esc(iconOf(cur))}"></ha-icon> <b>${esc(cur.name)}</b> <span class="minis">${mini}</span>
           ${active ? `<small>${esc(this._stepLabel(active.code))}</small>` : ""} ${v.run.status === "running" ? this._countdown(v.run) : ""}` : ""}
@@ -1519,8 +1671,11 @@ class Hue2ZhaPanel extends HTMLElement {
   _render() {
     if (!this._hass) return;
     const t = this.t;
+    this._fit();
+    const ae = this.shadowRoot.activeElement;
+    const keep = ae && ae.closest && ae.closest(".modal") && ae.dataset.act ? this._ref(ae) : null;  // a state push must not drop focus out of an open dialog
     const body = this._state
-      ? this._emptySection() + this._runBar() + this._backupSection() + this._planSection() + this._runSection() + this._auditSection() + this._diagSection() + this._batchDialog()
+      ? this._emptySection() + this._runBar() + this._backupSection() + this._planSection() + this._runSection() + this._auditSection() + this._diagSection() + this._batchDialog() + this._skipDialog()
       : `<p><span class="spinner"></span> ${t.busy}</p>`;
     const toasts = this._toasts.map((x) => `<div class="toast ${x.kind}" role="${x.kind === "error" ? "alert" : "status"}">
       <span>${x.html}</span><button class="x" data-act="close_toast" data-id="${x.id}" title="${esc(t.tips.close)}" aria-label="${esc(t.tips.close)}">×</button></div>`).join("");
@@ -1608,6 +1763,30 @@ class Hue2ZhaPanel extends HTMLElement {
       ul.notes { margin: 4px 0; font-size: 13px; } .ok-msg { color: color-mix(in srgb, var(--h2z-ok) 55%, var(--h2z-text)); font-weight: bold; }
       .minis .mini ha-icon { --mdc-icon-size: 16px; color: color-mix(in srgb, var(--h2z-text) 50%, var(--h2z-card)); } .minis .mini.done ha-icon { color: var(--h2z-ok); } .minis .mini.failed ha-icon { color: var(--h2z-err); }
       .minis .mini.timeout ha-icon { color: var(--h2z-warn); } .minis .spinner.big { width: 10px; height: 10px; border-width: 2px; }
+      /* touch targets: 24 px at least (WCAG 2.2 SC 2.5.8), 44 px on a phone */
+      button { min-height: 24px; min-width: 24px; } input[type=checkbox] { width: 24px; height: 24px; margin: 0 4px 0 0; vertical-align: middle; }
+      /* what the restore left undone, where the device is, deleted-but-not-paired devices: text and icon, never colour alone */
+      .tag.orphan, .tag.issue { font-size: 13px; line-height: 1.5; display: inline-block; margin-top: 2px; }
+      .tag.orphan { background: color-mix(in srgb, var(--h2z-err) 20%, var(--h2z-card)); border-color: var(--h2z-err); font-weight: bold; }
+      .tag.issue { background: color-mix(in srgb, var(--h2z-warn) 22%, var(--h2z-card)); border-color: var(--h2z-warn); }
+      .tag ha-icon { --mdc-icon-size: 14px; vertical-align: -3px; }
+      .issues, .where { margin: 6px 0; padding: 6px 10px; border-radius: 6px; font-size: 14px; color: var(--h2z-text); font-weight: normal; }
+      .issues { border-left: 4px solid var(--h2z-warn); background: color-mix(in srgb, var(--h2z-warn) 14%, var(--h2z-card)); }
+      .where { border-left: 4px solid var(--h2z-info); background: color-mix(in srgb, var(--h2z-info) 16%, var(--h2z-card)); }
+      .issues ul { margin: 4px 0 0; padding-left: 20px; } .issues ha-icon, .where ha-icon { --mdc-icon-size: 18px; vertical-align: -4px; }
+      .chip.has-issues, .chip.orphan { border: 1px solid var(--h2z-warn); } .chip.orphan { border-color: var(--h2z-err); }
+      .chip-note { font-size: 12px; margin-left: 4px; } .chip-note ha-icon { --mdc-icon-size: 14px; }
+      .recap-group.issues { margin-bottom: 6px; } .recap-group.issues ul ul { margin: 2px 0; }
+      section#run:focus { outline: none; }
+      /* phone: panel narrower than 640 px (the attribute is set from the panel's own width) */
+      :host([compact]) { padding: 8px; overflow-wrap: anywhere; } :host([compact]) section { padding: 8px 10px; }
+      :host([compact]) table, :host([compact]) thead, :host([compact]) tbody, :host([compact]) tr, :host([compact]) td { display: block; }
+      :host([compact]) thead { display: none; } :host([compact]) tr { padding: 6px 0; border-bottom: 1px solid var(--divider-color, color-mix(in srgb, var(--h2z-text) 15%, transparent)); }
+      :host([compact]) td { border-bottom: 0; padding: 2px 6px; } :host([compact]) td[data-label]::before { content: attr(data-label) " : "; font-weight: bold; }
+      :host([compact]) button { min-height: 44px; min-width: 44px; }
+      :host([compact]) .run-bar .bar-actions button:not([data-act="goto_run"]) { display: none; } :host([compact]) .bar-line progress { width: 80px; }
+      :host([compact]) .toasts { left: 8px; right: 8px; max-width: none; } :host([compact]) .modal { width: calc(100% - 16px); max-height: 92vh; }
+      :host([compact]) .buttons > label { flex: 1 1 100%; min-width: 0; } :host([compact]) select, :host([compact]) label.file input { width: 100%; max-width: 100%; box-sizing: border-box; } :host([compact]) .dc-head { flex-wrap: wrap; } :host([compact]) .buttons { display: flex; flex-wrap: wrap; gap: 4px; }
     </style>
     <h1>${t.title}</h1><p>${t.intro}</p>
     <p class="hint">${hueIconsLoaded() ? t.icons_hue : t.icons_mdi}</p>
@@ -1615,9 +1794,16 @@ class Hue2ZhaPanel extends HTMLElement {
     <div class="toasts">${toasts}</div>`;
     // `indeterminate` is a property only (no HTML attribute).
     this.shadowRoot.querySelectorAll("input[data-indeterminate]").forEach((b) => { b.indeterminate = true; });
-    // Follow the device being processed: scroll to its row once each time it changes.
+    if (keep) { const el = this._byRef(keep) || this.shadowRoot.querySelector('.modal [data-act$="_cancel"]'); if (el) el.focus({ preventScroll: true }); }
+    // Follow the device being processed: scroll once each time it changes, to the instruction block when a
+    // gesture is needed (the row of the table is far from it), else to its row.
     const run = this._state?.run;
-    if (run && run.current && !["idle", "done"].includes(run.status)) this._scrollTo(run.current);
+    if (run && run.current && !["idle", "done"].includes(run.status)) {
+      const cta = this.shadowRoot.querySelector("section#run .cta");
+      if (cta && !keep) {
+        if (this._lastCta !== run.current) { this._lastCta = this._lastScrolled = run.current; this.dataset.scrolledTo = "cta"; cta.scrollIntoView({ block: "center" }); }
+      } else if (!cta) this._scrollTo(run.current);
+    }
     if (this.shadowRoot.querySelector("[data-deadline]") && !this._timer) this._timer = setInterval(() => this._tick(), 1000);
   }
 }

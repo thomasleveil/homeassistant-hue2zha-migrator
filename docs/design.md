@@ -65,13 +65,34 @@ pending → backup_done → removing_from_hue → waiting_pairing → joined_zha
 Chaque transition est vérifiée (table `TRANSITIONS`), horodatée et rejouable :
 - `backup_done` : la sauvegarde référencée par le plan existe et contient l'appareil.
 - `removing_from_hue` : si l'appareil n'est plus sur le bridge, on ne refait pas la suppression.
+  Avant le DELETE, dans cet ordre : (1) une lampe ou une prise Hue que le bridge ne joint plus
+  (`zigbee_connectivity` ≠ `connected`) n'est **pas** supprimée (`hue_unreachable`) : le bridge la
+  réinitialise en lui parlant, injoignable elle resterait liée au réseau Hue ; les appareils à
+  réinitialiser à la main (télécommandes, capteurs) ne sont pas concernés ; (2) l'appairage ZHA est
+  ouvert (`zha.permit`) : s'il échoue, rien n'est supprimé. L'appareil supprimé (ou trouvé absent)
+  porte `removed_from_hue`.
 - `waiting_pairing` → `joined_zha` : on constate la présence de l'IEEE (= MAC Hue) dans ZHA ;
   si elle y est déjà, on avance sans rien faire.
 - `configured` : nom, zone, entity_ids appliqués (entités secondaires renommées d'après l'appareil),
   puis réglages Hue écrits (avec relecture).
 - `restored` : automatisations créées ou reportées, vérification faite.
 Au redémarrage de HA, une exécution en cours repasse en « attend votre clic » (`paused_reason:
-restart`) : jamais de reprise automatique sans l'utilisateur.
+restart`) : jamais de reprise automatique sans l'utilisateur. Le lot en cours est abandonné quel que
+soit le statut où il s'était arrêté (attente, délai dépassé, échec) : la suppression suivante est
+reconfirmée.
+
+« Passer » un appareil déjà supprimé du bridge et pas encore vu dans ZHA le laisserait dans aucun des
+deux réseaux : `run/skip` exige alors `confirm_deleted: true` (sinon `confirm_skip_deleted`), et
+l'appareil est marqué `orphan`. Le réinclure (lui seul ou sa pièce) le remet dans la file : il est
+ré-appairé sans nouvelle suppression. « Réessayer » après l'appairage ne rouvre pas le réseau et ne
+remet pas une seconde fois l'état de la lampe lu avant le DELETE.
+
+À la fin d'un appareil, ce que la reprise a laissé à faire est calculé (`issues.collect`) et rangé
+dans `item.issues`, puis dans le récapitulatif du lot (`last_batch.issues`) : `entity_ids_manual`,
+`entity_id_conflicts`, `name_not_applied`, `area_not_applied`, `light_state_not_restored`,
+`settings_failed` (l'écriture d'un réglage a échoué : l'appareil reste migré), `settings_mismatch`
+(valeur relue différente de la valeur écrite), `rules_not_loaded` (automatisation écrite puis refusée
+par Home Assistant au rechargement).
 
 ## Plan par défaut (modifiable)
 
@@ -88,7 +109,8 @@ Power (Hue Tap : ZHA ne les gère pas, hypothèse à revérifier selon la versio
 appareils non Zigbee (absents du plan).
 
 Avertissements : pile faible (niveau < 5 %, seuil unique pour tous les types d'appareils ; l'état Hue `low`/`critical` ne compte que si le niveau est inconnu) — confirmation
-obligatoire avant de lancer ; `connectivity_issue` ; appareil absent du registre HA Hue
+obligatoire avant de lancer ; `connectivity_issue` (tout statut Hue autre que `connected` :
+`connectivity_issue`, `disconnected`, `unidirectional_incoming`) ; appareil absent du registre HA Hue
 (rien à reprendre côté HA).
 
 L'utilisateur peut monter/descendre un appareil, exclure/réinclure, marquer « garder à la
@@ -123,7 +145,8 @@ sont calculés par `runner.progress()` et envoyés au panneau dans l'état.
 
 - `wait_join` : détection par événements (`EVENT_DEVICE_REGISTRY_UPDATED`,
   `EVENT_ENTITY_REGISTRY_UPDATED`) : appareil ZHA portant la MAC + au moins une entité, puis 3 s
-  (`SETTLE`) pour laisser ZHA créer les autres. Délai 300 s → statut `timeout` (journalisé en
+  (`SETTLE`) pour laisser ZHA créer les autres. Délai 250 s (`JOIN_TIMEOUT`, jamais plus long que la
+  fenêtre d'appairage ZHA de 254 s, `PERMIT_DURATION`) → statut `timeout` (journalisé en
   *warning*, pas en erreur) ; « Relancer l'appairage » rouvre l'appairage sans re-supprimer ; ce bouton (et « Réessayer » pour une étape en échec) est aussi sur la ligne de l'étape, avec le geste du modèle.
 - `restore` (t480u) : l'état de la lampe (allumée/éteinte, luminosité, couleur : `color_temp_kelvin` ou
   `xy_color`) est lu sur l'entité Hue juste avant la suppression (`light_state`, gardé dans
@@ -210,9 +233,9 @@ de la proposition), **impossible** (signalé, rien n'est écrit).
 | Bouton : `recall_single(_extended)` | scène, ou `last_on` = `light.turn_on` sans données (HA rallume avec le dernier état) ; `with_off` = bascule | couvert |
 | Bouton : `scene_cycle_extended` | allumé → scène suivante de la liste, éteint → reprend à la première (`scene_cycle_restart_approx`). Index propre au bouton (`hue2zha <bouton> index cycle`) quand la liste diffère des créneaux, pour ne pas décaler l'index partagé des autres télécommandes | approché (reprise à la première : constat de Thomas sur le Tap séjour, non documenté par Hue) |
 | Bouton resté sur Hue (Tap Green Power…) | déclencheur `hue_event` (appareil HA trouvé par identifiant Hue dans le registre) ; seules les lampes migrées sont pilotées, le bridge garde les autres | couvert |
-| Règle de capteur : créneaux, extinction après N min | mouvement sur n'importe quel capteur (service_group : tous ses capteurs) → scène du créneau ; extinction quand chaque capteur est sans mouvement depuis le délai du créneau courant ; mode `queued` | couvert |
-| Capteur et lampes allumées à la main | input_boolean « allumé par le capteur » : le capteur n'allume que si tout est éteint (et sombre), n'éteint que ce qu'il a allumé ; remis à zéro quand tout est éteint à la main (`motion_manual_lights`) | approché (comportement Hue documenté, non vérifié ici) |
-| Pré-extinction (avertissement avant extinction) | 30 s avant l'extinction (délai > 30 s, extinction par `light.turn_off`), si les lampes ont été allumées par le capteur : luminosité divisée par 2, plancher 3 (déclencheur `pre_off_N`). Un mouvement pendant ces 30 s rappelle la scène du créneau en cours ; hors pré-extinction, un mouvement sur une lampe déjà allumée par le capteur ne change rien. Constaté sous Hue : une mise à jour de la lampe 30 s avant chaque extinction (t479u) ; que ce soit une baisse de moitié est une hypothèse | approché |
+| Règle de capteur : créneaux, extinction après N min | mouvement sur n'importe quel capteur (service_group : tous ses capteurs) → scène du créneau ; extinction quand chaque capteur est sans mouvement depuis le délai du créneau courant (temps écoulé depuis le dernier changement du capteur revenu au calme en dernier), vérifié à la fin de chaque minuterie (`no_motion_N`) et au début de chaque créneau (`slot_start`, quand les délais diffèrent) : avec des créneaux 08:00 (4 min) et 23:00 (2 min), un mouvement fini à 22:57 éteint à 23:00, avec les étapes d'extinction du créneau courant, une seule fois ; mode `queued` | couvert |
+| Capteur et lampes allumées à la main | input_boolean « allumé par le capteur » : le capteur n'allume que si aucune lampe de la règle n'est allumée (une lampe coupée au mur, `unavailable`, ne bloque pas) et qu'il fait sombre, n'éteint que ce qu'il a allumé ; remis à zéro quand plus aucune n'est allumée (éteinte à la main ou coupée) (`motion_manual_lights`) | approché (comportement Hue documenté, non vérifié ici) |
+| Pré-extinction (avertissement avant extinction) | 30 s avant l'extinction (délai > 30 s, extinction par `light.turn_off`), si les lampes ont été allumées par le capteur : luminosité divisée par 2, plancher 3 (déclencheur `pre_off_N` du délai du créneau courant, ou début de créneau ; une seule fois, celle du capteur revenu au calme en dernier). Un mouvement pendant ces 30 s rappelle la scène du créneau en cours ; hors pré-extinction, un mouvement sur une lampe déjà allumée par le capteur ne change rien. Constaté sous Hue : une mise à jour de la lampe 30 s avant chaque extinction (t479u) ; que ce soit une baisse de moitié est une hypothèse | approché |
 | Réveil (wake-up), désactivé sur Hue | automatisation générée `disabled` : heure + jours, minimum puis fondu jusqu'à `end_brightness` en `fade_in_duration`, extinction après `turn_lights_off_after` ; listée, jamais créée ; style « sunrise » sans couleurs (`wake_up_sunrise_approx`) | listé |
 | Règles désactivées sur Hue (tous types) | générées avec `disabled`, hors revue d'exécution, jamais créées (`hue_rule_disabled`) | listé |
 | Quitter le domicile (recette, présence) | non recréé : listé dans les restes du bridge (`leaving_home_unsupported`) | non couvert |
@@ -224,18 +247,27 @@ Avant d'écrire, chaque automatisation générée est comparée à ce qui existe
 - **même id** → identique (rien à faire) ou différente (« Mettre à jour », diff YAML affiché) ;
 - **autre automatisation déclenchée par la même télécommande** (déclencheur `device`, `zha_event`
   par `device_id` ou IEEE, entrée de blueprint = id de l'appareil ZHA ; ex. faites à la main
-  `hue2zha_bouton_bureau`, blueprint `hue2zha_variateur_bureau`) → **conflit** : rien n'est écrit
-  sans choix. « Adopter » garde la vôtre telle quelle (comptée comme faite), « Mettre à jour » la
-  réécrit sous **son** id avec **vos** entrées d'aide (même rôle reconnu par la fin du nom :
-  `…_index_scene`, `…_fenetre_cycle`), « Remplacer » écrit la générée et **désactive** (sans
-  supprimer) les autres. Deux automatisations ou plus sur la même télécommande sont signalées ;
+  `hue2zha_bouton_bureau`, blueprint `hue2zha_variateur_bureau`) ou, pour un capteur, déclenchée
+  par le même `binary_sensor` (déclencheur `state`, `trigger:` ancien format compris) **et** qui
+  pilote une lampe de la règle (nommée dans ses actions ou dans une scène qu'elle rappelle ; une
+  simple notification n'est pas un conflit) → **conflit** : rien n'est écrit sans choix. Une
+  automatisation désactivée (éteinte, ex. après « Remplacer ») est listée mais ne fait pas de
+  conflit, et n'est jamais adoptée. « Adopter » garde la vôtre telle quelle (comptée comme faite),
+  « Mettre à jour » la réécrit sous **son** id avec **vos** entrées d'aide (même rôle reconnu par
+  la fin du nom : `…_index_scene`, `…_fenetre_cycle`) ; jamais une automatisation de blueprint
+  (son `use_blueprint` serait perdu) ni quand deux automatisations actives tirent déjà sur la
+  télécommande (`update_blocked` : `blueprint` / `several`, seuls Adopter / Remplacer restent).
+  « Remplacer » écrit la générée et **désactive** (sans supprimer) les autres. Deux
+  automatisations actives ou plus sur la même télécommande sont signalées ;
 - **scènes** : les entités ajoutées par l'utilisateur (ex. lampe corner) sont conservées par
   Créer / Mettre à jour ; « Remplacer » les liste dans la confirmation avant de les retirer.
   Les écarts d'attributs sont affichés (tolérance luminosité ±1, kelvin ±10, xy ±0,002).
 
 Dans la boucle interne, un conflit ne bloque pas : rien n'est écrit pour cette automatisation,
 l'appareil finit avec `rules.status = conflict`, et le choix se fait dans « Automatisations des
-appareils migrés ». Relancer donne les mêmes fichiers (même id, `_write_by_id`).
+appareils migrés ». Relancer donne les mêmes fichiers (même id, `_write_by_id`). Après le
+rechargement, seules les automatisations chargées par Home Assistant (entité présente et non
+`unavailable`) sont dans `created` ; celles qu'il a rejetées sont dans `not_loaded`.
 
 ### Audit d'une sauvegarde (même ancienne)
 

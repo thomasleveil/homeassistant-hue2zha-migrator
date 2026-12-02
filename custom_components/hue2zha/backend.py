@@ -17,11 +17,11 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from .backup import backup_contains
+from .const import PERMIT_DURATION
 from .oplog import LoggingHueApi, OpLog
 from .settings import motion_sensitivity_option, powerup_writes
 
 _LOGGER = logging.getLogger(__name__)
-PERMIT_DURATION = 254
 SETTLE = 3.0  # after the first entity appears, let ZHA create the others before restoring
 HUE_LIGHT_ENDPOINT = 11  # Hue bulbs expose their light clusters on endpoint 11
 # Hue-only entities with no ZHA counterpart (their role moves elsewhere): never "to do by hand".
@@ -58,6 +58,13 @@ class HABackend:
     async def hue_device_present(self, item: dict) -> bool:
         devices = await self._api(item).request("get", "clip/v2/resource/device")
         return any(d.get("id") == item["hue_device_id"] for d in devices)
+
+    async def hue_device_reachable(self, item: dict) -> bool:
+        """The bridge talks to the device right now (zigbee_connectivity "connected"). A device with no
+        connectivity resource is not called unreachable: nothing says it is."""
+        services = await self._api(item).request("get", "clip/v2/resource/zigbee_connectivity")
+        status = next((s.get("status") for s in services if (s.get("owner") or {}).get("rid") == item["hue_device_id"]), None)
+        return status in (None, "connected")
 
     async def remove_from_hue(self, item: dict) -> None:
         await self._api(item).request("delete", f"clip/v2/resource/device/{item['hue_device_id']}")
@@ -242,13 +249,16 @@ class HABackend:
                  if e.domain == "automation" and e.platform == "automation"}
         for a in automations:  # not loaded yet (or never reloaded): the id HA will give it
             autos.setdefault(a.get("id"), None)
+        # turned off (or rejected at load: unavailable) = does not fire; not loaded: the audit reads initial_state
+        enabled = {a.get("id"): st.state == "on" for a in automations
+                   if autos.get(a.get("id")) and (st := self.hass.states.get(autos[a.get("id")])) is not None}
         states = {s.entity_id for s in self.hass.states.async_all(
             ("input_number", "input_boolean", "input_datetime", "input_text", "input_select"))}
         zha = {e.entry_id for e in self.hass.config_entries.async_entries("zha")}  # not the Hue device of the same MAC
         aliases = {mac.lower(): d.id for d in dr.async_get(self.hass).devices.values() if d.config_entries & zha
                    for kind, mac in d.connections if kind == dr.CONNECTION_ZIGBEE}
         return {"automations": automations, "scenes": scenes, "states": states, "automation_entities": autos,
-                "device_aliases": aliases}
+                "device_aliases": aliases, "automation_enabled": enabled}
 
     async def create_rules(self, proposals: list[dict], modes: dict[str, str] | None = None) -> dict:
         """Scenes to scenes.yaml, automations to automations.yaml, then reload both (same files and reloads
@@ -271,10 +281,12 @@ class HABackend:
             if mode == "keep":  # batch default for a hand-made / edited one (t478u): untouched, reported
                 kept.append(p["id"])
                 continue
-            if mode == "adopt":
-                adopted[p["id"]] = next((a["id"] for a in row["automations"]), None)
+            live = next((a["id"] for a in row["automations"] if a.get("enabled", True)), None)
+            if mode == "adopt" and live:  # never a turned-off one: it does not fire
+                adopted[p["id"]] = live
                 continue
-            if row["status"] == "conflict" and mode not in ("update", "replace"):
+            # update refused on a blueprint automation or with two enabled ones (audit `update_blocked`): Replace
+            if row["status"] == "conflict" and (mode not in ("update", "replace") or (mode == "update" and row.get("update_blocked"))):
                 conflicts.append(p["id"])
                 continue
             q = adapt(p, row, snapshot, "replace" if mode == "replace" else "update")
@@ -301,7 +313,17 @@ class HABackend:
         for entity_id in disable:  # two automations on the same remote would both fire
             with self._ha_call("ha_api", "automation.turn_off", input={"entity_id": entity_id}):
                 await self.hass.services.async_call("automation", "turn_off", {"entity_id": entity_id}, blocking=True)
-        return {"created": [c["id"] for c in configs], "scenes": [sc["id"] for sc in scenes], "adopted": adopted,
+        # written is not loaded: a config Home Assistant rejects is dropped at reload (or left unavailable)
+        ent_reg = er.async_get(self.hass)
+        loaded = set()
+        for c in configs:
+            eid = ent_reg.async_get_entity_id("automation", "automation", c["id"])
+            st = self.hass.states.get(eid) if eid else None
+            if st is not None and st.state != "unavailable":
+                loaded.add(c["id"])
+        return {"created": [c["id"] for c in configs if c["id"] in loaded],
+                "not_loaded": [c["id"] for c in configs if c["id"] not in loaded],
+                "scenes": [sc["id"] for sc in scenes], "adopted": adopted,
                 "conflicts": conflicts, "disabled": disable, "kept": kept}
 
     def _device_name_area(self, device: dr.DeviceEntry | None) -> tuple[str | None, str | None]:

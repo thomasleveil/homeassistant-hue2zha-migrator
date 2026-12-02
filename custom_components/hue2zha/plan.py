@@ -31,6 +31,8 @@ TRANSITIONS: dict[str, set[str]] = {
 TERMINAL = {"restored", "skipped"}
 EDITABLE = {"pending", "skipped"}
 MANUAL_PAIRING = {"reset_button_back", "reset_button_battery", "manufacturer_reset"}
+# zigbee_connectivity statuses of a device the bridge cannot talk to (anything but "connected")
+UNREACHABLE = {"connectivity_issue", "disconnected", "unidirectional_incoming"}
 
 
 class PlanError(ValueError):
@@ -167,7 +169,7 @@ def _item(bridge: dict, dev: dict, zha_macs: set[str], threshold: int) -> dict:
         item["state"] = "skipped"
     if _low_battery(dev, threshold):
         item["warnings"].append("low_battery")
-    if dev.get("zigbee_status") == "connectivity_issue":
+    if dev.get("zigbee_status") in UNREACHABLE:  # one warning: the bridge cannot reset what it cannot reach
         item["warnings"].append("connectivity_issue")
     if not ha and category != "green_power":
         item["warnings"].append("no_ha_device")
@@ -275,6 +277,7 @@ def set_flags(plan: dict, item_id: str, *, excluded: bool | None = None, keep_la
         elif not excluded and item["state"] == "skipped":
             transition(item, "pending", note="included by user")
             item["exclusion_reason"] = None
+            item.pop("orphan", None)  # back in the queue: paired again, the bridge no longer has it
     return plan
 
 
@@ -328,7 +331,8 @@ def _apply(plan: dict, ids: list[str], *, excluded: bool) -> list[str]:
     changed = []
     for item_id in ids:
         item = plan["items"][item_id]
-        if _selectable(item) and item["excluded"] != excluded:
+        # a device skipped during the run is "skipped" without being excluded: including puts it back too
+        if _selectable(item) and (item["excluded"] != excluded or (not excluded and item["state"] == "skipped")):
             set_flags(plan, item_id, excluded=excluded)
             changed.append(item_id)
     return changed

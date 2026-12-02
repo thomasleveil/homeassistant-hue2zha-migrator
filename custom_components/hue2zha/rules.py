@@ -17,6 +17,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
+import slugify as unicode_slug  # python-slugify, a Home Assistant core requirement
 import yaml
 
 BUTTON_SCRIPT = "67d9395b-4403-42cc-b5f0-740b699d67c6"
@@ -593,55 +594,45 @@ class _Gen:
         slot_var = {"variables": {"slot": slot_template(starts) if len(starts) > 1 else "0"}}
         owner = self.helper(f"hue2zha {(b.get('metadata') or {}).get('name') or b['id']}", "allumé par le capteur",
                             "input_boolean", {"icon": "mdi:motion-sensor"})
-        all_off = {"condition": "state", "entity_id": ents, "state": "off"}
+        # "no light of the rule is on": a lamp cut at the wall (unavailable, unknown) does not block the rule
+        none_on = {"condition": "not", "conditions": [self.any_on(targets)]}
         on_choose = [{"conditions": [{"condition": "template", "value_template": f"{{{{ slot | int == {i} }}}}"}],
                       "sequence": steps}
                      for i, ts in enumerate(timeslots) if (steps := self.event_steps(ts.get("on_motion") or {}, lights, allowed, notes))]
         trig_ent = motion_ents[0] if len(motion_ents) == 1 else motion_ents
         triggers = [{"trigger": "state", "entity_id": trig_ent, "to": "on", "id": "motion"}]
-        motion_if: dict = {"if": [all_off, *dark_cond],
+        motion_if: dict = {"if": [none_on, *dark_cond],
                            "then": [{"choose": on_choose}, {"action": "input_boolean.turn_on", "target": {"entity_id": owner}}]}
         branches = [{"conditions": [{"condition": "trigger", "id": "motion"}], "sequence": [slot_var, motion_if]}]
-        pre_off: list[int | None] = [None] * len(timeslots)  # per slot: seconds without motion before the pre-extinction
-        by_delay: dict[int, list[int]] = {}
-        for i, ts in enumerate(timeslots):
-            after = ((ts.get("on_no_motion") or {}).get("after") or {}).get("minutes")
-            if after is not None:
-                by_delay.setdefault(after, []).append(i)
-        for after, idxs in by_delay.items():
-            tid = f"no_motion_{after}"
-            triggers.append({"trigger": "state", "entity_id": trig_ent, "to": "off", "for": {"minutes": after}, "id": tid})
-            steps = []
-            for i in idxs:
-                nm = timeslots[i].get("on_no_motion") or {}
-                steps.append((i, self.event_steps(nm, lights, allowed, notes) or self.off(targets)))
-            same = all(s == steps[0][1] for _, s in steps)
-            off = steps[0][1] if same else [{"choose": [
-                {"conditions": [{"condition": "template", "value_template": f"{{{{ slot | int == {i} }}}}"}], "sequence": s}
-                for i, s in steps]}]
-            branches.append({"conditions": [{"condition": "trigger", "id": tid}], "sequence": [
-                slot_var,
-                {"condition": "state", "entity_id": motion_ents, "state": "off"},
-                {"condition": "state", "entity_id": owner, "state": "on"},
-                {"condition": "template", "value_template": f"{{{{ slot | int in {idxs} }}}}"},
-                *off,
-                {"action": "input_boolean.turn_off", "target": {"entity_id": owner}}]})
-            if after * 60 > PRE_OFF and ents and all(st.get("action") == "light.turn_off" for _, ss in steps for st in ss):
-                wait = after * 60 - PRE_OFF
-                for i in idxs:
-                    pre_off[i] = wait
-                pid = f"pre_off_{after}"
-                triggers.append({"trigger": "state", "entity_id": trig_ent, "to": "off", "for": {"seconds": wait}, "id": pid})
-                branches.append({"conditions": [{"condition": "trigger", "id": pid}], "sequence": [
-                    slot_var,
-                    {"condition": "state", "entity_id": motion_ents, "state": "off"},
-                    {"condition": "state", "entity_id": owner, "state": "on"},
-                    {"condition": "template", "value_template": f"{{{{ slot | int in {idxs} }}}}"},
-                    {"repeat": {"for_each": ents, "sequence": [{
-                        "if": [{"condition": "template", "value_template": "{{ is_state(repeat.item, 'on') }}"}],
-                        "then": [{"action": "light.turn_on", "target": {"entity_id": "{{ repeat.item }}"},
-                                  "data": {"brightness": "{{ [(state_attr(repeat.item, 'brightness') | int(0)) // 2, "
-                                                         f"{PRE_OFF_FLOOR}] | max }}}}", "transition": 1}}]}]}}]})
+        # per slot: delay without motion (s), its off steps, and the wait before its pre-extinction (s)
+        delays: list[int | None] = []
+        offs: list[list[dict]] = []
+        for ts in timeslots:
+            nm = ts.get("on_no_motion") or {}
+            after = (nm.get("after") or {}).get("minutes")
+            delays.append(after * 60 if after is not None else None)
+            offs.append((self.event_steps(nm, lights, allowed, notes) or self.off(targets)) if after is not None else [])
+        pre_off: list[int | None] = [
+            d - PRE_OFF if d is not None and d > PRE_OFF and ents and all(st.get("action") == "light.turn_off" for st in off)
+            else None for d, off in zip(delays, offs, strict=True)]
+        no_motion_ids: list[str] = []
+        for d in dict.fromkeys(d for d in delays if d is not None):  # one timer per distinct delay (and its pre-extinction)
+            no_motion_ids.append(f"no_motion_{d // 60}")
+            triggers.append({"trigger": "state", "entity_id": trig_ent, "to": "off", "for": {"minutes": d // 60},
+                             "id": no_motion_ids[-1]})
+            if d - PRE_OFF in pre_off:
+                no_motion_ids.append(f"pre_off_{d // 60}")
+                triggers.append({"trigger": "state", "entity_id": trig_ent, "to": "off", "for": {"seconds": d - PRE_OFF},
+                                 "id": no_motion_ids[-1]})
+        if no_motion_ids and len(set(zip(delays, pre_off, strict=True))) > 1:
+            # the delay changes with the slot: check again when a slot starts (the new delay may be over already)
+            for st in dict.fromkeys(starts):
+                no_motion_ids.append("slot_start")
+                triggers.append({"trigger": "sun", "event": "sunset", "id": "slot_start"} if st == "sunset" else
+                                {"trigger": "time", "at": f"{st // 60:02d}:{st % 60:02d}:00", "id": "slot_start"})
+        if no_motion_ids:
+            branches.append(self.no_motion_branch(slot_var, list(dict.fromkeys(no_motion_ids)), motion_ents, owner, ents,
+                                                  delays, pre_off, offs))
         if any(w is not None for w in pre_off) and on_choose:
             # a motion during the pre-extinction (every sensor off for at least its wait): the slot's scene again;
             # otherwise a light the sensor switched on keeps what it is (brightness changed by hand)
@@ -672,13 +663,54 @@ class _Gen:
                 {"condition": "state", "entity_id": owner, "state": "on"},
                 {"condition": "template", "value_template": f"{{{{ slot | int in {idxs} }}}}"},
                 self.any_on(targets), *steps]})
-        if ents:  # switched off by hand: the next motion may switch them on again
-            triggers.append({"trigger": "state", "entity_id": ents, "to": "off", "id": "lights_off"})
-            branches.append({"conditions": [{"condition": "trigger", "id": "lights_off"}, all_off],
+        if ents:  # switched off by hand (or cut at the wall): the next motion may switch them on again
+            triggers.append({"trigger": "state", "entity_id": ents, "from": "on", "id": "lights_off"})
+            branches.append({"conditions": [{"condition": "trigger", "id": "lights_off"}, none_on],
                              "sequence": [{"action": "input_boolean.turn_off", "target": {"entity_id": owner}}]})
         involved = sources + [o for o in self.owners(lights) if o not in sources]
         return self._proposal(b, sources[0] if sources else None, involved, triggers, branches, notes, src_migrated,
                               mode="queued")
+
+    @staticmethod
+    def no_motion_branch(slot_var: dict, ids: list[str], motion_ents: list[str], owner: str, ents: list[str],
+                         delays: list[int | None], waits: list[int | None], offs: list[list[dict]]) -> dict:
+        """Off once every sensor has been without motion for the delay of the slot current now (its own off
+        steps, once: the "allumé par le capteur" flag is reset); pre-extinction PRE_OFF s before. Checked
+        when any sensor's timer ends and when a slot starts. `quiet`: seconds since the last change of the
+        sensor that changed last, -1 while one sees motion. `latest`: the timer is the one of the sensor
+        that went quiet last (one pre-extinction, not one per sensor)."""
+        sensors = repr(motion_ents)
+        quiet = ("{% set ns = namespace(q=10**9) %}{% for e in " + sensors + " %}{% set s = states[e] %}"
+                 "{% if s is not none %}{% set ns.q = -1 if s.state == 'on' else "
+                 "[ns.q, (now() - s.last_changed).total_seconds()] | min %}{% endif %}{% endfor %}"
+                 "{{ ns.q if ns.q < 10**9 else -1 }}")
+        latest = ("{% if trigger.platform != 'state' %}{{ true }}{% else %}"
+                  "{% set ns = namespace(ok=true) %}{% for e in " + sensors + " %}"
+                  "{% if states[e] is not none and states[e].last_changed > trigger.to_state.last_changed %}"
+                  "{% set ns.ok = false %}{% endif %}{% endfor %}{{ ns.ok }}{% endif %}")
+        lit = [(i, s) for i, s in enumerate(offs) if delays[i] is not None]
+        same = all(s == lit[0][1] for _, s in lit)
+        off = lit[0][1] if same else [{"choose": [
+            {"conditions": [{"condition": "template", "value_template": f"{{{{ slot | int == {i} }}}}"}], "sequence": s}
+            for i, s in lit]}]
+        choose = [{"conditions": [{"condition": "template", "value_template":
+                                   "{{ delays[slot | int] is not none and quiet >= delays[slot | int] - 1 }}"}],
+                   "sequence": [*off, {"action": "input_boolean.turn_off", "target": {"entity_id": owner}}]}]
+        if any(w is not None for w in waits):
+            # a sensor timer: only the one of this slot's pre-extinction; a slot start: its window is reached
+            choose.append({"conditions": [{"condition": "template", "value_template":
+                                           "{% set w = waits[slot | int] %}{{ latest and w is not none and "
+                                           "w - 1 <= quiet < delays[slot | int] - 1 and (trigger.platform != 'state' "
+                                           "or (trigger.for is not none and trigger.for.total_seconds() == w)) }}"}],
+                           "sequence": [{"repeat": {"for_each": ents, "sequence": [{
+                               "if": [{"condition": "template", "value_template": "{{ is_state(repeat.item, 'on') }}"}],
+                               "then": [{"action": "light.turn_on", "target": {"entity_id": "{{ repeat.item }}"},
+                                         "data": {"brightness": "{{ [(state_attr(repeat.item, 'brightness') | int(0)) // 2, "
+                                                                f"{PRE_OFF_FLOOR}] | max }}}}", "transition": 1}}]}]}}]})
+        return {"conditions": [{"condition": "trigger", "id": ids}], "sequence": [
+            {"variables": slot_var["variables"] | {"delays": delays, "waits": waits, "quiet": quiet, "latest": latest}},
+            {"condition": "state", "entity_id": owner, "state": "on"},
+            {"choose": choose}]}
 
     @staticmethod
     def smart_refs(timeslots: list[dict]) -> dict[str, list[int]]:
@@ -862,12 +894,11 @@ def context_from_backup(backup: dict, migrated: set[str]) -> dict:
 
 
 def slug(text: str) -> str:
-    """Like Home Assistant's slugify for entity ids (accents dropped, non alphanumerics -> _)."""
-    import re
-    import unicodedata
-
-    ascii_ = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
-    return re.sub(r"_+", "_", re.sub(r"[^a-z0-9]+", "_", ascii_)).strip("_") or "unknown"
+    """homeassistant.util.slugify, without importing Home Assistant (same python-slugify call, shipped with
+    it): the entity ids Home Assistant derives from a helper or scene name (œ -> oe, ß -> ss, ø -> o)."""
+    if not text:
+        return ""
+    return unicode_slug.slugify(text, separator="_") or "unknown"
 
 
 def hue_leftovers(resources: list[dict], migrated: set[str]) -> dict:

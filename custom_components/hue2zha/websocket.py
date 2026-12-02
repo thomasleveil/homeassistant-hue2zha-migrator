@@ -181,7 +181,8 @@ COMMANDS = [
     ({vol.Required("type"): f"{DOMAIN}/device/settings", vol.Optional("item_id"): str}, _settings),
     ({vol.Required("type"): f"{DOMAIN}/run/end_simulation"}, _run("end_simulation")),
     ({vol.Required("type"): f"{DOMAIN}/plan/reset", vol.Optional("confirm", default=False): bool}, _reset),
-    ({vol.Required("type"): f"{DOMAIN}/run/skip", **ITEM}, _run("skip")),
+    ({vol.Required("type"): f"{DOMAIN}/run/skip", **ITEM, vol.Optional("confirm_deleted", default=False): bool},
+     _run("skip")),
     ({vol.Required("type"): f"{DOMAIN}/run/retry", **ITEM}, _run("retry")),
 ]
 

@@ -154,11 +154,18 @@ class Hue2ZhaManager:
 
     # --- backup & plan ----------------------------------------------------------------------------
     async def async_backup(self) -> dict:
+        """A new backup becomes the plan's reference only while nothing has left the bridge: one taken later
+        no longer holds the devices already deleted, and their automations are generated from it."""
         meta = await async_create_backup(self.hass)
-        if self.plan and not self._in_progress():
+        if self.plan and not self._started():
             self.plan["backup_id"] = meta["id"]
             self._save()
         return meta
+
+    def _started(self) -> bool:
+        """A real migration has begun: a device is in progress, migrated, or deleted from the bridge."""
+        return bool(self.plan) and any(i["state"] in IN_PROGRESS | MIGRATED or i.get("removed_from_hue")
+                                       for i in self.plan["items"].values())
 
     def _in_progress(self) -> bool:
         """A real run has devices between "backup done" and "restored" (or failed)."""
@@ -213,13 +220,16 @@ class Hue2ZhaManager:
                 resources, _ = await fetch_bridge(entry, bridge, self.oplog)
                 bridges.append({"entry_id": entry.entry_id, "title": entry.title,
                                 "norm": normalize(strip_secrets(resources)), "ha": ha_hue})
+        reference = self.plan.get("backup_id") if self.plan and self._started() else None
         new = plan_mod.build_plan(bridges, coordinator_area=coordinator_area(self.hass),
                                   zha_macs=set(zigbee_devices(self.hass, "zha")))
         if backup_id:
             new["backup_id"], new["source"] = backup_id, "backup"
         else:
             backups = await self.hass.async_add_executor_job(list_backups, backup_dir(self.hass))
-            new["backup_id"], new["source"] = (backups[0]["id"] if backups else None), "bridge"
+            # a new plan of a migration already begun keeps its reference backup (see async_backup)
+            kept = reference if any(b["id"] == reference for b in backups) else None
+            new["backup_id"], new["source"] = kept or (backups[0]["id"] if backups else None), "bridge"
         self.plan, self.sim, self.run = new, None, new_run()
         self._make_runner()
         self._save()
@@ -301,7 +311,7 @@ class Hue2ZhaManager:
         elif op == "rules_later":
             await r.skip_rules()
         elif op == "skip":
-            r.skip(kw["item_id"])
+            r.skip(kw["item_id"], confirm_deleted=kw.get("confirm_deleted", False))
         elif op == "retry":
             r.retry(kw["item_id"])
         return self.run
