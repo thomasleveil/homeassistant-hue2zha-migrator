@@ -1,5 +1,5 @@
-name: Bug report / Signaler un problème
-description: Something went wrong in the hue2zha panel or a migration / Un problème dans le panneau ou une migration
+name: Bug report
+description: Something went wrong in the hue2zha panel or during a migration
 labels: [bug]
 body:
   - type: markdown
@@ -8,53 +8,50 @@ body:
         **Before submitting:** in the "Hue → ZHA" panel, click **Export a diagnostic report** (keep
         "Pseudonymize" checked) and attach the zip below. It contains the operation log
         (`config/hue2zha/logs/*.jsonl`), the plan, the state and the versions — never Hue keys or tokens.
-
-        **Avant d'envoyer :** dans le panneau « Hue → ZHA », cliquez **Exporter un rapport de diagnostic**
-        (laissez « Pseudonymiser » coché) et joignez le zip ci-dessous.
   - type: textarea
     id: what
     attributes:
-      label: What did you do? / Qu'avez-vous fait ?
-      description: Steps, buttons clicked, mode (simulation or real) / Étapes, boutons, mode (simulation ou réel)
+      label: What did you do?
+      description: Steps, buttons clicked, mode (simulation or real)
     validations:
       required: true
   - type: textarea
     id: expected
     attributes:
-      label: What did you expect? / Qu'attendiez-vous ?
+      label: What did you expect?
     validations:
       required: true
   - type: textarea
     id: actual
     attributes:
-      label: What happened? / Que s'est-il passé ?
-      description: Messages shown in the panel, device left in which state / Messages affichés, état de l'appareil
+      label: What happened?
+      description: Messages shown in the panel, state the device was left in
     validations:
       required: true
   - type: dropdown
     id: mode
     attributes:
       label: Mode
-      options: [Simulation (dry-run), Real / Réel, Not started / Pas lancé]
+      options: [Simulation (dry-run), Real, Not started]
     validations:
       required: true
   - type: textarea
     id: report
     attributes:
-      label: Diagnostic report / Rapport de diagnostic
-      description: Drag the hue2zha_diagnostics_*.zip here / Glissez le zip ici
+      label: Diagnostic report
+      description: Drag the hue2zha_diagnostics_*.zip here
       placeholder: hue2zha_diagnostics_YYYYmmddTHHMMSSZ.zip
     validations:
       required: true
   - type: input
     id: versions
     attributes:
-      label: Versions (if no report) / Versions (sans rapport)
-      placeholder: Home Assistant 2026.11.3, hue2zha 0.2.0, coordinator ZHA (model)
+      label: Versions (if no report)
+      placeholder: Home Assistant 2026.11.3, hue2zha 0.9.0, ZHA coordinator (model)
   - type: checkboxes
     id: privacy
     attributes:
-      label: Privacy / Confidentialité
+      label: Privacy
       options:
-        - label: I checked the report does not contain anything I do not want to share / J'ai vérifié que le rapport ne contient rien que je ne veux pas partager
+        - label: I checked the report does not contain anything I do not want to share
           required: true

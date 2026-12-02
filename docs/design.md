@@ -34,8 +34,8 @@ HA core ──── custom_components/hue2zha
                ├─ backend.py    effects: dry-run (default) or real, orchestration over the three ports
                ├─ ports.py      the three systems as Protocols: Hue bridge, ZHA, Home Assistant
                ├─ adapters/     the only code that calls aiohue, ZHA and the HA APIs (one per port)
-               ├─ domain.py     TypedDicts of the plan, its items and the run, and the state sets
-               │                (being added in parallel with this documentation)
+               ├─ domain.py     pure: TypedDicts of the plan, its items and the run, and the state sets
+               │                (the stored and transmitted shape stays plain JSON dicts)
                │
                │  Home Assistant side
                ├─ manager.py    glue: storage, backups, subscribers
@@ -57,7 +57,7 @@ manager     → runner, plan, backend, backup, audit, rules, ha, normalize, oplo
 runner      → plan, issues, settings, oplog, errors   (the backend is injected, never imported)
 backend     → ports, adapters, rules, audit, plan, runner, settings, backup, normalize, oplog
 adapters    → oplog only                          they satisfy the ports without importing them
-plan        → devices, icons
+plan        → devices, icons, domain
 icons       → devices
 settings    → devices
 issues      → settings

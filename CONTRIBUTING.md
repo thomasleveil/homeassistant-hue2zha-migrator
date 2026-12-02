@@ -48,8 +48,8 @@ headless Chrome and is skipped when none is found (`CHROME=/path/to/chrome` forc
 `devices/` (one module per device family) and `behaviors/` (one module per Hue behavior script) hold
 what the tool knows about Hue and import no Home Assistant. `plan.py` and `runner.py` are pure.
 `backend.py` orchestrates three ports (`ports.py`: Hue bridge, ZHA, Home Assistant) implemented by
-`adapters/` and faked by `tests/fakes.py`. `frontend/` is the panel. `domain.py` (being added) will
-hold the TypedDicts of the plan, its items and the run. The map is in `docs/design.md`.
+`adapters/` and faked by `tests/fakes.py`. `frontend/` is the panel. `domain.py` holds
+the TypedDicts of the plan, its items and the run, and the state sets: read it to know which keys exist. The map is in `docs/design.md`.
 
 ## Add a device family
 
