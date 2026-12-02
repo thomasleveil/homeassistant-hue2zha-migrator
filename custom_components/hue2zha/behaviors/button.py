@@ -7,7 +7,9 @@ toggle (off, or back to the last scene); +/- = one 15 % step per press and conti
 dim_alternate = first down, alternating.
 
 A remote now in ZHA fires ZHA device triggers (zha-quirks Philips remotes); a remote left on the bridge (a Tap,
-Green Power) fires hue_event, and the automation then drives its migrated lights only.
+Green Power) fires hue_event, and the automation then drives its migrated lights only. A Hue Tap now in ZHA has
+no device trigger: its buttons are event entities (zha-quirks philips/hue_tap.py) that report a press and
+nothing else, so a hold or a release of its Hue rule is reported in the notes (`tap_press_only`).
 """
 
 from __future__ import annotations
@@ -56,6 +58,11 @@ class _Remote:
         self.double_press = DEVICES.supports_double_press(self.model)
         self.off_toggle = DEVICES.off_button_toggles(self.model)
         self.to_check = DEVICES.zha_trigger_to_check(self.model)
+        green_power = DEVICES.green_power_switch(self.model)
+        # in ZHA, a Green Power switch has event entities, one per button, that report a press only
+        self.event_entities = green_power.entities if green_power and self.migrated else None
+        if self.event_entities is not None and green_power is not None:
+            self.to_check = green_power.to_check
         self.buttons: dict[str, dict] = self.cfg.get("buttons") or {}
         self.single = len(self.buttons) == 1
         self.base = f"hue2zha {home.own_name(self.dev_id)}"  # helpers of this remote only
@@ -141,6 +148,9 @@ def _handlers(d: Draft, remote: _Remote, button: _Button, notes: set[str]) -> li
     short press as well."""
     short_ev = button.cfg.get("on_short_release") or button.cfg.get("on_initial_press")
     hold_ev = button.cfg.get("on_repeat") or button.cfg.get("on_long_press")
+    if remote.event_entities is not None and (hold_ev or button.cfg.get("on_long_release")):
+        notes.add("tap_press_only")  # no hold nor release in ZHA: those parts of the rule are not recreated
+        hold_ev = None
     hold_action = (hold_ev or {}).get("action")
     alternate = hold_action == "dim_alternate"
     base = remote.base if remote.single else f"{remote.base} {button.tag}"
@@ -152,7 +162,7 @@ def _handlers(d: Draft, remote: _Remote, button: _Button, notes: set[str]) -> li
         handlers.append(("hold", "on_repeat" if button.cfg.get("on_repeat") else "on_long_press", steps))
         if not short_ev and hold_action in ("dim_up", "dim_down"):  # one step per press as well
             handlers.insert(0, ("short", "on_short_release", steps))
-    release = _long_release(d, button, base, alternate, notes)
+    release = _long_release(d, button, base, alternate, notes) if remote.event_entities is None else []
     if release:
         handlers.append(("release", "on_long_release", release))
     return handlers
@@ -192,6 +202,15 @@ def _trigger(d: Draft, remote: _Remote, button: _Button, key: str, event: str, n
     """ZHA device trigger for a remote in ZHA, hue_event for one left on the bridge (None: no Hue event)."""
     zha_type, hue_type = EVENTS[event]
     tid = f"b{button.cid}_{key}"
+    if remote.event_entities is not None:  # a Green Power switch in ZHA: a press of its button's event entity
+        suffix = remote.event_entities.get(button.cid)
+        if suffix is None or event not in ("on_short_release", "on_initial_press"):
+            notes.add("tap_press_only")
+            return None
+        if remote.to_check:
+            notes.add("zha_trigger_to_check")
+        return {"trigger": "state", "entity_id": d.home.event_entity(remote.dev_id, suffix, notes),
+                "not_from": "unavailable", "not_to": "unavailable", "id": tid}
     if remote.migrated:
         if remote.to_check:
             notes.add("zha_trigger_to_check")

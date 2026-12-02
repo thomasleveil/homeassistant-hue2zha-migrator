@@ -106,9 +106,10 @@ run:  {status: idle|running|paused|waiting_user|done|failed, mode: auto|step,
 
 Item (a device of a bridge, `item_id = <hue entry_id>:<hue device id>`): bridge, MAC, name, model,
 room, role (router / end_device / green_power), category (light, plug, motion_sensor, dimmer,
-button, switch...), battery, HA view (device, name, area, entity_ids, automations/scripts that
+button, switch, hue_tap, green_power...), battery, HA view (device, name, area, entity_ids, automations/scripts that
 use them), `excluded` and `keep_last` flags, warnings, pairing method, explained steps (codes +
-parameters, translated by the panel in en/fr), state and history.
+parameters, translated by the panel in en/fr), state and history. The MAC of a Green Power device is its
+source id, which is also its ZHA address.
 
 ### State machine per device
 
@@ -160,9 +161,24 @@ Strategy (TODO.md, HA community guide):
 3. devices without a room next; "keep last" pushes a device after all the others (router lamps to
    keep on the Hue side for the remaining mesh).
 
-Excluded by default, with the reason shown: devices already in ZHA, Green Power devices (Hue Tap:
-ZHA does not handle them, hypothesis to re-check depending on the version), bridge and non-Zigbee
-devices (absent from the plan).
+Excluded by default, with the reason shown: devices already in ZHA (`already_in_zha`), Green Power
+switches, bridge and non-Zigbee devices (absent from the plan). Green Power, by family (`devices/`):
+
+- Hue Tap (`hue_tap.py`, category `hue_tap`): `hue_tap_opt_in`, the user includes it from its own row
+  (room "select all" and "only this room" leave it out, and excluding it again gives back the same
+  reason). Pairing `green_power_channel` (a gesture: hold the button of the ZHA channel 10 s). A Tap whose
+  source id is outside the range of the zha-quirks Hue Tap quirk (0x00400000-0x004FFFFF) is
+  `hue_tap_unrecognized` and cannot be included: ZHA would give it no button entity, and a source id read
+  in the wrong byte order lands there too.
+- Other Green Power switches (`green_power.py`): `green_power_not_handled`, cannot be included.
+- `green_power_unsupported`: the reason of plans stored by 0.9.2 and earlier, still locked out.
+
+The ZHA address of a Tap is its source id as the bridge writes it: zigpy registers a SrcID Green Power
+device under `synthetic_ieee(src_id)` (zigpy/zgp/util.py), printed `00:00:00:00:` + the SrcID, most
+significant byte first (`devices/profile.py`, `green_power_ieee`). Before deleting a Tap from the bridge,
+the run reads the ZHA channel (`ZhaGateway.network_channel`, from the gateway proxy) and refuses
+(`zgp_channel_wrong`, `zgp_channel_unknown`) when it is not 11, 15, 20 or 25 or cannot be read; nothing
+relies on the deletion resetting the Tap (it does not).
 
 Warnings: low battery (level < 5 %, one threshold for every device type; the Hue state
 `low`/`critical` only counts when the level is unknown) — confirmation required before starting;
@@ -292,6 +308,7 @@ of the proposal), **impossible** (reported, nothing is written).
 | Button: `recall_single(_extended)` | scene, or `last_on` = `light.turn_on` without data (HA turns on again with the last state); `with_off` = toggle | covered |
 | Button: `scene_cycle_extended` | on → next scene of the list, off → starts again at the first (`scene_cycle_restart_approx`). Index of its own to the button (`hue2zha <button> index cycle`) when the list differs from the slots, so as not to shift the shared index of the other remotes | approximated (restart at the first: observed by Thomas on the living-room Tap, not documented by Hue) |
 | Button left on Hue (Green Power Tap...) | `hue_event` trigger (HA device found by Hue identifier in the registry); only the migrated lamps are driven, the bridge keeps the others | covered |
+| Hue Tap migrated to ZHA | `state` trigger on the event entity of the button (zha-quirks unique id suffix `button_1`..`button_4`, control_id N → button_N), `not_from`/`not_to: unavailable`; placeholder `<ZHA event entity: …>` until the Tap has joined (`entity_id_placeholder`); press only: a hold or release of the rule is not recreated (`tap_press_only`); `zha_trigger_to_check` | approximated (read in the quirk, not validated on a real Tap) |
 | Sensor rule: slots, off after N min | motion on any sensor (service_group: all its sensors) → scene of the slot; off when every sensor has had no motion for the delay of the current slot (time elapsed since the last change of the sensor that calmed down last), checked at the end of each timer (`no_motion_N`) and at the start of each slot (`slot_start`, when the delays differ): with slots 08:00 (4 min) and 23:00 (2 min), a motion that ended at 22:57 switches off at 23:00, with the off steps of the current slot, only once; mode `queued` | covered |
 | Sensor and lamps switched on by hand | input_boolean "switched on by the sensor": the sensor only switches on if no lamp of the rule is on (a lamp cut at the wall, `unavailable`, does not block) and it is dark, only switches off what it switched on; reset when no lamp is on any more (switched off by hand or cut) (`motion_manual_lights`) | approximated (documented Hue behavior, not verified here) |
 | Pre-off (warning before switching off) | 30 s before the off (delay > 30 s, off by `light.turn_off`), if the lamps were switched on by the sensor: brightness divided by 2, floor 3 (trigger `pre_off_N` of the delay of the current slot, or slot start; only once, the one of the sensor that calmed down last). A motion during these 30 s recalls the scene of the current slot; outside pre-off, a motion on a lamp already switched on by the sensor changes nothing. Observed under Hue: a lamp update 30 s before each off (t479u); that it is a halving is a hypothesis | approximated |
@@ -372,5 +389,6 @@ It does not replace a full backup of HA (advised before switching to real mode).
   bridge (hypothesis to validate on hardware before the first real run).
 - The Hue scenes, behaviors and smart scenes are converted into proposals (see "Hue setting → HA/ZHA
   equivalent"); what cannot be converted (e.g. leaving home) is listed for recreation by hand.
-- Green Power (Hue Tap): excluded by default.
+- Green Power: the Hue Tap is excluded by default and migrated on the user's choice (ZHA channel checked
+  first); other Green Power switches are not handled. Not validated on a real Tap (TODO.md, Known debt).
 - Multi-bridge: each item carries its bridge; a plan covers every loaded bridge.

@@ -41,6 +41,18 @@ class ZhaAdapter:
         return {mac.lower(): d.id for d in dr.async_get(self.hass).devices.values() if d.config_entries & zha
                 for kind, mac in d.connections if kind == dr.CONNECTION_ZIGBEE}
 
+    def network_channel(self) -> int | None:
+        """Read from the running gateway (the proxy cluster_endpoint and read_attribute use); 0 is zigpy's
+        "no channel set"."""
+        try:
+            from homeassistant.components.zha.helpers import get_zha_gateway_proxy
+
+            channel = get_zha_gateway_proxy(self.hass).gateway.state.network_info.channel
+        except Exception as err:  # noqa: BLE001 - ZHA not set up, or its internals changed: unknown
+            _LOGGER.debug("ZHA channel unreadable: %s", err)
+            return None
+        return int(channel) or None
+
     def _ready(self, mac: str) -> bool:
         """In ZHA with at least one entity (ZHA creates them once the device is initialized)."""
         device = self.device(mac)

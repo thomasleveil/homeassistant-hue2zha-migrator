@@ -75,6 +75,9 @@ A family is one module declaring a `PROFILE`: which devices it claims and what t
    `kind` is read from the bridge (`device_kind`: role and services), you do not choose it freely. A
    profile with no `models`, `prefixes` or `archetypes` is the fallback of its kind: there is exactly one
    per kind, do not add one. `Remote.to_check` lists models whose ZHA triggers are not validated yet.
+   A Green Power switch ZHA takes through a zha-quirks quirk declares `green_power=GreenPowerSwitch(...)`
+   (source id range of the quirk, channels, button -> event entity suffix; see `hue_tap.py`); the fallback
+   `green_power.py` keeps every other Green Power switch out of the migration.
 3. Register it in `devices/__init__.py`: import the module and add it to `FAMILIES`.
 4. Add it to the two tables of `tests/test_devices.py` that spell the families out: `test_needs_gesture`
    (every family) and, for a remote, `ZHA_SUBTYPES` (its models).

@@ -22,6 +22,7 @@ from .adapters.hue import HueBridgeAdapter
 from .adapters.zha import HUE_LIGHT_ENDPOINT, ZhaAdapter
 from .backup import backup_contains
 from .const import PERMIT_DURATION
+from .devices import REGISTRY
 from .oplog import OpLog
 from .ports import Device, HomeAssistantGateway, HueGateway, ZhaGateway
 from .settings import motion_sensitivity_option, powerup_writes
@@ -92,6 +93,9 @@ class HABackend:
     # --- ZHA ----------------------------------------------------------------------------------------
     async def permit_join(self, item: dict) -> None:
         await self.zha.open_pairing(PERMIT_DURATION, device=item["id"])
+
+    async def zigbee_channel(self) -> int | None:
+        return self.zha.network_channel()
 
     async def wait_joined(self, item: dict, timeout: float) -> bool:
         """Detect the join from the device and entity registry events (no polling)."""
@@ -165,6 +169,12 @@ class HABackend:
                 continue
             ctx["zha_device_ids"][item["hue_device_id"]] = device.id
             entries = self.ha.device_entities(device.id)
+            switch = REGISTRY.green_power_switch(item.get("model_id"))
+            if switch:  # a Green Power switch: its event entities, by the unique id suffix of the quirk
+                events = {e.unique_id.rsplit("-", 1)[-1]: e.entity_id for e in entries
+                          if e.domain == "event" and e.unique_id and "-" in e.unique_id}
+                ctx["event_entities"][item["hue_device_id"]] = {
+                    suffix: events[suffix] for suffix in switch.entities.values() if suffix in events}
             lights = [e.entity_id for e in entries if e.domain == "light"]
             old = {uid: eid for uid, eid in ctx["light_entities"].items() if eid in (item.get("ha") or {}).get("entity_ids", [])}
             if len(lights) == 1:

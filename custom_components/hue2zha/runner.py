@@ -23,6 +23,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
 from .const import JOIN_TIMEOUT
+from .devices import REGISTRY as DEVICES
 from .domain import Batch, BatchRecap, LogEntry, Plan, PlanItem, RecapRules, Run
 from .errors import Hue2ZhaError
 from .issues import collect as collect_issues
@@ -64,6 +65,7 @@ class Backend(Protocol):
     async def backup_contains(self, item: PlanItem) -> bool: ...
     async def hue_device_present(self, item: PlanItem) -> bool: ...
     async def hue_device_reachable(self, item: PlanItem) -> bool: ...
+    async def zigbee_channel(self) -> int | None: ...
     async def remove_from_hue(self, item: PlanItem) -> Any: ...
     async def permit_join(self, item: PlanItem) -> Any: ...
     async def wait_joined(self, item: PlanItem, timeout: float) -> bool: ...
@@ -95,6 +97,9 @@ class DryRunBackend:
 
     async def hue_device_reachable(self, item: dict) -> bool:
         return True
+
+    async def zigbee_channel(self) -> int | None:
+        return None  # not read in a simulation (the real run checks it before the deletion)
 
     async def remove_from_hue(self, item: dict) -> str:
         return f"delete clip/v2/resource/device/{item['hue_device_id']} on {item['bridge_title']}"
@@ -587,6 +592,7 @@ class Runner:
                 self._phase("remove_from_hue", item)
                 if "pre_state" not in item:  # a reset bulb comes back on: its state, put back after the join
                     item["pre_state"] = await backend.light_state(item)
+                await self._check_green_power_channel(item, backend)
                 if await backend.hue_device_present(item):
                     # The bridge resets a lamp by telling it to leave the network: one it cannot reach would be
                     # deleted and stay bound to Hue. Devices reset by hand (button) do not depend on it.
@@ -656,6 +662,21 @@ class Runner:
             else:
                 return
             self._emit(item)
+
+    async def _check_green_power_channel(self, item: PlanItem, backend: Backend) -> None:
+        """A Green Power switch (Hue Tap) joins only a network on one of its channels, and deleting it from the
+        bridge does not reset it: the ZHA channel is checked before anything is deleted (real run only)."""
+        if (item.get("pairing") or {}).get("method") != "green_power_channel" or backend.dry_run:
+            return
+        switch = DEVICES.green_power_switch(item.get("model_id"))
+        allowed = ", ".join(str(c) for c in sorted(switch.channels)) if switch else "?"
+        channel = await backend.zigbee_channel()
+        if channel is None:
+            raise RunError(f"the ZHA channel cannot be read: this Green Power switch joins only a network on channel "
+                           f"{allowed}. Nothing was deleted", "zgp_channel_unknown")
+        if switch is None or channel not in switch.channels:
+            raise RunError(f"ZHA runs on channel {channel}: this Green Power switch joins only channel {allowed}. "
+                           "Nothing was deleted: it stays on the Hue bridge", "zgp_channel_wrong")
 
     async def _finish(self, item: PlanItem, proposals: list[dict], *, create: bool) -> None:
         backend = await self._backend()

@@ -30,7 +30,8 @@ Source: [HA community guide](https://community.home-assistant.io/t/migrating-fro
 - [ ] Reorder the rooms directly (today: device by device) and enter the
       distance of the rooms to the coordinator.
 - [ ] Options (pairing delay, battery threshold) in an options flow.
-- [ ] Green Power (Hue Tap): check the state of the support in zigpy/ZHA; excluded today.
+- [x] Green Power (Hue Tap): ZHA takes it since Home Assistant 2026.11.0; migrated on the user's choice,
+      excluded by default (`custom_components/hue2zha/devices/hue_tap.py`). Other Green Power switches: not handled.
 - [x] Assisted conversion of the Hue behaviors (buttons, sensors) and scenes into HA automations /
       blueprints, HA scenes: done as automations and scenes (no blueprint), reviewed in the panel
       (`custom_components/hue2zha/rules.py:35`, `generate`; converters in `custom_components/hue2zha/behaviors/`).
@@ -45,6 +46,10 @@ Source: [HA community guide](https://community.home-assistant.io/t/migrating-fro
 ## Known debt
 What the code comments and the tests say is not validated. Nothing here has been checked on real
 hardware unless it says so.
+- [ ] **Hue Tap in ZHA** (`custom_components/hue2zha/devices/hue_tap.py`): read in zigpy, ZHA and zha-quirks
+      2.4.x, never run on a real Tap. To check: the bridge writes the source id most significant byte first
+      (the ZHA address match), Hue control_id N is the quirk's button_N, the channel gesture joins ZHA, the
+      Tap's event entities fire once per press, and whether the bridge still reacts to the Tap after the join.
 - [ ] **DELETE of a device through CLIP v2**: assumed to be supported by the bridge, tested only
       against fakes and mocks (`custom_components/hue2zha/backend.py:8`, `custom_components/hue2zha/adapters/hue.py:3`).
 - [ ] **ZHA attribute read-back on a live device**: after writing the start-up attributes,

@@ -1,6 +1,7 @@
-"""Green power switches: the Hue Tap (ZGPSWITCH) and the Friends of Hue switches.
+"""Green Power switches other than the Hue Tap (Friends of Hue switches...): not handled by hue2zha.
 
-No IEEE address, only a green power source id: ZHA cannot take them, they stay on the bridge.
+ZHA may take some of them (Home Assistant 2026.11.0 and later), but hue2zha knows neither their pairing
+gesture nor what ZHA makes of them: they stay on the bridge. The Hue Tap has its own family (hue_tap.py).
 """
 
 from __future__ import annotations
@@ -15,5 +16,5 @@ PROFILE = Profile(
     category="green_power",
     pairing=NOT_SUPPORTED,
     foreign_pairing=NOT_SUPPORTED,
-    icons=Icons(hue="tap", mdi="mdi:light-switch", models={"ZGPSWITCH": "tap"}),
+    icons=Icons(hue="tap", mdi="mdi:light-switch"),
 )

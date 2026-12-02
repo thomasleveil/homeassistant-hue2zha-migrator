@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from typing import Any, Concatenate, NamedTuple, cast
 
-from .devices import MANUAL_PAIRING, REGISTRY, is_hue
+from .devices import MANUAL_PAIRING, REGISTRY, green_power_ieee, is_hue
 from .domain import (  # the state sets are importable from here too
     EDITABLE,
     IN_PROGRESS,
@@ -28,6 +28,7 @@ from .icons import icon_for
 PLAN_VERSION = 1
 LOW_BATTERY_THRESHOLD = 5  # one threshold for every device type (t475u)
 ROUTER_CATEGORIES = {"light", "plug", "router_other"}
+GREEN_POWER_CATEGORIES = {"green_power", "hue_tap"}  # no battery, no IEEE: last of their room
 
 STATES = ("pending", "backup_done", "removing_from_hue", "waiting_pairing", "joined_zha", "configured",
           "restored", "failed", "skipped")
@@ -149,7 +150,15 @@ def _item(bridge: dict, dev: dict, zha_macs: set[str], threshold: int) -> PlanIt
     }
     item["needs_user_action"] = item["pairing"]["method"] in MANUAL_PAIRING
     if category == "green_power":
-        item["excluded"], item["exclusion_reason"] = True, "green_power_unsupported"
+        item["excluded"], item["exclusion_reason"] = True, "green_power_not_handled"
+    elif category == "hue_tap":
+        # opt-in: it needs ZHA on one of its channels and is not validated on a real Tap. A source id outside the
+        # range of the ZHA quirk (or not read as expected) would join with no button entity: kept out.
+        switch = REGISTRY.green_power_switch(dev.get("model_id"))
+        covered = bool(switch and switch.covers(dev.get("zgp_source_id")))
+        item["excluded"], item["exclusion_reason"] = True, "hue_tap_opt_in" if covered else "hue_tap_unrecognized"
+        if covered:
+            item["mac"] = green_power_ieee(dev.get("zgp_source_id"))  # the address ZHA registers it under
     elif mac and mac in zha_macs:
         item["excluded"], item["exclusion_reason"] = True, "already_in_zha"
     if item["excluded"]:
@@ -158,7 +167,7 @@ def _item(bridge: dict, dev: dict, zha_macs: set[str], threshold: int) -> PlanIt
         item["warnings"].append("low_battery")
     if dev.get("zigbee_status") in UNREACHABLE:  # one warning: the bridge cannot reset what it cannot reach
         item["warnings"].append("connectivity_issue")
-    if not ha and category != "green_power":
+    if not ha and category not in GREEN_POWER_CATEGORIES:
         item["warnings"].append("no_ha_device")
     item["steps"] = _steps(dev, item, bridge["norm"], bridge["title"], ha)
     return cast(PlanItem, item)  # built key by key above: every PlanItem key is set
@@ -190,7 +199,7 @@ def build_plan(bridges: list[dict], *, coordinator_area: str | None = None, zha_
     def kind(it: PlanItem) -> int:
         if it["category"] in ROUTER_CATEGORIES:
             return 0
-        return 2 if it["category"] == "green_power" else 1
+        return 2 if it["category"] in GREEN_POWER_CATEGORIES else 1
 
     items.sort(key=lambda it: (rank[it["room"]], kind(it), (it["name"] or "").casefold(), it["id"]))
     return {
@@ -306,13 +315,15 @@ def set_flags(plan: Plan, item_id: str, *, excluded: bool | None = None, keep_la
 
 def _set_flags(plan: Plan, item_id: str, *, excluded: bool | None = None, keep_last: bool | None = None) -> Plan:
     item = _editable(plan, item_id)
+    if excluded is False and item["exclusion_reason"] in LOCKED_OUT:
+        raise PlanError(f"{item['name']!r} cannot be migrated by hue2zha ({item['exclusion_reason']})")
     if keep_last is not None:
         item["keep_last"] = bool(keep_last)
     if excluded is not None:
         item["excluded"] = bool(excluded)
         if excluded and item["state"] == "pending":
             transition(item, "skipped", note="excluded by user")
-            item["exclusion_reason"] = "user"
+            item["exclusion_reason"] = "hue_tap_opt_in" if item.get("category") == "hue_tap" else "user"
         elif not excluded and item["state"] == "skipped":
             transition(item, "pending", note="included by user")
             item["exclusion_reason"] = None
@@ -322,12 +333,20 @@ def _set_flags(plan: Plan, item_id: str, *, excluded: bool | None = None, keep_l
 
 # --- per-room selection ---------------------------------------------------------------------------
 
-AUTO_EXCLUSIONS = {"green_power_unsupported", "already_in_zha"}
+# Green Power devices hue2zha does not migrate; "green_power_unsupported": plans stored by 0.9.2 and earlier.
+LOCKED_OUT = {"green_power_not_handled", "hue_tap_unrecognized", "green_power_unsupported"}
+AUTO_EXCLUSIONS = LOCKED_OUT | {"already_in_zha"}
+OPT_IN = {"hue_tap_opt_in"}  # excluded until the user includes this very device: room selections leave it out
 
 
 def _selectable(item: PlanItem) -> bool:
     """The user may include/exclude it: not started, and not excluded automatically."""
     return item["state"] in EDITABLE and item["exclusion_reason"] not in AUTO_EXCLUSIONS
+
+
+def _in_room_selection(item: PlanItem) -> bool:
+    """A room's "select all" acts on it: selectable, and not an opt-in device the user has not chosen."""
+    return _selectable(item) and not (item["excluded"] and item["exclusion_reason"] in OPT_IN)
 
 
 def _rooms_in_order(plan: Plan) -> list[str | None]:
@@ -346,14 +365,15 @@ def room_summary(plan: Plan) -> list[dict[str, Any]]:
         items = [plan["items"][i] for i in plan["order"] if plan["items"][i]["room"] == room]
         if not items:
             continue
-        selectable = [it for it in items if _selectable(it)]
+        selectable = [it for it in items if _in_room_selection(it)]
         chosen = sum(not it["excluded"] for it in selectable)
         selection = ("locked" if not selectable else "all" if chosen == len(selectable)
                      else "none" if chosen == 0 else "mixed")
         summary.append({
             "room": room, "total": len(items), "included": sum(not it["excluded"] for it in items),
             "eligible": len(selectable), "locked": sum(it["state"] not in EDITABLE for it in items),
-            "auto_excluded": sum(it["exclusion_reason"] in AUTO_EXCLUSIONS for it in items),
+            # excluded without the user's choice: auto exclusions, and opt-in devices not chosen
+            "auto_excluded": sum(it["exclusion_reason"] in AUTO_EXCLUSIONS | OPT_IN for it in items),
             "selection": selection,
         })
     return summary
@@ -371,7 +391,7 @@ def _apply(plan: Plan, ids: list[str], *, excluded: bool) -> list[str]:
     for item_id in ids:
         item = plan["items"][item_id]
         # a device skipped during the run is "skipped" without being excluded: including puts it back too
-        if _selectable(item) and (item["excluded"] != excluded or (not excluded and item["state"] == "skipped")):
+        if _in_room_selection(item) and (item["excluded"] != excluded or (not excluded and item["state"] == "skipped")):
             _set_flags(plan, item_id, excluded=excluded)
             changed.append(item_id)
     return changed
@@ -381,7 +401,7 @@ def _apply(plan: Plan, ids: list[str], *, excluded: bool) -> list[str]:
 def set_room(plan: Plan, room: str | None, *, included: bool) -> list[str]:
     """Include or exclude every selectable device of a room. Returns the ids that changed."""
     ids = _room_ids(plan, room)
-    if not any(_selectable(plan["items"][i]) for i in ids):
+    if not any(_in_room_selection(plan["items"][i]) for i in ids):
         raise PlanError(f"no device of room {room!r} can be changed (started or excluded automatically)")
     return _apply(plan, ids, excluded=not included)
 
@@ -390,7 +410,7 @@ def set_room(plan: Plan, room: str | None, *, included: bool) -> list[str]:
 def only_room(plan: Plan, room: str | None) -> list[str]:
     """Migrate only this room: include its selectable devices, exclude every other selectable device."""
     ids = _room_ids(plan, room)
-    if not any(_selectable(plan["items"][i]) for i in ids):
+    if not any(_in_room_selection(plan["items"][i]) for i in ids):
         raise PlanError(f"no device of room {room!r} can be migrated (started or excluded automatically)")
     others = [i for i in plan["order"] if plan["items"][i]["room"] != room]
     return _apply(plan, ids, excluded=False) + _apply(plan, others, excluded=True)

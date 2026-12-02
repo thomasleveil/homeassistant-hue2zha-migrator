@@ -55,7 +55,7 @@ def test_summary_counts_and_tristate() -> None:
     assert [r["room"] for r in rooms] == plan["room_order"]
     by = _rooms(plan)
     assert (by["Salon"]["total"], by["Salon"]["included"], by["Salon"]["selection"]) == (3, 3, "all")
-    # Green Power tap: excluded automatically, not counted as selectable.
+    # Hue Tap: excluded until chosen on its own, not counted as selectable by the room.
     chambre = by["Chambre"]
     assert (chambre["total"], chambre["included"], chambre["eligible"], chambre["auto_excluded"]) == (2, 1, 1, 1)
     assert chambre["selection"] == "all"
@@ -78,7 +78,7 @@ def test_set_room_excludes_then_includes_whole_room_but_never_auto_exclusions() 
 
     set_room(plan, "Chambre", included=True)
     tap = plan["items"][_id(plan, "Tap chambre")]
-    assert tap["excluded"] and tap["exclusion_reason"] == "green_power_unsupported"  # untouched
+    assert tap["excluded"] and tap["exclusion_reason"] == "hue_tap_opt_in"  # untouched
     assert "Chambre 1" in _migrated(plan)
 
 
@@ -102,7 +102,7 @@ def test_only_room_excludes_everything_else() -> None:
     assert _migrated(plan) == ["Chambre 1", "Lone"]  # Lone already started: left alone
     by = _rooms(plan)
     assert by["Salon"]["selection"] == "none" and by["Chambre"]["selection"] == "all"
-    assert plan["items"][_id(plan, "Tap chambre")]["exclusion_reason"] == "green_power_unsupported"
+    assert plan["items"][_id(plan, "Tap chambre")]["exclusion_reason"] == "hue_tap_opt_in"
 
     only_room(plan, "Salon")
     assert _migrated(plan) == ["Dimmer salon", "Lone", "Salon 1", "Salon 2"]
@@ -154,7 +154,7 @@ async def test_websocket_room_commands_persist(hass: HomeAssistant, home: Path, 
     state = msg["result"]
     items = _by_name(state["plan"])
     assert items["Lampe chambre"]["excluded"] is False
-    assert items["Tap chambre"]["exclusion_reason"] == "green_power_unsupported"
+    assert items["Tap chambre"]["exclusion_reason"] == "hue_tap_unrecognized"
     assert items["Plafond salon"]["exclusion_reason"] == "already_in_zha"
     assert all(state["plan"]["items"][i]["room"] == "Chambre" for i in state["execution_order"])
     await hass.async_block_till_done()

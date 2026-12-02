@@ -84,6 +84,15 @@ class Home:
         notes.add("device_id_placeholder")
         return f"<{'ZHA' if zha else 'Hue'} device: {self.name(hue_dev)}>"
 
+    def event_entity(self, hue_dev: str | None, suffix: str, notes: set[str]) -> str:
+        """The ZHA event entity of a Green Power switch's button (unique id suffix), a placeholder when it is
+        not known yet (the device has not joined ZHA)."""
+        found = ((self.ctx.get("event_entities") or {}).get(hue_dev) or {}).get(suffix)
+        if found:
+            return found
+        notes.add("entity_id_placeholder")
+        return f"<ZHA event entity: {self.name(hue_dev)} {suffix}>"
+
     def source_devices(self, ref: dict) -> list[str]:
         """The devices behind a behavior source: the device itself, or those owning a group's services."""
         if ref.get("rtype") == "device":
