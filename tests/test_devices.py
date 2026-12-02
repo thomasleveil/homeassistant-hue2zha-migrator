@@ -115,12 +115,17 @@ def test_needs_gesture() -> None:
     }
 
 
-# --- remotes: the values rules.py held at 0.8.0, now declared by the families and read by behaviors/button.py ---
+# --- remotes: the values rules.py held at 0.8.0, now declared by the families and read by behaviors/button.py;
+# since 0.9.1 the tap dial (RDM002) is in, with the subtypes of zha-quirks' philips/rdm002.py ---
 ZHA_SUBTYPES = {
     **{m: {1: "turn_on"} for m in ("ROM001", "RDM003", "RDM005")},
     **{m: {1: "turn_on", 2: "dim_up", 3: "dim_down", 4: "turn_off"} for m in ("RWL020", "RWL021", "RWL022")},
     **{m: {1: "turn_on", 2: "right"} for m in ("RDM001", "RDM004")},
+    "RDM002": {1: "button_1", 2: "button_2", 3: "button_3", 4: "button_4"},
 }
+# zha-quirks computes the multi-press (two releases within 300 ms: one remote_button_double_press and no short
+# press) in the cluster every Philips remote shares, so every family of these declares it; 0.8.0 knew the RWL only
+DOUBLE_PRESS = ("RWL", "ROM", "RDM")
 
 def test_zha_subtypes_are_those_of_the_rules() -> None:
     assert REGISTRY.zha_subtypes_table() == ZHA_SUBTYPES == rules.ZHA_SUBTYPES
@@ -129,13 +134,15 @@ def test_zha_subtypes_are_those_of_the_rules() -> None:
 
 
 def test_double_press_and_trigger_check_follow_the_rules() -> None:
-    """rules.py: `rwl = model.startswith("RWL")` (double press, Off toggle); trigger to check when
-    `names is None or model == "RWL022"`."""
-    for model in [*MODELS, *ZHA_SUBTYPES, "RWL", "RWL999", "ROM"]:
+    """Double press: every Philips remote (see DOUBLE_PRESS). Off toggle: the RWL only, as in the 0.8.0
+    rules (`rwl = model.startswith("RWL")`). Trigger to check: unknown subtypes, or a model not validated on
+    a real device (RWL022, RDM002)."""
+    for model in [*MODELS, *ZHA_SUBTYPES, "RWL", "RWL999", "ROM", "ZGPSWITCH", "FOH001"]:
         upper = (model or "").upper()
-        assert REGISTRY.supports_double_press(model) == upper.startswith("RWL"), model
+        assert REGISTRY.supports_double_press(model) == upper.startswith(DOUBLE_PRESS), model
         assert REGISTRY.off_button_toggles(model) == upper.startswith("RWL"), model
-        assert REGISTRY.zha_trigger_to_check(model) == (ZHA_SUBTYPES.get(upper) is None or upper == "RWL022"), model
+        assert REGISTRY.zha_trigger_to_check(model) == (ZHA_SUBTYPES.get(upper) is None
+                                                        or upper in ("RWL022", "RDM002")), model
 
 
 def test_remote_subtypes_belong_to_exact_models() -> None:
