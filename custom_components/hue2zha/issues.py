@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .domain import Issue, PlanItem
 from .settings import powerup_writes
 
 
@@ -17,9 +18,9 @@ def _dict(value: Any) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def collect(item: dict) -> list[dict]:
+def collect(item: PlanItem) -> list[Issue]:
     """Issues of a device, in the order of the steps that produced them. Empty in a simulation."""
-    out: list[dict] = []
+    out: list[Issue] = []
     restore = _dict(item.get("restore_result"))
     if restore.get("manual"):
         out.append({"code": "entity_ids_manual", "ids": list(restore["manual"])})
@@ -46,7 +47,7 @@ def collect(item: dict) -> list[dict]:
     return out
 
 
-def _mismatches(item: dict, result: dict) -> list[str]:
+def _mismatches(item: PlanItem, result: dict) -> list[str]:
     """Settings whose value read back from the device is not the one written (None: could not be read,
     not counted), plus a motion sensitivity ZHA has no entity for."""
     read_back = _dict(_dict(result.get("powerup")).get("read_back"))

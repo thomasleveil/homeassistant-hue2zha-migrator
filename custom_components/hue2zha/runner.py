@@ -16,12 +16,14 @@ Pure asyncio (no Home Assistant import). Every side effect goes through a Backen
 from __future__ import annotations
 
 import asyncio
+import inspect
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
 from .const import JOIN_TIMEOUT
+from .domain import Batch, BatchRecap, LogEntry, Plan, PlanItem, RecapRules, Run
 from .errors import Hue2ZhaError
 from .issues import collect as collect_issues
 from .oplog import device_ref
@@ -59,19 +61,19 @@ class RunError(Hue2ZhaError):
 class Backend(Protocol):
     dry_run: bool
 
-    async def backup_contains(self, item: dict) -> bool: ...
-    async def hue_device_present(self, item: dict) -> bool: ...
-    async def hue_device_reachable(self, item: dict) -> bool: ...
-    async def remove_from_hue(self, item: dict) -> Any: ...
-    async def permit_join(self, item: dict) -> Any: ...
-    async def wait_joined(self, item: dict, timeout: float) -> bool: ...
-    async def restore(self, item: dict) -> Any: ...
-    async def light_state(self, item: dict) -> dict | None: ...
-    async def restore_light(self, item: dict) -> Any: ...
-    async def apply_settings(self, item: dict) -> Any: ...
-    async def rules_for(self, item: dict, plan: dict) -> list[dict]: ...
+    async def backup_contains(self, item: PlanItem) -> bool: ...
+    async def hue_device_present(self, item: PlanItem) -> bool: ...
+    async def hue_device_reachable(self, item: PlanItem) -> bool: ...
+    async def remove_from_hue(self, item: PlanItem) -> Any: ...
+    async def permit_join(self, item: PlanItem) -> Any: ...
+    async def wait_joined(self, item: PlanItem, timeout: float) -> bool: ...
+    async def restore(self, item: PlanItem) -> Any: ...
+    async def light_state(self, item: PlanItem) -> dict | None: ...
+    async def restore_light(self, item: PlanItem) -> Any: ...
+    async def apply_settings(self, item: PlanItem) -> Any: ...
+    async def rules_for(self, item: PlanItem, plan: Plan) -> list[dict]: ...
     async def create_rules(self, proposals: list[dict], modes: dict[str, str] | None = None) -> Any: ...
-    async def verify(self, item: dict) -> Any: ...
+    async def verify(self, item: PlanItem) -> Any: ...
 
 
 class DryRunBackend:
@@ -135,7 +137,7 @@ class DryRunBackend:
         return f"check that {item['name']} is in ZHA with its name and area"
 
 
-def new_run() -> dict:
+def new_run() -> Run:
     return {"status": "idle", "dry_run": True, "current": None, "log": [], "phase": None, "wait": None, "batch": None,
             "review": None, "last_batch": None}
 
@@ -185,11 +187,11 @@ def _existing(p: dict) -> str | None:
     return next((a.get("id") for a in autos if not a.get("same_id")), None) or next((a.get("id") for a in autos), None)
 
 
-def current_item(plan: dict) -> str | None:
+def current_item(plan: Plan) -> str | None:
     return next((i for i in execution_order(plan) if plan["items"][i]["state"] not in TERMINAL), None)
 
 
-def controls(plan: dict, run: dict) -> dict:
+def controls(plan: Plan, run: Run) -> dict[str, Any]:
     """Which run actions are allowed now, with the reason code of each refused one.
 
     Single source for the panel (enabled buttons, tooltips) and for the runner (refusals).
@@ -247,12 +249,12 @@ def controls(plan: dict, run: dict) -> dict:
             "items": items}
 
 
-def _left_in_no_network(item: dict, run: dict) -> bool:
+def _left_in_no_network(item: PlanItem, run: Run) -> bool:
     """Real run, device deleted from the Hue bridge (or found absent) and never seen in ZHA."""
     return not run.get("dry_run", True) and bool(item.get("removed_from_hue")) and not item.get("join_proof")
 
 
-def progress(plan: dict, run: dict, item_id: str | None = None) -> dict:
+def progress(plan: Plan, run: Run, item_id: str | None = None) -> dict[str, Any]:
     """Outer loop (device N/M, done / next) and inner loop (one entry per step, with its status:
     todo | active | done | failed | timeout | skipped, and the human point it needs, if any)."""
     order = execution_order(plan)
@@ -305,7 +307,8 @@ def _now() -> str:
 
 
 class Runner:
-    def __init__(self, plan: dict, run: dict, backend_factory: Callable[[bool], Backend], *,
+    def __init__(self, plan: Plan, run: Run,
+                 backend_factory: Callable[[bool], Backend] | Callable[[bool], Awaitable[Backend]], *,
                  save: Callable[[], None], notify: Callable[[dict], None],
                  join_timeout: float = JOIN_TIMEOUT, oplog: Any = None) -> None:
         self.plan = plan
@@ -333,12 +336,14 @@ class Runner:
         self._lock = asyncio.Lock()
 
     # --- helpers ----------------------------------------------------------------------------------
-    @property
-    def backend(self) -> Backend:
-        return self._factory(self.run["dry_run"])
+    async def _backend(self) -> Backend:
+        """The backend for this run's mode. The factory may be async (the manager reads the backup in the
+        executor), or a plain function (tests)."""
+        backend = self._factory(self.run["dry_run"])
+        return await backend if inspect.isawaitable(backend) else backend
 
-    def _log(self, event: str, item: dict | None = None, detail: Any = None) -> None:
-        entry = {"at": _now(), "event": event}
+    def _log(self, event: str, item: PlanItem | None = None, detail: Any = None) -> None:
+        entry: LogEntry = {"at": _now(), "event": event}
         if item:
             entry |= {"item": item["id"], "name": item["name"], "state": item["state"]}
         if detail is not None:
@@ -351,7 +356,7 @@ class Runner:
                             dry_run=self.run.get("dry_run"), phase=self.run.get("phase"),
                             device=device_ref(item), detail=detail)
 
-    def _emit(self, item: dict | None = None) -> None:
+    def _emit(self, item: PlanItem | None = None) -> None:
         self.run["current"] = current_item(self.plan)
         self._save()
         self._notify({"run": {k: v for k, v in self.run.items() if k != "log"},
@@ -368,11 +373,11 @@ class Runner:
         if not rule["enabled"]:
             raise RunError(f"{action} not allowed now ({rule['reason']})", rule["reason"])
 
-    def _set(self, item: dict, state: str, **kw) -> None:
+    def _set(self, item: PlanItem, state: str, **kw: Any) -> None:
         transition(item, state, **kw)
         self._log("transition", item, kw.get("note") or kw.get("error"))
 
-    def _did(self, backend: Backend, item: dict, result: Any) -> None:
+    def _did(self, backend: Backend, item: PlanItem, result: Any) -> None:
         if backend.dry_run and result is not None:
             self._log("would", item, result if isinstance(result, str) else f"{self.run.get('phase')} {result}")
 
@@ -439,15 +444,17 @@ class Runner:
         self.run["last_batch"] = self._recap(b, done)
         self._log("batch_end", detail={"stopped": bool(b["stop"]), "done": done})
 
-    def _recap(self, b: dict, done: int) -> dict:
+    def _recap(self, b: Batch, done: int) -> BatchRecap:
         """End of batch: what was created, adopted, and left as is (to review later)."""
-        out: dict[str, list] = {"created": [], "adopted": [], "left": []}
+        out: RecapRules = {"created": [], "adopted": [], "left": []}
         for i in b["ids"]:
             item = self.plan["items"][i]
             for r in (item.get("rules") or {}).get("auto_results") or []:
                 row = {"device": item["name"], "id": r["id"], "alias": r.get("alias"), "existing": r.get("existing")}
-                if r["outcome"] in ("created", "adopted"):
-                    out[r["outcome"]].append(row)
+                if r["outcome"] == "created":
+                    out["created"].append(row)
+                elif r["outcome"] == "adopted":
+                    out["adopted"].append(row)
                 else:
                     out["left"].append(row | {"reason": r["outcome"]})
         issues = [{"device": self.plan["items"][i]["name"], "id": i, "issues": self.plan["items"][i]["issues"]}
@@ -562,12 +569,12 @@ class Runner:
                 self.run.update(status="failed", phase=None, wait=None)
                 self._emit(item)
 
-    def _phase(self, code: str, item: dict) -> None:
+    def _phase(self, code: str, item: PlanItem) -> None:
         self.run["phase"] = code
         self._emit(item)
 
-    async def _chain(self, item: dict) -> None:
-        backend = self.backend
+    async def _chain(self, item: PlanItem) -> None:
+        backend = await self._backend()
         permitted = False
         while True:
             state = item["state"]
@@ -650,8 +657,8 @@ class Runner:
                 return
             self._emit(item)
 
-    async def _finish(self, item: dict, proposals: list[dict], *, create: bool) -> None:
-        backend = self.backend
+    async def _finish(self, item: PlanItem, proposals: list[dict], *, create: bool) -> None:
+        backend = await self._backend()
         if proposals:
             self._phase("rules", item)
             if create:
@@ -684,9 +691,9 @@ class Runner:
         self._next_device()
         self._emit(item)
 
-    async def _auto_rules(self, item: dict, proposals: list[dict]) -> None:
+    async def _auto_rules(self, item: PlanItem, proposals: list[dict]) -> None:
         """No review (t478u): safe defaults, nothing replaced nor disabled; then the device ends as usual."""
-        backend = self.backend
+        backend = await self._backend()
         modes, outcome = safe_modes(proposals)
         result = await backend.create_rules(proposals, modes)
         self._did(backend, item, result)
@@ -725,7 +732,7 @@ class Runner:
             return False
         return True
 
-    async def _wait_join(self, item: dict, backend: Backend) -> bool:
+    async def _wait_join(self, item: PlanItem, backend: Backend) -> bool:
         self.run["phase"] = "wait_join"
         started = datetime.now(UTC)
         needs = bool(item.get("needs_user_action"))

@@ -15,15 +15,13 @@ from .audit import audit_rules
 from .backend import HABackend
 from .backup import async_create_backup, backup_contains, backup_dir, import_backup, list_backups, load_backup
 from .const import DOMAIN, EVENT_PROGRESS, STORAGE_KEY, STORAGE_VERSION
+from .domain import IN_PROGRESS, MIGRATED, Plan, PlanItem, Run  # the two sets: still importable from here
 from .errors import NoZhaError
 from .ha import coordinator_area, environment, fetch_bridge, hue_bridges, require_hue_bridges, zigbee_devices
 from .normalize import normalize, strip_secrets
 from .oplog import LOG_DIR, LoggedBackend, OpLog
 from .rules import context_from_backup, generate, hue_leftovers, owned_by
 from .runner import STARTED, DryRunBackend, RunError, Runner, controls, new_run, progress
-
-IN_PROGRESS = {"backup_done", "removing_from_hue", "waiting_pairing", "joined_zha", "configured", "failed"}
-MIGRATED = {"configured", "restored"}
 
 
 def _yes() -> dict:
@@ -40,10 +38,12 @@ class Hue2ZhaManager:
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
         self._store: Store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
-        self.plan: dict | None = None
+        self.plan: Plan | None = None
         # Simulation (dry-run): a copy of the plan. The real plan never gets simulated states.
-        self.sim: dict | None = None
-        self.run: dict = new_run()
+        self.sim: Plan | None = None
+        self.run: Run = new_run()
+        # (backup id, content) of the last backup read: a backup file is never rewritten under its id
+        self._backup_cache: tuple[str, dict] | None = None
         self.runner: Runner | None = None
         self._subscribers: set[Callable[[dict], None]] = set()
         self.oplog = OpLog(hass.config.path(DOMAIN, LOG_DIR))
@@ -73,8 +73,8 @@ class Hue2ZhaManager:
 
     def _make_runner(self) -> None:
         target = self.sim if self.sim is not None else self.plan
-        self.runner = Runner(target or {"order": [], "items": {}, "acks": {}}, self.run,
-                             self._backend, save=self._save, notify=self._notify,
+        self.runner = Runner(target or {"order": [], "items": {}, "acks": {}}, self.run,  # type: ignore[arg-type]
+                             self._async_backend, save=self._save, notify=self._notify,
                              oplog=self.oplog) if self.plan else None
         if self.runner:
             self.run = self.runner.run
@@ -96,12 +96,26 @@ class Hue2ZhaManager:
         return lambda: self._subscribers.discard(cb)
 
     def _backup(self) -> dict | None:
-        if not self.plan or not self.plan.get("backup_id"):
+        """The plan's reference backup. Reads the file: in the executor only (see _async_backup)."""
+        backup_id = self.plan.get("backup_id") if self.plan else None
+        if not backup_id:
             return None
-        return load_backup(backup_dir(self.hass), self.plan["backup_id"])
+        cached = self._backup_cache
+        if cached is not None and cached[0] == backup_id:
+            return cached[1]
+        backup = load_backup(backup_dir(self.hass), backup_id)
+        self._backup_cache = (backup_id, backup) if backup is not None else None  # a missing file: read again
+        return backup
 
-    def _backend(self, dry_run: bool):
-        backup = self._backup()
+    async def _async_backup(self) -> dict | None:
+        """The plan's reference backup, read in the executor (or from the cache: no file read in the loop)."""
+        cached = self._backup_cache
+        if cached is not None and self.plan and cached[0] == self.plan.get("backup_id"):
+            return cached[1]
+        return await self.hass.async_add_executor_job(self._backup)
+
+    async def _async_backend(self, dry_run: bool) -> LoggedBackend:
+        backup = await self._async_backup()
         if dry_run:
             backend = DryRunBackend(backup_check=lambda item: backup_contains(backup, item),
                                     rules=lambda item, plan: self._dry_rules(backup, item, plan))
@@ -111,19 +125,17 @@ class Hue2ZhaManager:
         return LoggedBackend(backend, self.oplog, self.run)
 
     @staticmethod
-    def _dry_rules(backup: dict | None, item: dict, plan: dict) -> list[dict]:
+    def _dry_rules(backup: dict | None, item: PlanItem, plan: Plan) -> list[dict]:
         """Simulation: the automations the real run would propose (entity ids from the backup)."""
         if not backup:
             return []
-        migrated = {it["hue_device_id"] for it in plan["items"].values() if it["state"] in MIGRATED or it["id"] == item["id"]}
-        remaining = {plan["items"][i]["hue_device_id"] for i in plan_mod.execution_order(plan)
-                     if plan["items"][i]["state"] not in plan_mod.TERMINAL and i != item["id"]}
+        migrated, remaining = plan_mod.split_migrated(plan, [item["id"]])
         resources = [r for b in backup["bridges"] if b["entry_id"] == item["bridge"] for r in b["resources"]]
         return owned_by(generate(resources, context_from_backup(backup, migrated)), item["hue_device_id"],
                         remaining=remaining)
 
     def _migrated(self) -> set[str]:
-        return {it["hue_device_id"] for it in (self.plan or {}).get("items", {}).values() if it["state"] in MIGRATED}
+        return plan_mod.split_migrated(self.plan).migrated if self.plan else set()
 
     def _leftovers(self) -> dict | None:
         """Hue rooms/zones left empty and orphan scenes (real plan only), cached per backup and states."""
@@ -157,6 +169,7 @@ class Hue2ZhaManager:
         """A new backup becomes the plan's reference only while nothing has left the bridge: one taken later
         no longer holds the devices already deleted, and their automations are generated from it."""
         meta = await async_create_backup(self.hass)
+        self._backup_cache = None
         if self.plan and not self._started():
             self.plan["backup_id"] = meta["id"]
             self._save()
@@ -237,12 +250,12 @@ class Hue2ZhaManager:
                      len(plan_mod.execution_order(new)))
         return self.plan
 
-    def _need_plan(self) -> dict:
+    def _need_plan(self) -> Plan:
         if not self.plan or not self.runner:
             raise RunError("no plan, generate one first", "no_plan")
         return self.plan
 
-    def edit(self, op: str, **kw) -> dict:
+    def edit(self, op: str, **kw: Any) -> Plan:
         self._check_editable()
         plan = self._need_plan()
         if op == "move":
@@ -269,7 +282,7 @@ class Hue2ZhaManager:
         return plan
 
     # --- run --------------------------------------------------------------------------------------
-    async def async_run(self, op: str, **kw) -> dict:
+    async def async_run(self, op: str, **kw: Any) -> Run:
         self._need_plan()
         r = self.runner
         if op == "start":
@@ -317,14 +330,14 @@ class Hue2ZhaManager:
         return self.run
 
     # --- already migrated devices (real plan): settings again, automations ---------------------------
-    def _real_backend(self) -> HABackend:
-        backup = self._backup()
+    async def _async_real_backend(self) -> HABackend:
+        backup = await self._async_backup()
         if not backup:
             raise RunError("the backup of the plan is missing", "no_backup")
         return HABackend(self.hass, bridges={}, backup=backup, oplog=self.oplog, run_id=self.run.get("run_id"))
 
-    def _settings_from_backup(self, item: dict) -> dict:
-        backup = self._backup() or {"bridges": []}
+    @staticmethod
+    def _settings_from_backup(backup: dict, item: PlanItem) -> dict:
         for b in backup["bridges"]:
             if b["entry_id"] == item["bridge"]:
                 dev = next((d for d in normalize(b["resources"])["devices"] if d["id"] == item["hue_device_id"]), None)
@@ -337,12 +350,13 @@ class Hue2ZhaManager:
         self._need_plan()
         if self.run["status"] == "running":
             raise RunError("a device is being migrated: wait for it", "running")
-        backend = self._real_backend()
+        plan = self._need_plan()
+        backend = await self._async_real_backend()
         out = {}
-        for item in self.plan["items"].values():
+        for item in plan["items"].values():
             if item["state"] not in MIGRATED or (item_id and item["id"] != item_id):
                 continue
-            target = item | {"settings": item.get("settings") or self._settings_from_backup(item)}
+            target = item | {"settings": item.get("settings") or self._settings_from_backup(backend.backup, item)}
             out[item["id"]] = await backend.apply_settings(target)
             item["settings_result"] = out[item["id"]]
         self.oplog.log("settings_reapplied", detail={"items": list(out)})
@@ -358,6 +372,7 @@ class Hue2ZhaManager:
     async def async_import_backup(self, content: str, filename: str | None = None) -> dict:
         """An old backup file (hue2zha JSON) copied into the backups folder, to audit or plan from."""
         meta = await self.hass.async_add_executor_job(import_backup, backup_dir(self.hass), content, filename)
+        self._backup_cache = None
         self.oplog.log("backup_imported", detail={"id": meta["id"], "filename": filename})
         return meta
 
@@ -385,7 +400,7 @@ class Hue2ZhaManager:
         """Every automation to (re)create for the devices migrated so far (real plan), with its status
         and its audit against what exists in Home Assistant (already there, made by hand, different)."""
         self._need_plan()
-        backend = self._real_backend()
+        backend = await self._async_real_backend()
         migrated = self._migrated()
         if not migrated:
             return []
@@ -402,15 +417,13 @@ class Hue2ZhaManager:
         """The helpers the automations of the devices left to migrate will use (t478u): the panel creates
         the missing ones at the batch click, so that a batch applies its automations without a review.
         Their entity ids come from the Hue names only (not from ZHA): known before the devices join."""
-        self._need_plan()
-        backup = self._backup()
+        plan = self._need_plan()
+        backup = await self._async_backup()
         if not backup:
             return []
-        batch = plan_mod.to_migrate(self.plan)
-        items = [self.plan["items"][i] for i in batch]
-        migrated = self._migrated() | {it["hue_device_id"] for it in items}
-        remaining = {self.plan["items"][i]["hue_device_id"] for i in plan_mod.execution_order(self.plan)
-                     if self.plan["items"][i]["state"] not in plan_mod.TERMINAL and i not in batch}
+        batch = plan_mod.to_migrate(plan)
+        items = [plan["items"][i] for i in batch]
+        migrated, remaining = plan_mod.split_migrated(plan, batch)  # the whole queue finishing: none remaining
         ctx = context_from_backup(backup, migrated)
         helpers: dict[str, dict] = {}
         for b in backup["bridges"]:
@@ -430,7 +443,7 @@ class Hue2ZhaManager:
         props = [p for p in await self.async_rules() if p["id"] in ids]
         if not props:
             raise RunError("no automation to create", "no_rules")
-        result = await self._real_backend().create_rules(props, modes)
+        result = await (await self._async_real_backend()).create_rules(props, modes)
         done = set(result.get("adopted") or {}) | {p["id"] for p in props if p["id"] not in (result.get("conflicts") or [])
                                                    and not p.get("disabled")}
         self.plan.setdefault("adopted", {}).update(result.get("adopted") or {})
@@ -461,7 +474,9 @@ class Hue2ZhaManager:
         self._save()
 
     def _backup_exists(self) -> bool:
-        return bool(self.plan.get("backup_id")) and self._backup() is not None
+        """In the executor: read again from the disk (the selected file may have been deleted since)."""
+        self._backup_cache = None
+        return bool(self.plan and self.plan.get("backup_id")) and self._backup() is not None
 
     async def async_shutdown(self) -> None:
         if self.runner:
