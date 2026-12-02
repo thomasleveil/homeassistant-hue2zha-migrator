@@ -75,24 +75,31 @@ async def _async_start_oplog(hass: HomeAssistant, manager: Hue2ZhaManager) -> No
                               "run_id": manager.run.get("run_id")})
 
 
-async def _async_register_panel(hass: HomeAssistant) -> None:
+async def _async_register_panel(hass: HomeAssistant, frontend: Path | None = None) -> None:
     if "frontend" not in hass.config.components:
         return
     from homeassistant.components import panel_custom
     from homeassistant.components.http import StaticPathConfig
 
-    frontend = Path(__file__).parent / "frontend"
-    await hass.http.async_register_static_paths([StaticPathConfig(STATIC_URL, str(frontend), False)])
-    # Cache-busting: the URL changes with the file content, so browsers never keep an old panel.
-    digest = await hass.async_add_executor_job(_digest, frontend / "hue2zha-panel.js")
+    frontend = frontend or Path(__file__).parent / "frontend"
+    # Cache-busting: the panel is one entry plus ES modules that import each other with relative URLs. The
+    # version is therefore a directory of the URL, computed from every file of frontend/: the browser resolves
+    # each import under that directory, so a change in any module reaches a browser that has the old version.
+    # (A ?v= query on the entry alone would not be inherited by the modules it imports.)
+    base = f"{STATIC_URL}/{await hass.async_add_executor_job(_digest, frontend)}"
+    await hass.http.async_register_static_paths([StaticPathConfig(base, str(frontend), False)])
     await panel_custom.async_register_panel(
         hass, frontend_url_path=PANEL_URL, webcomponent_name="hue2zha-panel",
         sidebar_title="Hue → ZHA", sidebar_icon="mdi:swap-horizontal-bold",
-        module_url=f"{STATIC_URL}/hue2zha-panel.js?v={digest}", require_admin=True, config={})
+        module_url=f"{base}/hue2zha-panel.js", require_admin=True, config={})
 
 
-def _digest(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+def _digest(directory: Path) -> str:
+    """Short digest of every file of `directory` (relative path and content): any change, addition or rename changes it."""
+    sha = hashlib.sha256()
+    for path in sorted(p for p in directory.rglob("*") if p.is_file() and not p.name.startswith(".")):
+        sha.update(path.relative_to(directory).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
+    return sha.hexdigest()[:12]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
