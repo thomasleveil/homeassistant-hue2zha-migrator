@@ -2,6 +2,8 @@
 <html><head><meta charset="utf-8"></head><body><pre id="result">pending</pre>
 <script type="module">
 // Headless test harness of the hue2zha panel with a mocked `hass`. Results as JSON in #result.
+// An error raised outside a test (a module that does not load) is written there too: nothing below would run.
+addEventListener("error", (e) => { document.getElementById("result").textContent = JSON.stringify({ harness: `FAIL: ${e.message}` }); });
 await import("/frontend/hue2zha-panel.js");
 const states = await (await fetch("/tests/frontend/state.json")).json();
 const state = states.default;
@@ -757,11 +759,12 @@ await test("import_an_old_backup_file", async () => {
   const p = mount({ base: states.audit, plan: null, responses: { "hue2zha/backup/import": (m) => Promise.resolve({ id: "hue2zha_backup_20260202T000000Z", imported: true }) } });
   await sleep(30);
   const input = p.q('[data-act="audit_import"]');
-  const dt = new DataTransfer();
-  dt.items.add(new File(['{"bridges": []}'], "old.json", { type: "application/json" }));
-  input.files = dt.files;
+  // Reading a real File is real I/O, which Chrome's virtual time does not wait for: every sleep() below could be
+  // over before the read (1 run in 20). The file answers text() itself, so that only promises and timers remain.
+  const file = new File(['{"bridges": []}'], "old.json", { type: "application/json" });
+  file.text = async () => '{"bridges": []}';
+  Object.defineProperty(input, "files", { value: [file], configurable: true });
   input.dispatchEvent(new Event("change", { bubbles: true })); await sleep(60);
-  for (let i = 0; i < 40 && !/Backup imported/.test(p.q(".toasts").textContent); i++) await sleep(25);  // reading the file is async
   const m = p.sent.find((x) => x.type === "hue2zha/backup/import");
   assert(m && m.filename === "old.json" && m.content === '{"bridges": []}', JSON.stringify(p.sent.map((x) => x.type)));
   assert(/Backup imported: hue2zha_backup_20260202T000000Z/.test(p.q(".toasts").textContent), p.q(".toasts").textContent);

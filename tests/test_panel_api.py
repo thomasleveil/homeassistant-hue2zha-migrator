@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -14,6 +15,8 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import async_mock_service
 
 from custom_components.hue2zha.backend import HABackend
+from custom_components.hue2zha.const import DOMAIN
+from custom_components.hue2zha.runner import DryRunBackend
 
 from .conftest import FAKE_API_KEY
 from .test_dump import MAC_LAMP_SALON, home  # noqa: F401
@@ -215,7 +218,16 @@ async def test_reuse_an_old_backup_import_audit_and_plan_without_the_bridge(
 
 
 async def test_batch_commands_through_the_websocket(
-        hass: HomeAssistant, home: Path, fake_bridge, hass_ws_client) -> None:  # noqa: F811
+        hass: HomeAssistant, home: Path, fake_bridge, hass_ws_client, monkeypatch) -> None:  # noqa: F811
+    joined = asyncio.Event()
+
+    async def wait_joined(self, item: dict, timeout: float) -> bool:
+        """The simulated join waits for the test: with no delay (conftest) the whole batch could end
+        before "run/batch_stop" is received, and there would be no batch left to stop."""
+        await joined.wait()
+        return True
+
+    monkeypatch.setattr(DryRunBackend, "wait_joined", wait_joined)
     ws = await hass_ws_client(hass)
     await _cmd(ws, "backup/create")
     await _cmd(ws, "plan/generate")
@@ -231,6 +243,10 @@ async def test_batch_commands_through_the_websocket(
     assert run["batch"]["mode"] == "all" and run["batch"]["total"] == len(msg["result"]["to_migrate"])
     stop = await _cmd(ws, "run/batch_stop")
     assert stop["success"] and stop["result"]["run"]["batch"]["stop"] is True
+    joined.set()
+    await hass.data[DOMAIN].runner._task
+    run = (await _cmd(ws, "state"))["result"]["run"]  # the stop takes effect after the current device
+    assert run["batch"] is None and run["last_batch"]["stopped"] is True and run["last_batch"]["done"] == 1
 
 
 async def test_step_by_step_and_batch_helpers_through_the_websocket(

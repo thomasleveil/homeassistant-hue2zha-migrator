@@ -260,7 +260,7 @@ def test_panel_in_headless_chrome(tmp_path, socket_enabled) -> None:
     shutil.copytree(ROOT / "custom_components" / "hue2zha" / "frontend", site / "frontend")
     shutil.copy(ROOT / "tests" / "frontend" / "harness.html", site / "tests" / "frontend" / "harness.html")
     (site / "tests" / "frontend" / "state.json").write_text(json.dumps(_states()))
-    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(_Quiet, directory=str(site)))
+    server = _Server(("127.0.0.1", 0), partial(_Quiet, directory=str(site)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         out = subprocess.run(
@@ -272,9 +272,18 @@ def test_panel_in_headless_chrome(tmp_path, socket_enabled) -> None:
         server.shutdown()
     match = re.search(r'<pre id="result">(.*?)</pre>', out, re.DOTALL)
     assert match, out[-2000:]
+    assert match.group(1) != "pending", "the harness did not finish within Chrome's virtual time budget"
     results = json.loads(match.group(1).replace("&quot;", '"'))
     failures = {k: v for k, v in results.items() if v != "ok"}
     assert len(results) >= 71 and not failures, failures
+
+
+class _Server(ThreadingHTTPServer):
+    """Chrome fetches the panel's modules (about 25 files) over as many connections at once. With socketserver's
+    default backlog of 5, some were refused now and then, the panel's import failed and the harness never ran
+    (4 runs out of 30 on a quiet machine, none with this backlog)."""
+
+    request_queue_size = 128
 
 
 class _Quiet(SimpleHTTPRequestHandler):
