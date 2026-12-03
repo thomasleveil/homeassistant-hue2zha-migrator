@@ -22,11 +22,6 @@ a time:
 It reuses the bridge already connected by the Philips Hue integration: no new key, no bridge button
 press. The panel is in English and French.
 
-> **Not validated on real hardware yet.** Real mode has only run against mocks and fakes
-> ([what that covers](docs/design.md#not-validated-on-hardware)), and there is no automatic way back: a
-> device removed from the bridge is paired again in the Hue app. Run the simulation first, then try one
-> device you can afford to pair again.
-
 ## Installation
 
 Home Assistant 2026.11 or later (tested on 2026.11.3).
@@ -64,8 +59,8 @@ What the panel then shows and does, screen by screen: [docs/panel.md](docs/panel
   versions; addresses and identifiers replaced by tokens). Open an
   [issue](https://github.com/thomasleveil/homeassistant-hue2zha-migrator/issues) with the "Bug report"
   template and attach it.
-- **Tell what works on your hardware.** Nothing has been validated on a real device yet: a report on a
-  model you migrated, working or not, is the most useful contribution today.
+- **Tell what works on your hardware.** hue2zha migrated its author's own Hue installation; a report on
+  the models you migrated, working or not, tells which others are covered.
 - **Change the code.** [CONTRIBUTING.md](CONTRIBUTING.md) is enough to set up, run the tests (no
   hardware, no network) and add a device family, a Hue behavior or a panel language.
 
