@@ -25,7 +25,7 @@ headless Chrome and is skipped when none is found (`CHROME=/path/to/chrome` forc
   shows the pattern; it applies to bug fixes and to changes of behavior alike.
 - **Nothing is validated on real hardware unless it says so.** Real mode has only run against mocks and
   fakes. Write "validated on <model>, <date>" only if you did it, and put what is not validated in
-  `TODO.md`, section "Known debt". Do not word a guess as a fact.
+  `docs/design.md`, section "Not validated on hardware". Do not word a guess as a fact.
 - **No real home data.** `dumps/` (your own bridge dump) is ignored by git: never read it into a test,
   a fixture or a doc. Test MACs are fake (`00:17:88:01:aa:00:00:xx`, see `tests/hue_factory.py`).
   `scripts/check_no_real_macs.py` refuses a commit containing an address found in `dumps/`; wire it once:
@@ -175,5 +175,6 @@ behavior you cannot assert on both is not covered by the contract.
 - `make lint` and `make test` pass.
 - Each bug fix has its `Red tests:` commit before the fix.
 - No golden file regenerated without a read diff; no file from `dumps/`; no real MAC address.
-- Anything not validated on hardware is said so, in the code comment and in `TODO.md` "Known debt".
-- `README.md`, `docs/design.md` and `TODO.md` say what the code now does.
+- Anything not validated on hardware is said so, in the code comment and in `docs/design.md`
+  "Not validated on hardware".
+- `README.md` and `docs/design.md` say what the code now does.

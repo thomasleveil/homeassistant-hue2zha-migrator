@@ -153,7 +153,7 @@ by Home Assistant at reload).
 
 ## Default plan (editable)
 
-Strategy (TODO.md, HA community guide):
+Strategy ([HA community guide](https://community.home-assistant.io/t/migrating-from-a-philips-hue-bridge-to-the-zha-zigbee-home-automation-integration/620862)):
 1. rooms starting from the one of the ZHA coordinator (HA area of the coordinator if known), then
    the rooms with the most routers;
 2. in each room: mains-powered routers first, then battery devices of the same room (so as not to
@@ -390,5 +390,24 @@ It does not replace a full backup of HA (advised before switching to real mode).
 - The Hue scenes, behaviors and smart scenes are converted into proposals (see "Hue setting → HA/ZHA
   equivalent"); what cannot be converted (e.g. leaving home) is listed for recreation by hand.
 - Green Power: the Hue Tap is excluded by default and migrated on the user's choice (ZHA channel checked
-  first); other Green Power switches are not handled. Not validated on a real Tap (TODO.md, Known debt).
+  first); other Green Power switches are not handled. Not validated on a real Tap (see below).
 - Multi-bridge: each item carries its bridge; a plan covers every loaded bridge.
+
+### Not validated on hardware
+
+Real mode has only run against mocks and fakes. Nothing below has been checked on a real device.
+
+- **Deleting a device through CLIP v2** (`DELETE clip/v2/resource/device/<id>`): assumed to be supported by
+  the bridge, and assumed to leave the device ready to pair (`backend.py`, `adapters/hue.py`). `zha.permit`,
+  the detection of the arrival in ZHA and the resume are in the same case.
+- **ZHA attribute read-back on a live device**: after writing the start-up attributes,
+  `ZhaAdapter.read_attribute` reads them back bypassing the cache, swallows every exception and returns
+  `None` when it cannot read (`adapters/zha.py`).
+- **ZHA triggers of the RWL022** (`to_check` in `devices/dimmer_switch.py`). A remote model matched by
+  prefix alone has no known trigger subtypes (`zha_trigger_to_check`).
+- **Scene cycle restarting at the first scene**: a hypothesis (`behaviors/draft.py`), noted as
+  `scene_cycle_restart_approx`.
+- **Hue Tap in ZHA** (`devices/hue_tap.py`): read in zigpy, ZHA and zha-quirks 2.4.x, never run on a real
+  Tap. To check: the bridge writes the source id most significant byte first (the ZHA address match), Hue
+  control_id N is the quirk's button_N, the channel gesture joins ZHA, the Tap's event entities fire once per
+  press, and whether the bridge still reacts to the Tap after the join.
