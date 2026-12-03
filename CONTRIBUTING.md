@@ -55,8 +55,9 @@ headless Chrome and is skipped when none is found (`CHROME=/path/to/chrome` forc
 - **Red test first, then the fix.** Write the test, run it, see it fail for the right reason, commit it
   as `Red tests: <what must hold>`, then fix in the next commit. `git log --oneline | grep "Red tests"`
   shows the pattern; it applies to bug fixes and to changes of behavior alike.
-- **Nothing is validated on real hardware unless it says so.** Real mode has only run against mocks and
-  fakes. Write "validated on <model>, <date>" only if you did it, and put what is not validated in
+- **Say what is not validated on real hardware.** The tests run real mode against mocks and fakes only;
+  the hardware validation there is comes from the author's own migration. Write "validated on <model>,
+  <date>" only if you did it, and put what is not validated in
   `docs/design.md`, section "Not validated on hardware". Do not word a guess as a fact.
 - **No real home data.** `dumps/` (your own bridge dump) is ignored by git: never read it into a test,
   a fixture or a doc. Test MACs are fake (`00:17:88:01:aa:00:00:xx`, see `tests/hue_factory.py`).

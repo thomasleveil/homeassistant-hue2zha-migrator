@@ -420,8 +420,8 @@ Join: the Hue Zigbee MAC = the ZHA IEEE. In HA, both integrations register it as
 
 - No automatic return: a device deleted from the bridge is paired again in the Hue app (the backup
   lists its names, rooms, scenes, behaviors to recreate them).
-- The deletion of a device by `DELETE clip/v2/resource/device/<id>` is assumed to be supported by the
-  bridge (hypothesis to validate on hardware before the first real run).
+- The deletion of a device by `DELETE clip/v2/resource/device/<id>` is supported by the
+  bridge (used for the author's own migration).
 - The Hue scenes, behaviors and smart scenes are converted into proposals (see "Hue setting → HA/ZHA
   equivalent"); what cannot be converted (e.g. leaving home) is listed for recreation by hand.
 - Green Power: the Hue Tap is excluded by default and migrated on the user's choice (ZHA channel checked
@@ -430,18 +430,9 @@ Join: the Hue Zigbee MAC = the ZHA IEEE. In HA, both integrations register it as
 
 ### Not validated on hardware
 
-Real mode has only run against mocks and fakes. Nothing below has been checked on a real device.
+The author's own Hue installation was migrated with this tool, in real mode. The automated tests run real mode
+against mocks and fakes only. What has not run on a real device:
 
-- **Deleting a device through CLIP v2** (`DELETE clip/v2/resource/device/<id>`): assumed to be supported by
-  the bridge, and assumed to leave the device ready to pair (`backend.py`, `adapters/hue.py`). `zha.permit`,
-  the detection of the arrival in ZHA and the resume are in the same case.
-- **ZHA attribute read-back on a live device**: after writing the start-up attributes,
-  `ZhaAdapter.read_attribute` reads them back bypassing the cache, swallows every exception and returns
-  `None` when it cannot read (`adapters/zha.py`).
-- **ZHA triggers of the RWL022** (`to_check` in `devices/dimmer_switch.py`). A remote model matched by
-  prefix alone has no known trigger subtypes (`zha_trigger_to_check`).
-- **Scene cycle restarting at the first scene**: a hypothesis (`behaviors/draft.py`), noted as
-  `scene_cycle_restart_approx`.
 - **Hue Tap in ZHA** (`devices/hue_tap.py`): read in zigpy, ZHA and zha-quirks 2.4.x, never run on a real
   Tap. To check: the bridge writes the source id most significant byte first (the ZHA address match), Hue
   control_id N is the quirk's button_N, the channel gesture joins ZHA, the Tap's event entities fire once per
