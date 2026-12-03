@@ -24,6 +24,10 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Home Assistant must be imported before httpx (it aliases httpx2 as httpx and refuses otherwise). pytest loads
+# its plugins in the order the installed packages are listed, which changes from one install to the next: when
+# respx (which imports httpx) came first, pytest did not start. `-p` loads the Home Assistant plugin first.
+addopts = "-p pytest_homeassistant"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 
