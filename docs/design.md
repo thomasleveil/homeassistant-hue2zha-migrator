@@ -80,7 +80,10 @@ devices     → nothing
 
 Choice: **custom integration + `panel_custom` panel + WebSocket API**.
 - An integration runs in the core: it reuses the already authenticated Hue connection
-  (`entry.runtime_data.api`) and sees the registries and ZHA. An app (add-on) could not.
+  (`entry.runtime_data.api`, an `aiohue.v2.HueBridgeV2`: no new key, no bridge button press) and sees
+  the registries and ZHA. An app (add-on) could not: it is a separate container, it sees neither the
+  config entries nor the Python objects of the core, and would have to create its own Hue key and go
+  through the WebSocket API.
 - A config flow + options is not enough: no reorderable list, no live tracking. The config flow
   only serves to install the integration from the UI (single instance); `hue2zha:` in YAML is
   still accepted.
@@ -380,6 +383,38 @@ fakes of the ports).
 - HA side: for each Hue device, name, area, entities (entity_id, unique_id, name, platform,
   disabled or not) and the automations / scripts that reference them; the list of areas.
 It does not replace a full backup of HA (advised before switching to real mode).
+
+## Operation log and diagnostic report
+
+Every operation is logged in `/config/hue2zha/logs/hue2zha.jsonl` (JSON Lines, one object per
+line; rotation at 2 MB, 5 files `.1`…`.5` kept). Each line has an ISO timestamp (UTC), the HA
+session, a sequence number and, depending on the operation: `run_id`, device, step, input/output,
+duration (`duration_ms`), `ok`, the error and its traceback, the mode (`dry_run`). What is logged:
+the panel commands (`op: "ws"`), the run events (`run`), each migration step (`backend`), each call
+to the Hue bridge (`bridge_api`: method, resource, result), to ZHA (`zha_api`) and to the HA
+registries (`ha_api`), the errors seen in the browser (`client`, e.g. timeout), and at startup the
+versions (HA, hue2zha, Hue/ZHA integrations, Python, aiohue, zha, zigpy, bellows...). Hue keys,
+tokens and passwords are masked before writing.
+
+In the panel, **"Export a diagnostic report"** downloads a zip: logs, plan, state, versions and a
+`README.txt`. By default MAC/IEEE addresses, identifiers (Hue, HA) and IP addresses are replaced by
+stable tokens (`mac-1`, `uuid-2`, `id-3`, `ip-1` — the same value has the same token in every file);
+device and room names are kept.
+
+- **GitHub issue**: open an issue with the "Bug report" template and attach the zip.
+- **AI agent**: give it the zip and ask it to read `logs/*.jsonl` starting from the end, to find
+  the `"ok": false` / `"level": "error"` lines and to relate them to `plan.json` and `state.json`.
+
+## The `hue2zha.dump` action (read only)
+
+- only does GETs on the bridge (`/clip/v2/resource`, plus
+  `behavior_instance`/`behavior_script` if absent);
+- reads the HA registries (devices, entities, areas) and ZHA, modifies nothing;
+- writes into `/config/hue2zha/`: `hue_dump_raw.json`, `hue_dump.json` (normalized),
+  `zha_devices.json`, `report.md`. No key appears in them.
+
+Join: the Hue Zigbee MAC = the ZHA IEEE. In HA, both integrations register it as a
+`("zigbee", "00:17:88:…")` connection on the device.
 
 ## Rollback and limits
 
