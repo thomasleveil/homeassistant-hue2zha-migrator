@@ -41,7 +41,9 @@ Source: [HA community guide](https://community.home-assistant.io/t/migrating-fro
 - [x] Translate the log events in the panel (`custom_components/hue2zha/frontend/run.js:124`,
       `log_events` in `frontend/i18n/en.js` and `fr.js`); automated frontend tests
       (`tests/test_panel_js.py`, headless Chrome on `tests/frontend/harness.html`).
-- [ ] HACS packaging (`hacs.json`), release.
+- [x] Marketplace packaging (`hacs.json`, the README install buttons; the Marketplace replaces HACS since
+      Home Assistant 2026.11).
+- [ ] A GitHub release, brand assets (`brand/icon.png`), a licence.
 
 ## Known debt
 What the code comments and the tests say is not validated. Nothing here has been checked on real

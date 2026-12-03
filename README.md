@@ -170,6 +170,27 @@ Join: the Hue Zigbee MAC = the ZHA IEEE. In HA, both integrations register it as
 
 ## Installation
 
+Home Assistant 2026.11 or later (tested on 2026.11.3).
+
+### From the Marketplace
+
+[![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=thomasleveil&repository=homeassistant-hue2zha-migrator&category=integration)
+
+1. Select the button above. hue2zha is not in the Marketplace catalog, it is a custom repository: if the
+   Marketplace does not show it, go to Settings → Marketplace → **Add from link** and enter
+   `thomasleveil/homeassistant-hue2zha-migrator`. Custom repositories need the Marketplace's GitHub
+   connection; it asks for it the first time.
+2. Install it from its Marketplace page, then restart HA (new dependencies, new panel: a reload is not
+   enough).
+3. Add the integration:
+
+   [![Open your Home Assistant instance and start setting up hue2zha.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=hue2zha)
+
+   or Settings → Devices & services → Add integration → "Hue → ZHA migrator".
+4. The "Hue → ZHA" panel appears in the sidebar (administrators only).
+
+### By hand
+
 1. Copy `custom_components/hue2zha` into `/config/custom_components/` (replace the old folder).
 2. Either keep/add `hue2zha:` in `configuration.yaml`, or Settings → Devices & services → Add
    integration → "Hue → ZHA migrator".
