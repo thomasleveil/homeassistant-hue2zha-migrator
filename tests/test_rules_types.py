@@ -49,7 +49,7 @@ def _kitchen():
     return h, k1, k2, dim, b
 
 
-def test_rwl021_dimmer_on_cycles_off_toggles_plus_minus_step_and_hold() -> None:
+def test_rwl021_dimmer_on_cycles_off_switches_off_plus_minus_step_and_hold() -> None:
     h, k1, k2, dim, _ = _kitchen()
     p = generate(h.resources, _ctx(h, [k1, k2], [k1, k2, dim], zha={dim["id"]: "zha-dim"}))[0]
     cfg = p["config"]
@@ -66,8 +66,7 @@ def test_rwl021_dimmer_on_cycles_off_toggles_plus_minus_step_and_hold() -> None:
     assert "input_datetime.hue2zha_dimmer_cuisine_dernier_appui_on" in helpers
     assert "+ 2) %" in str(_branch(cfg, "b1_double"))  # a double press jumps two scenes (two quick presses)
     off = _branch(cfg, "b4_short")
-    assert "light.turn_off" in str(off) and "scenes[last | int]" in str(off)  # toggle: off, or the last scene
-    assert "input_number.hue2zha_cuisine_index_scene" in str(off)
+    assert [st.get("action") for st in off] == ["light.turn_off"]  # all_off only switches off: no toggle, no last scene
     for tid in ("b2_short", "b2_hold"):
         assert "'brightness_step_pct': 15" in str(_branch(cfg, tid))
     for tid in ("b3_short", "b3_hold"):
