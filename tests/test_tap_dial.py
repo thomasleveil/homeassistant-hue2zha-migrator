@@ -92,3 +92,15 @@ def test_dial_left_on_the_bridge_is_reported_not_converted() -> None:
              if p["behavior_id"] == rule["id"])
     assert not any(t["id"].startswith("rotary") for t in p["config"]["triggers"])
     assert "rotary_left_on_bridge" in p["notes"]
+
+
+def test_a_rule_with_a_dial_queues_few_runs() -> None:
+    """One run per dial step: on a real RDM002 a fast turn queued runs and the lights kept changing seconds after
+    the dial stopped. A rule with a dial keeps at most 3 waiting; a rule without one keeps the default 20."""
+    h, a, b, dial, rule = _living_room()
+    ctx = _ctx(h, [a, b], [a, b, dial], zha={dial["id"]: "zha-dial"})
+    p = next(p for p in generate(h.resources, ctx) if p["behavior_id"] == rule["id"])
+    assert (p["config"]["mode"], p["config"]["max"], p["config"]["max_exceeded"]) == ("queued", 3, "silent")
+    del rule["configuration"]["rotary"]
+    p = next(p for p in generate(h.resources, ctx) if p["behavior_id"] == rule["id"])
+    assert p["config"]["max"] == 20
