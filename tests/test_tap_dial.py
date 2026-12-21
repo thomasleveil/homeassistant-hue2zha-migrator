@@ -77,3 +77,25 @@ def test_button_rule_shapes_are_recognized_and_nothing_else() -> None:
         assert not button.recognizes(rule(cfg)), cfg
     _, _, _, _, tap = _living_room()
     assert converter_for(tap).name == "button"
+
+# --- the dial ----------------------------------------------------------------------------------------------
+# Seen on a real RDM002 in ZHA (2026-12-21): turning the dial fires zha_event `step_with_on_off`
+# (step_mode 0 = up, 1 = down, step_size growing with the speed), which the zha-quirks device triggers
+# `remote_button_short_press` / `dim_up` and `dim_down` match; a rule on `dim_up` ran on the real dial.
+
+
+def test_dial_of_a_migrated_tap_dial_dims_its_lights() -> None:
+    h, a, b, dial, rule = _living_room()
+    p = next(p for p in generate(h.resources, _ctx(h, [a, b], [a, b, dial], zha={dial["id"]: "zha-dial"}))
+             if p["behavior_id"] == rule["id"])
+    trig = {t["id"]: (t["type"], t["subtype"], t["device_id"]) for t in p["config"]["triggers"]}
+    assert trig["rotary_up"] == ("remote_button_short_press", "dim_up", "zha-dial")
+    assert trig["rotary_down"] == ("remote_button_short_press", "dim_down", "zha-dial")
+
+
+def test_dial_left_on_the_bridge_is_reported_not_converted() -> None:
+    h, a, b, dial, rule = _living_room()
+    p = next(p for p in generate(h.resources, _ctx(h, [a, b], [a, b], hue={dial["id"]: "hue-dial"}))
+             if p["behavior_id"] == rule["id"])
+    assert not any(t["id"].startswith("rotary") for t in p["config"]["triggers"])
+    assert "rotary_left_on_bridge" in p["notes"]

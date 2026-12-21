@@ -1,4 +1,4 @@
-"""A generated tap dial automation, run in a test Home Assistant (lights and scenes simulated).
+"""A generated tap dial automation, buttons and dial, run in a test Home Assistant (lights and scenes simulated).
 
 The ZHA device triggers need a ZHA device: the trigger under test is swapped for an event trigger with the same
 id, so the branch it runs is the generated one, unchanged."""
@@ -8,7 +8,7 @@ from __future__ import annotations
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.setup import async_setup_component
 
-from custom_components.hue2zha.rules import generate, slug
+from custom_components.hue2zha.rules import MIN_LEVEL, generate, slug
 
 from .test_rules_types import _ctx
 from .test_tap_dial import _living_room
@@ -78,3 +78,32 @@ async def test_a_long_press_switches_off(hass: HomeAssistant) -> None:
     await _home(hass, {"light.a": 100, "light.b": 50}, ("b3_hold",))
     await _fire(hass, "b3_hold")
     assert _bri(hass) == [None, None]
+
+
+# --- the dial ----------------------------------------------------------------------------------------------
+DIAL = ("rotary_up", "rotary_down")
+
+
+async def test_turning_up_brightens_the_lit_lights(hass: HomeAssistant) -> None:
+    await _home(hass, {"light.a": 100, "light.b": None}, DIAL)
+    await _fire(hass, "rotary_up")
+    assert _bri(hass)[0] > 100 and _bri(hass)[1] is None  # the lit light only
+
+
+async def test_turning_up_with_everything_off_switches_on(hass: HomeAssistant) -> None:
+    await _home(hass, {"light.a": None, "light.b": None}, DIAL)
+    await _fire(hass, "rotary_up")
+    assert None not in _bri(hass)  # on_dim_on: last_on
+
+
+async def test_turning_down_dims_and_stops_at_the_floor(hass: HomeAssistant) -> None:
+    await _home(hass, {"light.a": 100, "light.b": 20}, DIAL)
+    await _fire(hass, "rotary_down")
+    a, b = _bri(hass)
+    assert a is not None and a < 100 and b == MIN_LEVEL
+
+
+async def test_turning_down_at_the_floor_switches_off(hass: HomeAssistant) -> None:
+    await _home(hass, {"light.a": MIN_LEVEL, "light.b": MIN_LEVEL}, DIAL)
+    await _fire(hass, "rotary_down")
+    assert _bri(hass) == [None, None]  # on_dim_off: all_off
