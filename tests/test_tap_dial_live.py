@@ -107,3 +107,28 @@ async def test_turning_down_at_the_floor_switches_off(hass: HomeAssistant) -> No
     await _home(hass, {"light.a": MIN_LEVEL, "light.b": MIN_LEVEL}, DIAL)
     await _fire(hass, "rotary_down")
     assert _bri(hass) == [None, None]  # on_dim_off: all_off
+
+
+async def test_turning_down_with_nothing_lit_does_nothing(hass: HomeAssistant) -> None:
+    await _home(hass, {"light.a": None, "light.b": None}, DIAL)
+    calls: list = []
+    hass.bus.async_listen("call_service", lambda e: calls.append(e.data))
+    await _fire(hass, "rotary_down")
+    assert _bri(hass) == [None, None] and calls == []
+
+
+async def test_a_fast_turn_down_ends_off_and_the_steps_after_it_do_nothing(hass: HomeAssistant) -> None:
+    """A burst of dial steps (a fast turn): dimmed to the floor, then off; the steps left do not switch on again."""
+    await _home(hass, {"light.a": 200, "light.b": 120}, DIAL)
+    for _ in range(12):
+        hass.bus.async_fire("test_rotary_down")
+    await hass.async_block_till_done()
+    assert _bri(hass) == [None, None]
+
+
+async def test_a_lit_plug_without_brightness_switches_off_on_a_turn_down(hass: HomeAssistant) -> None:
+    await _home(hass, {"light.a": None, "light.b": None}, DIAL)
+    hass.states.async_set("light.a", "on", {})  # on/off only: no brightness attribute
+    await hass.async_block_till_done()
+    await _fire(hass, "rotary_down")
+    assert hass.states.get("light.a").state == "off"
