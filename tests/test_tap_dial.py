@@ -7,6 +7,7 @@ names and ids are made up."""
 
 from __future__ import annotations
 
+from custom_components.hue2zha.behaviors import button, converter_for
 from custom_components.hue2zha.rules import generate, hue_leftovers
 
 from .hue_factory import HueHome
@@ -63,3 +64,16 @@ def test_dial_not_converted_is_reported() -> None:
     p = next(p for p in generate(h.resources, _ctx(h, [a, b], [a, b, dial], zha={dial["id"]: "zha-dial"}))
              if p["behavior_id"] == rule["id"])
     assert "rotary_not_converted" in p["notes"]
+
+
+def test_button_rule_shapes_are_recognized_and_nothing_else() -> None:
+    def rule(cfg: dict) -> dict:
+        return {"type": "behavior_instance", "script_id": "any", "configuration": cfg}
+
+    assert button.recognizes(rule({"buttons": {}}))
+    assert button.recognizes(rule({"button1": {}, "device": {}}))
+    for cfg in ({"source": {}, "when": {}}, {"when": {}, "where": [], "fade_in_duration": {}}, {"what": [], "where": []},
+                {"button": {}}, {"buttons_extra": {}}, {"buttonA": {}}, {"button²": {}}):
+        assert not button.recognizes(rule(cfg)), cfg
+    _, _, _, _, tap = _living_room()
+    assert converter_for(tap).name == "button"
