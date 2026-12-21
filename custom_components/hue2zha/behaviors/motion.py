@@ -123,7 +123,7 @@ def _slots_no_motion(d: Draft, timeslots: list[dict], lights: list[str], allowed
         delays.append(after * 60 if after is not None else None)
         offs.append((d.event_steps(nm, lights, allowed, notes) or d.off(targets)) if after is not None else [])
     waits: list[int | None] = [
-        dl - PRE_OFF if dl is not None and dl > PRE_OFF and ents and all(st.get("action") == "light.turn_off" for st in off)
+        dl - PRE_OFF if dl is not None and dl > PRE_OFF and d.dimmable(ents) and all(st.get("action", "").endswith(".turn_off") for st in off)
         else None for dl, off in zip(delays, offs, strict=True)]
     return delays, offs, waits
 
@@ -176,7 +176,7 @@ def no_motion_branch(slot_var: dict, ids: list[str], motion_ents: list[str], own
                                "{{ delays[slot | int] is not none and quiet >= delays[slot | int] - 1 }}"}],
                "sequence": [*off, {"action": "input_boolean.turn_off", "target": {"entity_id": owner}}]}]
     if any(w is not None for w in waits):
-        choose.append(_pre_extinction(ents))
+        choose.append(_pre_extinction(Draft.dimmable(ents)))
     return {"conditions": [{"condition": "trigger", "id": ids}], "sequence": [
         {"variables": slot_var["variables"] | {"delays": delays, "waits": waits, "quiet": quiet, "latest": latest}},
         {"condition": "state", "entity_id": owner, "state": "on"},

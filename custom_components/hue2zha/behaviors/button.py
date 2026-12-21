@@ -290,7 +290,7 @@ def _slot_press(d: Draft, ev: dict, targets: list[str], allowed: set[str], notes
     if not cycle:
         if with_off:
             return [{"variables": variables}, {"choose": [{"conditions": [{"condition": "template", "value_template": "{{ lit }}"}],
-                     "sequence": [{"action": "light.turn_off", "target": {"entity_id": "{{ lights }}"}, "data": {"transition": 0.4}}]}],
+                     "sequence": d.switching("turn_off", variables["lights"], {"transition": 0.4}, target="{{ lights }}")}],
                      "default": recall_slot}], []
         return [{"variables": variables}, *recall_slot], []
     index, window = d.index_helper(), _window_helper(d)
@@ -305,7 +305,7 @@ def _slot_press(d: Draft, ev: dict, targets: list[str], allowed: set[str], notes
                                   {"action": "input_number.set_value", "target": {"entity_id": index}, "data": {"value": "{{ next }}"}}]}]
         if with_off:
             branches.append({"conditions": [{"condition": "template", "value_template": "{{ lit }}"}],
-                             "sequence": [{"action": "light.turn_off", "target": {"entity_id": "{{ lights }}"}, "data": {"transition": 0.4}}]})
+                             "sequence": d.switching("turn_off", variables["lights"], {"transition": 0.4}, target="{{ lights }}")})
         return [{"variables": var}, {"choose": branches, "default": recall_slot}, stamp(last)]
 
     return cycle_press(1), (cycle_press(2) if double else [])
@@ -318,7 +318,7 @@ def _off_toggle(d: Draft, targets: list[str], slots: list[tuple[int, str]]) -> l
         return []
     if not slots:
         return [{"if": [d.any_on(targets)], "then": d.off(targets),
-                 "else": [{"action": "light.turn_on", "target": {"entity_id": ents}}]}]
+                 "else": d.switching("turn_on", ents)}]
     index = d.index_helper()
     n = len(slots)
     variables = {"lights": ents, "scenes": [e for _, e in slots], "slot": slot_chain(slots),
@@ -326,7 +326,7 @@ def _off_toggle(d: Draft, targets: list[str], slots: list[tuple[int, str]]) -> l
                  "last": f"{{% set i = states('{index}') | float(-1) | int(-1) %}}{{{{ i if 0 <= i < {n} else slot | int }}}}"}
     return [{"variables": variables},
             {"if": [{"condition": "template", "value_template": "{{ lit }}"}],
-             "then": [{"action": "light.turn_off", "target": {"entity_id": "{{ lights }}"}, "data": {"transition": 0.4}}],
+             "then": d.switching("turn_off", ents, {"transition": 0.4}, target="{{ lights }}"),
              "else": [{"action": "scene.turn_on", "target": {"entity_id": "{{ scenes[last | int] }}"}, "data": {"transition": 0.4}},
                       {"action": "input_number.set_value", "target": {"entity_id": index}, "data": {"value": "{{ last }}"}}]}]
 
@@ -338,7 +338,7 @@ def _dim_alternate(d: Draft, targets: list[str], base: str) -> list[dict]:
                       {"min": 1, "max": 60, "step": 1, "mode": "box", "unit_of_measurement": "s", "icon": "mdi:timer-outline"}, DIM_WINDOW)
     last = d.helper(base, "dernier appui long", "input_datetime", {"has_date": True, "has_time": True})
     return [
-        {"variables": {"lights": d.home.entities(targets)}},
+        {"variables": {"lights": d.dimmable(d.home.entities(targets))}},  # a switch cannot dim
         {"if": [{"condition": "template", "value_template": f"{{{{ {since(last)} > (states('{window}') | float({DIM_WINDOW})) }}}}"}],
          "then": [{"action": "input_boolean.turn_off", "target": {"entity_id": direction}}]},
         {"if": [{"condition": "template", "value_template": "{{ lights | select('is_state', 'on') | list | count == 0 }}"}],

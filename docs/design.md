@@ -284,6 +284,7 @@ of the proposal), **impossible** (reported, nothing is written).
 |---|---|---|
 | Device name, room | `name_by_user`, HA area (device registry) | covered |
 | entity_id of the Hue entities | renaming of the ZHA entities (light, battery, illuminance, temperature) | covered |
+| On/off plug or relay (a `light` resource on the bridge, `on` only, no dimming) | ZHA exposes it as `switch.<name>`, not `light.<name>`: the rules use the primary (not configuration) `switch` entity found on the ZHA device when it has no `light`. Switches are driven by `homeassistant.turn_on` / `turn_off` without data (a switch refuses brightness and transition), listed in scenes as `state` only, left out of dimming, fades and the pre-off; a wake-up switches a plug on at its time. Until the device has joined ZHA (or from a backup alone) the Hue entity id stays | covered (Hue id kept, hence wrong, when the device has not joined ZHA yet) |
 | Secondary ZHA entities (`*_rssi`, `*_lqi`...) | renamed after the device name | covered |
 | Entities specific to Hue (`event.*`, `*_zigbee_connectivity`) | none (listed as "Hue only") | impossible |
 | Powerup "safety" | values written as the backup describes them (`on`, brightness, mirek) in the start-up attributes | covered |

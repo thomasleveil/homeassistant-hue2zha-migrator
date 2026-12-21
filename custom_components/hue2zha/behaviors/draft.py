@@ -67,6 +67,9 @@ class Draft:
                 entities[ent] = {"state": "off"}
                 continue
             st: dict[str, Any] = {"state": "on"}
+            if not ent.startswith("light."):  # a switch (on/off plug, relay): no brightness, no color
+                entities[ent] = st
+                continue
             if (a.get("dimming") or {}).get("brightness") is not None:
                 st["brightness"] = max(self.floor(lid), min(254, round(a["dimming"]["brightness"] * 2.54)))
             if (a.get("color_temperature") or {}).get("mirek"):
@@ -116,6 +119,29 @@ class Draft:
         return sorted(slots)
 
     # --- steps --------------------------------------------------------------------------------------
+    @staticmethod
+    def dimmable(ents: list[str]) -> list[str]:
+        """The entities that take a brightness: lights. A plug or a relay is a `switch.*` in ZHA (on/off only)."""
+        lights = [e for e in ents if e.startswith("light.")]
+        return ents if len(lights) == len(ents) else lights  # the same list when all are lights (YAML anchors)
+
+    def switching(self, state: str, ents: list[str], data: dict | None = None, *, target: Any = None) -> list[dict]:
+        """`turn_on` / `turn_off` of the entities: `light.<state>` for the lights (with `data`), and for the others
+        (a `switch.*` of ZHA) `homeassistant.<state>` without data, a switch refuses a transition or a
+        brightness. `target` stands for the lights in the steps when it is a template over the same entities:
+        used only when every entity is a light."""
+        lights = self.dimmable(ents)
+        steps: list[dict] = []
+        if lights:
+            all_lights = len(lights) == len(ents)
+            step: dict = {"action": f"light.{state}", "target": {"entity_id": target if all_lights and target else lights}}
+            if data:
+                step["data"] = data
+            steps.append(step)
+        if len(lights) < len(ents):
+            steps.append({"action": f"homeassistant.{state}", "target": {"entity_id": [e for e in ents if e not in lights]}})
+        return steps
+
     def recall_steps(self, actions: list, lights: list[str], allowed: set[str], notes: set[str]) -> list[dict]:
         steps: list[dict] = []
         refs: list[dict] = []
@@ -131,8 +157,7 @@ class Draft:
                 steps += self.off(targets)
             elif act == "last_on":  # Home Assistant turns a light back on with its last state
                 ents = self.home.entities(targets)
-                if ents:
-                    steps.append({"action": "light.turn_on", "target": {"entity_id": ents}})
+                steps += self.switching("turn_on", ents)
         eid = self.scene_for(refs, allowed, notes) if refs else None
         if eid:
             steps.append({"action": "scene.turn_on", "target": {"entity_id": eid}, "data": {"transition": 0.4}})
@@ -164,7 +189,7 @@ class Draft:
 
     def off(self, lights: list[str]) -> list[dict]:
         ents = self.home.entities(lights)
-        return [{"action": "light.turn_off", "target": {"entity_id": ents}}] if ents else []
+        return self.switching("turn_off", ents)
 
     def any_on(self, lights: list[str]) -> dict:
         """"One of these lights is on". A template, not a `state` condition: that one raises ConditionError for
@@ -186,14 +211,22 @@ class Draft:
 
     def dim_up(self, targets: list[str]) -> list[dict]:
         """One 15 % step per press, repeated while held (ZHA repeats the long press)."""
-        return [{"variables": {"lights": self.home.entities(targets)}},
+        ents = self.home.entities(targets)
+        lights = self.dimmable(ents)  # a switch cannot dim
+        if ents and not lights:
+            return []
+        return [{"variables": {"lights": lights}},
                 {"action": "light.turn_on", "target": {"entity_id": "{{ (lights | select('is_state', 'on') | list) or lights }}"},
                  "data": {"brightness_step_pct": DIM_STEP, "transition": 0.8}}]
 
     def dim_down(self, targets: list[str]) -> list[dict]:
         """Lamp by lamp, never below the floor (a relative step would reach level 1 or switch off)."""
         down = round(DIM_STEP * 2.54)
-        return [{"variables": {"lights": self.home.entities(targets)}},
+        ents = self.home.entities(targets)
+        lights = self.dimmable(ents)  # a switch cannot dim
+        if ents and not lights:
+            return []
+        return [{"variables": {"lights": lights}},
                 {"repeat": {"for_each": "{{ lights | select('is_state', 'on') | list }}", "sequence": [
                     {"action": "light.turn_on", "target": {"entity_id": "{{ repeat.item }}"},
                      "data": {"brightness": f"{{{{ [{MIN_LEVEL}, (state_attr(repeat.item, 'brightness') | int(0)) - {down}] | max }}}}",
@@ -263,7 +296,7 @@ class Draft:
         if (value.get("with_off") or {}).get("enabled"):  # after the last scene: off
             return [{"variables": variables},
                     {"if": [{"condition": "template", "value_template": "{{ lit and pick | int == 0 }}"}],
-                     "then": [{"action": "light.turn_off", "target": {"entity_id": "{{ lights }}"}}], "else": recall}]
+                     "then": self.switching("turn_off", variables["lights"], target="{{ lights }}"), "else": recall}]
         return [{"variables": variables}, *recall]
 
     # --- helpers ------------------------------------------------------------------------------------

@@ -51,6 +51,8 @@ class Entity(Protocol):
     def device_class(self) -> str | None: ...
     @property
     def original_device_class(self) -> str | None: ...
+    @property
+    def entity_category(self) -> Any: ...  # None for a primary entity; "config" / "diagnostic" otherwise
 
 
 class EntityState(Protocol):

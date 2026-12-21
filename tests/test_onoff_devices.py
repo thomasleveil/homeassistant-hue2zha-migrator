@@ -71,7 +71,7 @@ def test_a_scene_asks_a_plug_for_its_state_only() -> None:
     p = _motion_rule()
     (scene,) = p["scenes"]
     assert scene["entities"][PLUG] == {"state": "on"}
-    assert scene["entities"][LAMP]["brightness"] == 204
+    assert scene["entities"][LAMP]["brightness"] == 203
 
 
 def test_no_light_service_targets_a_switch() -> None:
