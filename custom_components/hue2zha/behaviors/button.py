@@ -49,6 +49,7 @@ EVENTS = {
     "double_press": ("remote_button_double_press", None),
 }
 BUTTON_LABEL = {"turn_on": "on", "turn_off": "off", "dim_up": "plus", "dim_down": "moins", "right": "droite"}
+DIAL_MAX_RUNS = 3  # one run per dial step: a fast turn on a real RDM002 queued runs for seconds after it stopped
 CYCLE_WINDOW = 2  # s (validated 01/12/2026): short presses closer than this cycle through the time slots (Hue time_based_extended)
 DIM_WINDOW = 10  # s: without a long press for this long, dimming starts downwards again
 
@@ -151,21 +152,28 @@ def convert(home: Home, b: dict) -> dict | None:
                 continue
             triggers.append(trig)
             branches.append({"conditions": [{"condition": "trigger", "id": trig["id"]}], "sequence": steps})
+    max_runs = 20
     rotary = remote.cfg.get("rotary")
     if isinstance(rotary, dict):
-        lights = home.where_lights(remote.where(rotary))
+        where = remote.where(rotary)
+        lights = home.where_lights(where)
         allowed = home.allowed(lights, remote.migrated)
         if allowed and not remote.migrated:
             notes.add("rotary_left_on_bridge")  # the Hue integration has no trigger for the dial's steps
         elif allowed:
+            # the dial's own group, not the one left by the last button (its where may differ)
+            d.shared = home.group_base(where)
+            d.remote_slots = slots_by_group.get(d.shared) or []
             all_lights += [lid for lid in lights if lid not in all_lights]
             for trig, steps in _rotary(d, remote, rotary, lights, allowed, notes):
                 triggers.append(trig)
                 branches.append({"conditions": [{"condition": "trigger", "id": trig["id"]}], "sequence": steps})
+                max_runs = DIAL_MAX_RUNS
     if not triggers:
         return None
     involved = [remote.dev_id] + [o for o in home.owners(all_lights) if o != remote.dev_id]
-    return d.proposal(b, remote.dev_id, involved, triggers, branches, notes, remote.migrated, mode="queued")
+    return d.proposal(b, remote.dev_id, involved, triggers, branches, notes, remote.migrated, mode="queued",
+                      max_runs=max_runs)
 
 
 def _remote_slots(d: Draft, remote: _Remote) -> dict[str, list[tuple[int, str]]]:
@@ -349,10 +357,13 @@ def _rotary(d: Draft, remote: _Remote, rotary: dict, lights: list[str], allowed:
         return []
     on_steps = d.event_steps(rotary["on_dim_on"], lights, allowed, notes) if rotary.get("on_dim_on") else []
     off_steps = d.event_steps(rotary["on_dim_off"], lights, allowed, notes) if rotary.get("on_dim_off") else []
+    # without on_dim_on, turning up with everything off switches the lamps on one step up
     up = [{"if": [d.any_on(targets)], "then": d.dim_up(targets), "else": on_steps or d.dim_up(targets)}]
     down_vars, *dim_down = d.dim_down(targets)
     lit = "lights | select('is_state', 'on')"
     at_floor = f"{{{{ ({lit} | map('state_attr', 'brightness') | map('int', 0) | list + [0]) | max <= {MIN_LEVEL} }}}}"
+    # nothing lit: the run stops here, so the dial steps still queued after the off do nothing. Without
+    # on_dim_off, turning down stays at the floor
     down = [down_vars, {"condition": "template", "value_template": f"{{{{ {lit} | list | count > 0 }}}}"},
             {"if": [{"condition": "template", "value_template": at_floor}], "then": off_steps or dim_down, "else": dim_down}]
     if remote.to_check:
