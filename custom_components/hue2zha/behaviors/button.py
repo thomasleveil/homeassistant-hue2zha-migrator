@@ -10,6 +10,10 @@ A remote now in ZHA fires ZHA device triggers (zha-quirks Philips remotes); a re
 Green Power) fires hue_event, and the automation then drives its migrated lights only. A Hue Tap now in ZHA has
 no device trigger: its buttons are event entities (zha-quirks philips/hue_tap.py) that report a press and
 nothing else, so a hold or a release of its Hue rule is reported in the notes (`tap_press_only`).
+
+Two shapes of rule: "Hue Accessories" lists the buttons in a `buttons` map keyed by button id; "Tap Switch", the
+script a real bridge gives a tap dial (RDM002, 2026-12-21), names them `button1`..`button4`, the number being the
+control_id. Both become the same button map here.
 """
 
 from __future__ import annotations
@@ -44,6 +48,12 @@ DIM_WINDOW = 10  # s: without a long press for this long, dimming starts downwar
 Handler = tuple[str, str, list[dict]]  # (trigger id suffix, Hue event, steps)
 
 
+def _numbered(key: str) -> int | None:
+    """The control_id of a "Tap Switch" button key (button1..button4), None for any other key."""
+    n = key.removeprefix("button")
+    return int(n) if n != key and n.isdigit() else None
+
+
 class _Remote:
     """What the rule says of the remote itself: its device, its model, where its own helpers live."""
 
@@ -63,12 +73,22 @@ class _Remote:
         self.event_entities = green_power.entities if green_power and self.migrated else None
         if self.event_entities is not None and green_power is not None:
             self.to_check = green_power.to_check
-        self.buttons: dict[str, dict] = self.cfg.get("buttons") or {}
+        self.buttons, self.cids = _buttons(home, self.cfg)
         self.single = len(self.buttons) == 1
         self.base = f"hue2zha {home.own_name(self.dev_id)}"  # helpers of this remote only
 
     def where(self, bcfg: dict) -> list | None:
         return bcfg.get("where") or self.cfg.get("where")
+
+
+def _buttons(home: Home, cfg: dict) -> tuple[dict[str, dict], dict[str, int]]:
+    """(Hue events by button key, control_id by button key), from either shape of rule."""
+    if "buttons" in cfg:
+        buttons: dict[str, dict] = cfg.get("buttons") or {}
+        return buttons, {bid: ((home.r.get(bid) or {}).get("metadata") or {}).get("control_id") or 1 for bid in buttons}
+    numbered = {key: (cid, bcfg) for key, bcfg in cfg.items()
+                if (cid := _numbered(key)) is not None and isinstance(bcfg, dict)}
+    return {key: bcfg for key, (_, bcfg) in numbered.items()}, {key: cid for key, (cid, _) in numbered.items()}
 
 
 @dataclass
@@ -91,7 +111,8 @@ class _Button:
 
 
 def recognizes(b: dict) -> bool:
-    return "buttons" in (b.get("configuration") or {})
+    cfg = b.get("configuration") or {}
+    return "buttons" in cfg or any(_numbered(key) is not None for key in cfg)
 
 
 def convert(home: Home, b: dict) -> dict | None:
@@ -105,7 +126,7 @@ def convert(home: Home, b: dict) -> dict | None:
     all_lights: list[str] = []
     slots_by_group = _remote_slots(d, remote)
     for bid, bcfg in remote.buttons.items():
-        cid = ((home.r.get(bid) or {}).get("metadata") or {}).get("control_id") or 1
+        cid = remote.cids[bid]
         where = remote.where(bcfg)
         lights = home.where_lights(where)
         allowed = home.allowed(lights, remote.migrated)

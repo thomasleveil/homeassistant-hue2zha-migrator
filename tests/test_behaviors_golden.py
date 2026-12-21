@@ -173,6 +173,23 @@ def types_green_power_tap() -> Case:
                          "tap_and_lamp": _ctx(h, [c1], [c1, tap], zha={tap["id"]: "zha-tap"})}
 
 
+def types_tap_dial_tap_switch() -> Case:
+    """A tap dial's rule in the "Tap Switch" shape of a real bridge (2026-12-21): button1..button4, rotary."""
+    h = HueHome()
+    a, b = h.light("A", "Salon"), h.light("B", "Salon")
+    dial = h.tap_dial("Dial salon", "Salon")
+    zone = h.where(h.zone("Appartement", [a, b]))
+    scenes = [h.scene(f"Scene {i}", "Salon", [(a, {"brightness": 10.0 * i, "mirek": 450}),
+                                                (b, {"brightness": 10.0 * i, "mirek": 450})]) for i in range(1, 5)]
+    h.tap_switch("Dial salon", dial, {
+        cid: {"on_long_press": {"action": "all_off"},
+              "on_short_release": {"recall_single_extended": {"actions": [h.recall(sc)], "with_off": {"enabled": False}}},
+              "where": zone} for cid, sc in enumerate(scenes, 1)},
+        rotary={"on_dim_off": {"action": "all_off"}, "on_dim_on": {"recall_single": [{"action": "last_on"}]}, "where": zone})
+    return h.resources, {"dial_and_lamps": _ctx(h, [a, b], [a, b, dial], zha={dial["id"]: "zha-dial"}),
+                         "lamps_only": _ctx(h, [a, b], [a, b], hue={dial["id"]: "hue-dial"})}
+
+
 def types_scene_cycle_on_slot_scenes() -> Case:
     h = HueHome()
     c1 = h.light("C1", "Chambre")
@@ -390,7 +407,8 @@ def edge_variants() -> Case:
 
 HOMES: dict[str, Callable[[], Case]] = {f.__name__: f for f in (
     rules_button_and_tap, rules_lamp_floor, rules_hall_motion,
-    types_rwl021_dimmer, types_shared_scene_index, types_green_power_tap, types_scene_cycle_on_slot_scenes,
+    types_rwl021_dimmer, types_shared_scene_index, types_green_power_tap, types_tap_dial_tap_switch,
+    types_scene_cycle_on_slot_scenes,
     types_home_off, types_wc_smart_scene, types_grouped_sensors_always_dark, types_disabled_wake_up_and_leaving_home,
     live_wc, review_wc, review_wc_two_sensors, review_wc_two_lamps, fixture_home, edge_variants)}
 
