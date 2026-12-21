@@ -7068,6 +7068,7 @@
       "0970c5db-c2a1-5b48-9d1c-a409ece9f900"
      ],
      "notes": [
+      "rotary_not_converted",
       "zha_trigger_to_check"
      ],
      "config": {
@@ -7431,7 +7432,9 @@
       "7f52972d-dfb6-5e8e-ade0-0edc39ec327f",
       "0970c5db-c2a1-5b48-9d1c-a409ece9f900"
      ],
-     "notes": [],
+     "notes": [
+      "rotary_not_converted"
+     ],
      "config": {
       "id": "hue2zha_deccce88-332b-5839-b39a-27e484d79a68",
       "alias": "Hue → ZHA: Dial salon",

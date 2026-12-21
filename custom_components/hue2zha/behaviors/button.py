@@ -12,8 +12,10 @@ no device trigger: its buttons are event entities (zha-quirks philips/hue_tap.py
 nothing else, so a hold or a release of its Hue rule is reported in the notes (`tap_press_only`).
 
 Two shapes of rule: "Hue Accessories" lists the buttons in a `buttons` map keyed by button id; "Tap Switch", the
-script a real bridge gives a tap dial (RDM002, 2026-12-21), names them `button1`..`button4`, the number being the
-control_id. Both become the same button map here.
+script a real bridge gives a tap dial (RDM002, 2026-12-21), names them `button1`..`button4`. That the number is
+the control_id is inferred (buttons and ZHA subtypes button_1..button_4 in the same order; button 2 checked on a
+real RDM002). Both become the same button map here. The dial (`rotary` key) is not converted
+(`rotary_not_converted`).
 """
 
 from __future__ import annotations
@@ -51,7 +53,7 @@ Handler = tuple[str, str, list[dict]]  # (trigger id suffix, Hue event, steps)
 def _numbered(key: str) -> int | None:
     """The control_id of a "Tap Switch" button key (button1..button4), None for any other key."""
     n = key.removeprefix("button")
-    return int(n) if n != key and n.isdigit() else None
+    return int(n) if n != key and n.isdecimal() else None
 
 
 class _Remote:
@@ -146,6 +148,8 @@ def convert(home: Home, b: dict) -> dict | None:
             branches.append({"conditions": [{"condition": "trigger", "id": trig["id"]}], "sequence": steps})
     if not triggers:
         return None
+    if "rotary" in remote.cfg:
+        notes.add("rotary_not_converted")  # a tap dial's dial: its buttons only are recreated
     involved = [remote.dev_id] + [o for o in home.owners(all_lights) if o != remote.dev_id]
     return d.proposal(b, remote.dev_id, involved, triggers, branches, notes, remote.migrated, mode="queued")
 
