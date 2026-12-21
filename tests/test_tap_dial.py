@@ -58,13 +58,6 @@ def test_tap_switch_rule_is_not_listed_as_left_on_the_bridge() -> None:
     assert [x["name"] for x in left] == []
 
 
-def test_dial_not_converted_is_reported() -> None:
-    """The buttons are converted, the dial is not: the user is told, rather than finding a dead dial."""
-    h, a, b, dial, rule = _living_room()
-    p = next(p for p in generate(h.resources, _ctx(h, [a, b], [a, b, dial], zha={dial["id"]: "zha-dial"}))
-             if p["behavior_id"] == rule["id"])
-    assert "rotary_not_converted" in p["notes"]
-
 
 def test_button_rule_shapes_are_recognized_and_nothing_else() -> None:
     def rule(cfg: dict) -> dict:

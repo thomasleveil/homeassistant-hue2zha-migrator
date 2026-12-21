@@ -14,8 +14,13 @@ nothing else, so a hold or a release of its Hue rule is reported in the notes (`
 Two shapes of rule: "Hue Accessories" lists the buttons in a `buttons` map keyed by button id; "Tap Switch", the
 script a real bridge gives a tap dial (RDM002, 2026-12-21), names them `button1`..`button4`. That the number is
 the control_id is inferred (buttons and ZHA subtypes button_1..button_4 in the same order; button 2 checked on a
-real RDM002). Both become the same button map here. The dial (`rotary` key) is not converted
-(`rotary_not_converted`).
+real RDM002). Both become the same button map here.
+
+The dial of a tap dial (`rotary` key) in ZHA: the zha-quirks triggers `remote_button_short_press` `dim_up` /
+`dim_down`, one per step of the dial. On a real RDM002 (2026-12-21) turning the dial fired its ZHA event both ways,
+and a rule on `dim_up` ran; `dim_down` as a trigger was not seen running. Up brightens the lit lights, or runs
+`on_dim_on` (`last_on`) when they are all off; down dims lamp by lamp to the floor, then runs `on_dim_off`
+(`all_off`). A dial left on the bridge is reported (`rotary_left_on_bridge`), not converted.
 """
 
 from __future__ import annotations
@@ -24,7 +29,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..devices import REGISTRY as DEVICES
-from .draft import Draft
+from .draft import MIN_LEVEL, Draft
 from .home import Home
 from .registry import Converter
 from .syntax import next_index, since, slot_chain, stamp
@@ -146,10 +151,19 @@ def convert(home: Home, b: dict) -> dict | None:
                 continue
             triggers.append(trig)
             branches.append({"conditions": [{"condition": "trigger", "id": trig["id"]}], "sequence": steps})
+    rotary = remote.cfg.get("rotary")
+    if isinstance(rotary, dict):
+        lights = home.where_lights(remote.where(rotary))
+        allowed = home.allowed(lights, remote.migrated)
+        if allowed and not remote.migrated:
+            notes.add("rotary_left_on_bridge")  # the Hue integration has no trigger for the dial's steps
+        elif allowed:
+            all_lights += [lid for lid in lights if lid not in all_lights]
+            for trig, steps in _rotary(d, remote, rotary, lights, allowed, notes):
+                triggers.append(trig)
+                branches.append({"conditions": [{"condition": "trigger", "id": trig["id"]}], "sequence": steps})
     if not triggers:
         return None
-    if "rotary" in remote.cfg:
-        notes.add("rotary_not_converted")  # a tap dial's dial: its buttons only are recreated
     involved = [remote.dev_id] + [o for o in home.owners(all_lights) if o != remote.dev_id]
     return d.proposal(b, remote.dev_id, involved, triggers, branches, notes, remote.migrated, mode="queued")
 
@@ -325,6 +339,27 @@ def _dim_alternate(d: Draft, targets: list[str], base: str) -> list[dict]:
          "then": d.dim_up(targets)[1:], "else": d.dim_down(targets)[1:]},
         stamp(last),
     ]
+
+
+def _rotary(d: Draft, remote: _Remote, rotary: dict, lights: list[str], allowed: set[str],
+            notes: set[str]) -> list[tuple[dict, list[dict]]]:
+    """(trigger, steps) of the dial turned up and down."""
+    targets = [lid for lid in lights if lid in allowed]
+    if not d.home.entities(targets):
+        return []
+    on_steps = d.event_steps(rotary["on_dim_on"], lights, allowed, notes) if rotary.get("on_dim_on") else []
+    off_steps = d.event_steps(rotary["on_dim_off"], lights, allowed, notes) if rotary.get("on_dim_off") else []
+    up = [{"if": [d.any_on(targets)], "then": d.dim_up(targets), "else": on_steps or d.dim_up(targets)}]
+    down_vars, *dim_down = d.dim_down(targets)
+    lit = "lights | select('is_state', 'on')"
+    at_floor = f"{{{{ ({lit} | map('state_attr', 'brightness') | map('int', 0) | list + [0]) | max <= {MIN_LEVEL} }}}}"
+    down = [down_vars, {"condition": "template", "value_template": f"{{{{ {lit} | list | count > 0 }}}}"},
+            {"if": [{"condition": "template", "value_template": at_floor}], "then": off_steps or dim_down, "else": dim_down}]
+    if remote.to_check:
+        notes.add("zha_trigger_to_check")
+    device_id = d.home.device_id(remote.dev_id, zha=True, notes=notes)
+    return [({"trigger": "device", "domain": "zha", "device_id": device_id, "type": "remote_button_short_press",
+              "subtype": f"dim_{way}", "id": f"rotary_{way}"}, steps) for way, steps in (("up", up), ("down", down))]
 
 
 def _window_helper(d: Draft) -> str:
