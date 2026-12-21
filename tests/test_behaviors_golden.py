@@ -437,7 +437,7 @@ def test_the_golden_file_covers_every_behavior_kind() -> None:
                    "scene_cycle_restart_approx", "leaving_home_unsupported", "behavior_unsupported",
                    "wake_up_sunrise_approx", "zha_trigger_to_check", "action_unsupported:blink",
                    "event_unsupported:teleport", "dynamic_scene_static", "smart_scene_weekdays_approx",
-                   "motion_entity_unknown", "daylight_offset_ignored", "rwl_off_toggle"):
+                   "motion_entity_unknown", "daylight_offset_ignored"):
         assert needle in text, needle
 
 

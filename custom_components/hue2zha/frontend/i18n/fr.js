@@ -203,7 +203,6 @@ const run = {
     hue_rule_disabled: "Désactivée dans l'app Hue : listée seulement, jamais créée.",
     motion_manual_lights: "Lampes déjà allumées (à la main) : le capteur ne les change pas et ne les éteint pas, comme sur Hue (supposé).",
     illuminance_entity_unknown: "Entité de luminosité inconnue : la condition d'obscurité est omise.",
-    rwl_off_toggle: "Off : éteint, ou rallume la dernière scène (constaté sur la vraie télécommande).",
     powerup_color_xy_unsupported: "Couleur au rallumage (xy) impossible dans ZHA : la couleur précédente est gardée." },
   note_unsupported: (code) => `Non reproduit : ${code}`,
   done_real: "Tous les appareils du plan sont traités.", done_sim: "Simulation terminée : rien n'a été modifié.",

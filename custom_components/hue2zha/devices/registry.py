@@ -149,10 +149,6 @@ class Registry:
         profile = self.remote_profile(model_id)
         return bool(profile and profile.remote and profile.remote.double_press)
 
-    def off_button_toggles(self, model_id: str | None) -> bool:
-        profile = self.remote_profile(model_id)
-        return bool(profile and profile.remote and profile.remote.off_toggle)
-
     def green_power_switch(self, model_id: str | None) -> GreenPowerSwitch | None:
         """What ZHA makes of a Green Power switch of this model (exact model id); None: not handled."""
         model = (model_id or "").upper()

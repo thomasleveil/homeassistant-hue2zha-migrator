@@ -203,7 +203,6 @@ const run = {
     hue_rule_disabled: "Disabled in the Hue app: listed only, never created.",
     motion_manual_lights: "Lights already on (switched on by hand) are neither changed nor switched off by the sensor, as on Hue (assumed).",
     illuminance_entity_unknown: "Light level entity unknown: the darkness condition is left out.",
-    rwl_off_toggle: "Off: switches off, or back on with the last scene (as observed on the real remote).",
     powerup_color_xy_unsupported: "Power-on colour (xy) cannot be set in ZHA: the previous colour is kept." },
   note_unsupported: (code) => `Not reproduced: ${code}`,
   done_real: "Every device of the plan is processed.", done_sim: "Simulation finished: nothing was changed.",

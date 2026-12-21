@@ -1,8 +1,8 @@
 """Every kind of Hue behavior found in a real backup (2026-12-01) → its Home Assistant automation.
 
 Rules validated physically by Thomas on 01/12/2026: cycle window 2 s; RWL021 On = scene of the slot /
-quick presses cycle, never off (with_off false); Off = toggle (on -> all off, off -> last scene from the
-shared index); +/- = one 15 % step per press and continuous while held, floor 3; the scene index is
+quick presses cycle, never off (with_off false); Off = all off only (never switches on);
++/- = one 15 % step per press and continuous while held, floor 3; the scene index is
 shared by every remote driving the same lights."""
 
 from __future__ import annotations

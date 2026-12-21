@@ -61,7 +61,7 @@ automations that were not recreated (e.g. "Leaving home") are listed.
 
 **Recreated Hue rules** (detail and covered/approximated status in [design.md](design.md#hue-setting--hazha-equivalent)): buttons
 (time slots, cycle by quick successive presses within a 2 s window and by double press, scene index
-shared by the remotes of the same lamps), RWL02x dimmers (On = slot/cycle, Off = toggle, +/− = 15 % step
+shared by the remotes of the same lamps), RWL02x dimmers (On = slot/cycle, Off = off only, +/− = 15 % step
 and hold, floor 3), Green Power Tap left on Hue (`hue_event`) or migrated (its ZHA event entities,
 press only), `last_on`, `home_off`, scene cycle,
 motion sensors (brightness threshold, scene per slot including smart scenes with sunset, off delay

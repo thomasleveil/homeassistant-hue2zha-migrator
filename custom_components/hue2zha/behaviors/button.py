@@ -74,7 +74,6 @@ class _Remote:
         # what the remote's family says of its ZHA triggers (devices/): nothing about a model is decided here
         self.subtypes = DEVICES.zha_subtypes(self.model)  # Hue control_id -> ZHA trigger subtype, None: unknown
         self.double_press = DEVICES.supports_double_press(self.model)
-        self.off_toggle = DEVICES.off_button_toggles(self.model)
         self.to_check = DEVICES.zha_trigger_to_check(self.model)
         green_power = DEVICES.green_power_switch(self.model)
         # in ZHA, a Green Power switch has event entities, one per button, that report a press only
@@ -178,7 +177,7 @@ def convert(home: Home, b: dict) -> dict | None:
 
 def _remote_slots(d: Draft, remote: _Remote) -> dict[str, list[tuple[int, str]]]:
     """The time slots of this remote (its On button), by group of lights: the scene index of the group and
-    the RWL Off toggle follow them."""
+    the scene cycles of the buttons follow them."""
     out: dict[str, list[tuple[int, str]]] = {}
     for bcfg in remote.buttons.values():
         where = remote.where(bcfg)
@@ -219,14 +218,9 @@ def _short_press(d: Draft, remote: _Remote, button: _Button, short_ev: dict, bas
                  notes: set[str]) -> list[Handler]:
     """Short press, and the double press of a remote whose family reports one in ZHA (two quick presses: two
     scenes ahead)."""
-    if remote.off_toggle and button.sub == "turn_off" and short_ev.get("action") == "all_off":
-        notes.add("rwl_off_toggle")  # observed on the real remote: Off also switches back on
-        steps = _off_toggle(d, button.targets, d.remote_slots)
-        double: list[dict] = []
-    else:
-        last_short = (remote.base, "dernier appui court" if remote.single else f"dernier appui {button.tag}")
-        steps, double = _slot_press(d, short_ev, button.targets, button.allowed, notes, last_short,
-                                    remote.double_press and remote.migrated)
+    last_short = (remote.base, "dernier appui court" if remote.single else f"dernier appui {button.tag}")
+    steps, double = _slot_press(d, short_ev, button.targets, button.allowed, notes, last_short,
+                                remote.double_press and remote.migrated)
     if alternate and steps:  # a short press resets the dimming direction (down first)
         steps.append({"action": "input_boolean.turn_off", "target": {"entity_id": _direction(d, base)}})
     handlers: list[Handler] = [("short", "on_short_release" if button.cfg.get("on_short_release") else "on_initial_press", steps)]
@@ -309,26 +303,6 @@ def _slot_press(d: Draft, ev: dict, targets: list[str], allowed: set[str], notes
         return [{"variables": var}, {"choose": branches, "default": recall_slot}, stamp(last)]
 
     return cycle_press(1), (cycle_press(2) if double else [])
-
-
-def _off_toggle(d: Draft, targets: list[str], slots: list[tuple[int, str]]) -> list[dict]:
-    """RWL Off: lit -> everything off; all off -> the last scene (shared index), else the slot scene."""
-    ents = d.home.entities(targets)
-    if not ents:
-        return []
-    if not slots:
-        return [{"if": [d.any_on(targets)], "then": d.off(targets),
-                 "else": d.switching("turn_on", ents)}]
-    index = d.index_helper()
-    n = len(slots)
-    variables = {"lights": ents, "scenes": [e for _, e in slots], "slot": slot_chain(slots),
-                 "lit": "{{ lights | select('is_state', 'on') | list | count > 0 }}",
-                 "last": f"{{% set i = states('{index}') | float(-1) | int(-1) %}}{{{{ i if 0 <= i < {n} else slot | int }}}}"}
-    return [{"variables": variables},
-            {"if": [{"condition": "template", "value_template": "{{ lit }}"}],
-             "then": d.switching("turn_off", ents, {"transition": 0.4}, target="{{ lights }}"),
-             "else": [{"action": "scene.turn_on", "target": {"entity_id": "{{ scenes[last | int] }}"}, "data": {"transition": 0.4}},
-                      {"action": "input_number.set_value", "target": {"entity_id": index}, "data": {"value": "{{ last }}"}}]}]
 
 
 def _dim_alternate(d: Draft, targets: list[str], base: str) -> list[dict]:
