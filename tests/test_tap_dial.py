@@ -40,11 +40,11 @@ def test_tap_switch_rule_of_a_migrated_tap_dial_becomes_an_automation() -> None:
     p = next((p for p in proposals if p["behavior_id"] == rule["id"]), None)
     assert p is not None, "the tap dial's Tap Switch rule generated nothing"
     cfg = p["config"]
-    trig = {t["id"]: (t["type"], t["subtype"]) for t in cfg["triggers"] if t["subtype"].startswith("button")}
+    trig = {t["id"]: (t["type"], t["subtype"]) for t in cfg["triggers"] if t.get("subtype", "").startswith("button")}
+    assert all(t["device_id"] == "zha-dial" for t in cfg["triggers"])
     for cid in range(1, 5):
         assert trig[f"b{cid}_short"] == ("remote_button_short_press", f"button_{cid}")
         assert trig[f"b{cid}_hold"] == ("remote_button_long_press", f"button_{cid}")
-        assert all(t["device_id"] == "zha-dial" for t in cfg["triggers"])
         assert "scene.turn_on" in str(_branch(cfg, f"b{cid}_short"))
         assert "light.turn_off" in str(_branch(cfg, f"b{cid}_hold"))
     recalled = [_branch(cfg, f"b{cid}_short")[-1]["target"]["entity_id"] for cid in range(1, 5)]
@@ -55,3 +55,11 @@ def test_tap_switch_rule_is_not_listed_as_left_on_the_bridge() -> None:
     h, a, b, dial, _ = _living_room()
     left = hue_leftovers(h.resources, {a["id"], b["id"], dial["id"]})["behaviors"]
     assert [x["name"] for x in left] == []
+
+
+def test_dial_not_converted_is_reported() -> None:
+    """The buttons are converted, the dial is not: the user is told, rather than finding a dead dial."""
+    h, a, b, dial, rule = _living_room()
+    p = next(p for p in generate(h.resources, _ctx(h, [a, b], [a, b, dial], zha={dial["id"]: "zha-dial"}))
+             if p["behavior_id"] == rule["id"])
+    assert "rotary_not_converted" in p["notes"]
