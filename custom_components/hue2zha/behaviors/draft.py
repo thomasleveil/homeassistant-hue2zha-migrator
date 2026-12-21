@@ -167,7 +167,11 @@ class Draft:
         return [{"action": "light.turn_off", "target": {"entity_id": ents}}] if ents else []
 
     def any_on(self, lights: list[str]) -> dict:
-        return {"condition": "state", "entity_id": self.home.entities(lights), "state": "on", "match": "any"}
+        """"One of these lights is on". A template, not a `state` condition: that one raises ConditionError for
+        an entity that does not exist (a lamp not migrated yet, renamed, removed) and the rule never ran; the
+        template counts a missing or unavailable entity as off, like the `lit` variable of the scene cycles."""
+        return {"condition": "template", "value_template":
+                f"{{{{ {self.home.entities(lights)!r} | select('is_state', 'on') | list | count > 0 }}}}"}
 
     def by_time(self, slots: list[tuple[str, list[dict]]]) -> list[dict]:
         slots = [(s, steps) for s, steps in slots if steps]
