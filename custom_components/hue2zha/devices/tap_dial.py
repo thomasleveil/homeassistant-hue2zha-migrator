@@ -2,7 +2,9 @@
 
 Same plan category as the smart button. Its four buttons are the ZHA subtypes button_1 to button_4 and
 report a double press like every Philips remote (zha-quirks philips/rdm002.py). Read in the source, not
-validated on a real tap dial: the triggers stay flagged for checking. The dial is not converted.
+validated on a real tap dial: the triggers stay flagged for checking. The dial is converted by
+behaviors/button.py (`rotary` key of the rule): triggers `dim_up` / `dim_down`; on a real RDM002 (2026-12-21) the
+dial's ZHA event was seen both ways and a rule on `dim_up` ran.
 """
 
 from __future__ import annotations

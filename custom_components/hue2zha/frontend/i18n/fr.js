@@ -193,6 +193,7 @@ const run = {
     scene_cycle_first_only: "Cycle de scènes : seule la première scène est rappelée.", zha_trigger_to_check: "Déclencheur du bouton à vérifier dans l'éditeur d'automatisations.",
     long_press_repeats_in_zha: "L'appui long se répète tant qu'on maintient, comme sur Hue.", device_id_placeholder: "Un appareil n'est pas encore connu : remplacez l'emplacement réservé avant d'activer.",
     entity_id_placeholder: "Une entité de bouton n'est pas encore connue (le Tap n'a pas rejoint ZHA) : remplacez l'emplacement réservé avant d'activer.",
+    rotary_left_on_bridge: "Tap dial resté sur le bridge Hue : sa molette n'est pas recréée, seulement ses boutons.",
     tap_press_only: "Hue Tap dans ZHA : seul l'appui sur un bouton est signalé ; les actions d'appui long et de relâchement de cette règle Hue ne sont pas recréées.",
     motion_entity_unknown: "Entité de mouvement inconnue : à corriger à la main.", daylight_offset_ignored: "Marge de luminosité Hue (offset) ignorée : seul le seuil d'obscurité est utilisé.",
     scene_cycle_restart_approx: "Cycle de scènes : lampes allumées → scène suivante, éteintes → première scène (comportement Hue supposé, non vérifié).",

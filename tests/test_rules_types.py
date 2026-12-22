@@ -187,7 +187,8 @@ def test_motion_sensor_darkness_slots_smart_scene_delays_and_manual_lights() -> 
     assert owner in {hp["entity_id"] for hp in p["helpers"]}
     motion = _branch(cfg, "motion")
     # used to require every light 'off' (review defect 3: an unavailable lamp blocked the rule): now "none on"
-    none_on = {"condition": "not", "conditions": [{"condition": "state", "entity_id": ["light.wc"], "state": "on", "match": "any"}]}
+    none_on = {"condition": "not", "conditions": [{"condition": "template", "value_template":
+        "{{ ['light.wc'] | select('is_state', 'on') | list | count > 0 }}"}]}  # a missing lamp counts as off
     assert motion[1]["if"][0] == none_on and f"'input_boolean.turn_on', 'target': {{'entity_id': '{owner}'}}" in str(motion)
     delays = {t["id"]: t["for"] for t in cfg["triggers"] if t.get("to") == "off" and "for" in t}
     assert delays == {"no_motion_4": {"minutes": 4}, "no_motion_2": {"minutes": 2},

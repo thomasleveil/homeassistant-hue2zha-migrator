@@ -85,6 +85,11 @@ class HueHome:
         return self._device(name, "ROM001", "unknown_archetype", services=["button"], room=room,
                             mac=self.mac(next(self._n)), battery=battery, manufacturer=manufacturer)
 
+    def tap_dial(self, name, room, battery=80):
+        """A Hue tap dial switch (RDM002): four buttons and a rotary dial."""
+        return self._device(name, "RDM002", "unknown_archetype", services=["button"] * 4 + ["relative_rotary"],
+                            room=room, mac=self.mac(next(self._n)), battery=battery)
+
     def motion(self, name, room, battery=80):
         return self._device(name, "SML001", "unknown_archetype", services=["motion"], room=room,
                             mac=self.mac(next(self._n)), battery=battery)
@@ -184,6 +189,17 @@ class HueHome:
         if where:
             cfg["where"] = where
         return self.raw_behavior(name, "67d9395b-4403-42cc-b5f0-740b699d67c6", cfg, enabled=enabled)
+
+    def tap_switch(self, name: str, dev: dict, buttons: dict[int, dict], *, rotary: dict | None = None,
+                   enabled: bool = True) -> dict:
+        """"Tap Switch" behavior, the shape a real bridge gives a tap dial's rule (2026-12-21): the buttons are
+        keys `button1`..`button4` (control_id N), not a `buttons` map keyed by button id, and the dial is a
+        `rotary` key. `buttons` by control_id, each with its raw Hue event configs and its `where`."""
+        cfg: dict = {f"button{cid}": bc for cid, bc in buttons.items()}
+        cfg["device"] = {"rid": dev["id"], "rtype": "device"}
+        if rotary is not None:
+            cfg["rotary"] = rotary
+        return self.raw_behavior(name, "f306f634-acdb-4dd6-bdf5-48dd626d667e", cfg, enabled=enabled)
 
     def raw_behavior(self, name: str, script_id: str, cfg: dict, *, enabled: bool = True) -> dict:
         b = {"id": self._id(), "type": "behavior_instance", "script_id": script_id, "enabled": enabled,
