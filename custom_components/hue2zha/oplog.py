@@ -226,8 +226,7 @@ async def async_versions(hass) -> dict[str, Any]:
     from homeassistant.const import __version__ as ha_version
     from homeassistant.loader import async_get_integration
 
-    versions: dict[str, Any] = {"homeassistant": ha_version, "python": platform.python_version(),
-                                "platform": platform.platform()}
+    versions: dict[str, Any] = {"homeassistant": ha_version, "python": platform.python_version()}
     for domain, key in (("hue2zha", "integration"), ("hue", "hue_integration"), ("zha", "zha_integration")):
         try:
             integ = await async_get_integration(hass, domain)
@@ -238,7 +237,7 @@ async def async_versions(hass) -> dict[str, Any]:
             versions[key] = None
 
     def _packages() -> dict[str, str | None]:
-        found = {}
+        found: dict[str, str | None] = {"platform": platform.platform()}  # reads files: not in the event loop
         for name in PACKAGES:
             try:
                 found[name] = metadata.version(name)
