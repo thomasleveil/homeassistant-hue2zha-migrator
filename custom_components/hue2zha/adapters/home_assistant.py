@@ -29,7 +29,11 @@ class HomeAssistantAdapter:
 
     # --- registries ---------------------------------------------------------------------------------
     def hue_device(self, hue_device_id: str) -> dr.DeviceEntry | None:
-        return dr.async_get(self.hass).async_get_device(identifiers={("hue", hue_device_id)})
+        dev_reg = dr.async_get(self.hass)  # identifiers are unique per config entry: ask each bridge's entry
+        for entry in self.hass.config_entries.async_entries("hue"):
+            if device := dev_reg.async_get_device_by_identifier(("hue", hue_device_id), entry.entry_id):
+                return device
+        return None
 
     def device_entities(self, device_id: str) -> list[er.RegistryEntry]:
         return er.async_entries_for_device(er.async_get(self.hass), device_id, True)

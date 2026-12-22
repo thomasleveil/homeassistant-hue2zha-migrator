@@ -38,7 +38,8 @@ class ZhaAdapter:
 
     def device_ids_by_mac(self) -> dict[str, str]:
         zha = {e.entry_id for e in self.hass.config_entries.async_entries("zha")}  # not the Hue device of the same MAC
-        return {mac.lower(): d.id for d in dr.async_get(self.hass).devices.values() if d.config_entries & zha
+        dev_reg = dr.async_get(self.hass)
+        return {mac.lower(): d.id for entry_id in zha for d in dr.async_entries_for_config_entry(dev_reg, entry_id)
                 for kind, mac in d.connections if kind == dr.CONNECTION_ZIGBEE}
 
     def network_channel(self) -> int | None:
