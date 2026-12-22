@@ -595,14 +595,24 @@ await test("review_summary_yaml_create_or_later", async () => {
 });
 
 await test("create_rules_creates_missing_helpers_first", async () => {
-  const p = mount({ base: states.run_review, hassStates: { "input_boolean.hue2zha_dimmer_variation_montante": { state: "off" } } }); await sleep(30);
+  const p = mount({ base: states.run_review, hassStates: { "input_boolean.hue2zha_dimmer_dimming_up": { state: "off" } } }); await sleep(30);
   assert(/2 helper/.test(inRun(p, ".review").textContent), "helpers not announced");
   inRun(p, '.review [data-act="rules_apply"]').click(); await sleep(50);
   const types = sentTypes(p);
   assert(JSON.stringify(types.filter((t) => t !== "hue2zha/state")) === '["input_number/create","hue2zha/run/rules_apply"]', JSON.stringify(types));
   const create = p.sent.find((m) => m.type === "input_number/create");
-  assert(create.name === "hue2zha dimmer fenetre cycle" && create.min === 1 && !("initial" in create), JSON.stringify(create));
-  assert(JSON.stringify(p.services) === '[["input_number","set_value",{"entity_id":"input_number.hue2zha_dimmer_fenetre_cycle","value":8}]]', JSON.stringify(p.services));
+  assert(create.name === "hue2zha dimmer cycle window" && create.min === 1 && !("initial" in create), JSON.stringify(create));
+  assert(JSON.stringify(p.services) === '[["input_number","set_value",{"entity_id":"input_number.hue2zha_dimmer_cycle_window","value":8}]]', JSON.stringify(p.services));
+});
+
+await test("create_rules_keeps_the_helpers_of_0_9_3", async () => {
+  // migrated by 0.9.3: its helpers have the old (French) entity ids; the audit maps the new ones to them
+  const p = mount({ base: states.run_review, hassStates: { "input_number.hue2zha_dimmer_fenetre_cycle": { state: "2" },
+                                                          "input_boolean.hue2zha_dimmer_variation_montante": { state: "off" } } }); await sleep(30);
+  inRun(p, '.review [data-act="rules_apply"]').click(); await sleep(50);
+  const types = sentTypes(p).filter((t) => t !== "hue2zha/state");
+  assert(JSON.stringify(types) === '["hue2zha/run/rules_apply"]', JSON.stringify(types));
+  assert(JSON.stringify(p.services || []) === "[]", JSON.stringify(p.services));
 });
 
 await test("queue_shows_done_and_next", async () => {

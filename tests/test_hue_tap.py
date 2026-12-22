@@ -256,7 +256,7 @@ def test_hold_and_release_of_a_migrated_tap_are_reported_not_dropped_silently() 
     p = generate(h2.resources, _ctx(h2, c1, tap, events=EVENTS))[0]
     assert [t["id"] for t in p["config"]["triggers"]] == ["b1_short"]
     assert "tap_press_only" in p["notes"]
-    assert not [hp for hp in p["helpers"] if "variation" in hp["entity_id"] or "appui_long" in hp["entity_id"]]
+    assert not [hp for hp in p["helpers"] if "dimming_up" in hp["entity_id"] or "long_press" in hp["entity_id"]]
     # left on the bridge, the same rule keeps its hue_event triggers as before
     q = generate(h2.resources, _ctx(h2, c1, tap, migrated=False) | {"migrated": {c1["id"]}})[0]
     assert all(t["event_type"] == "hue_event" for t in q["config"]["triggers"]) and "tap_press_only" not in q["notes"]

@@ -61,9 +61,9 @@ def test_rwl021_dimmer_on_cycles_off_switches_off_plus_minus_step_and_hold() -> 
     on = _branch(cfg, "b1_short")
     assert "light.turn_off" not in str(on)  # with_off false: On never switches off
     helpers = {hp["entity_id"]: hp for hp in p["helpers"]}
-    assert helpers["input_number.hue2zha_cuisine_fenetre_cycle"]["value"] == 2
+    assert helpers["input_number.hue2zha_cuisine_cycle_window"]["value"] == 2
     assert "input_number.hue2zha_cuisine_index_scene" in helpers
-    assert "input_datetime.hue2zha_dimmer_cuisine_dernier_appui_on" in helpers
+    assert "input_datetime.hue2zha_dimmer_cuisine_last_press_on" in helpers
     assert "+ 2) %" in str(_branch(cfg, "b1_double"))  # a double press jumps two scenes (two quick presses)
     off = _branch(cfg, "b4_short")
     assert [st.get("action") for st in off] == ["light.turn_off"]  # all_off only switches off: no toggle, no last scene
@@ -182,7 +182,7 @@ def test_motion_sensor_darkness_slots_smart_scene_delays_and_manual_lights() -> 
     # darkness: Hue light_level 13678 -> 10^((13678-1)/10000) = 23.3 lx
     assert "{'condition': 'numeric_state', 'entity_id': 'sensor.capteur_wc_illuminance', 'below': 23.3}" in text
     # lights already on (switched on by hand): the sensor neither changes nor switches them off
-    owner = "input_boolean.hue2zha_capteur_wc_allume_par_le_capteur"
+    owner = "input_boolean.hue2zha_capteur_wc_on_by_sensor"
     assert owner in {hp["entity_id"] for hp in p["helpers"]}
     motion = _branch(cfg, "motion")
     # used to require every light 'off' (review defect 3: an unavailable lamp blocked the rule): now "none on"
