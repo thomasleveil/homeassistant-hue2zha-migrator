@@ -43,6 +43,7 @@ class FakeEntity:
     translation_key: str | None = None
     device_class: str | None = None
     original_device_class: str | None = None
+    entity_category: str | None = None
 
     @property
     def domain(self) -> str:

@@ -24,12 +24,16 @@ def convert(home: Home, b: dict) -> dict | None:
     fade = (cfg.get("fade_in_duration") or {}).get("seconds", 0)
     if cfg.get("style") == "sunrise":
         notes.add("wake_up_sunrise_approx")
-    seq: list[dict] = [{"action": "light.turn_on", "target": {"entity_id": ents}, "data": {"brightness_pct": 1}},
-                       {"action": "light.turn_on", "target": {"entity_id": ents},
-                        "data": {"brightness_pct": round(cfg.get("end_brightness", 100)), "transition": fade}}]
+    dimmable = d.dimmable(ents)  # an on/off plug (`switch.*`) has no fade: it is switched on at the time
+    seq: list[dict] = []
+    if dimmable:
+        seq += [{"action": "light.turn_on", "target": {"entity_id": dimmable}, "data": {"brightness_pct": 1}},
+                {"action": "light.turn_on", "target": {"entity_id": dimmable},
+                 "data": {"brightness_pct": round(cfg.get("end_brightness", 100)), "transition": fade}}]
+    seq += d.switching("turn_on", [e for e in ents if e not in dimmable])
     off_after = (cfg.get("turn_lights_off_after") or {}).get("seconds")
     if off_after:
-        seq += [{"delay": {"seconds": fade + off_after}}, {"action": "light.turn_off", "target": {"entity_id": ents}}]
+        seq += [{"delay": {"seconds": fade + off_after}}, *d.switching("turn_off", ents)]
     conds = [{"condition": "trigger", "id": "wake"}] + ([{"condition": "time", "weekday": days}] if days else [])
     triggers = [{"trigger": "time", "at": f"{hhmm(when.get('time_point'))}:00", "id": "wake"}]
     return d.proposal(b, None, home.owners(lights), triggers, [{"conditions": conds, "sequence": seq}], notes, False,

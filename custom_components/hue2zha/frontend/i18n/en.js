@@ -193,6 +193,7 @@ const run = {
     scene_cycle_first_only: "Scene cycle: only the first scene is recalled.", zha_trigger_to_check: "Button trigger to check in the automation editor.",
     long_press_repeats_in_zha: "Long press repeats while held, as on Hue.", device_id_placeholder: "A device is not known yet: replace the placeholder before enabling.",
     entity_id_placeholder: "A button entity is not known yet (the Tap has not joined ZHA): replace the placeholder before enabling.",
+    rotary_left_on_bridge: "Tap dial left on the Hue bridge: its dial is not recreated, only its buttons.",
     tap_press_only: "Hue Tap in ZHA: only the press of a button is reported; the hold and release actions of this Hue rule are not recreated.",
     motion_entity_unknown: "The motion entity is unknown: to fix by hand.", daylight_offset_ignored: "Hue daylight margin (offset) ignored: only the darkness threshold is used.",
     scene_cycle_restart_approx: "Scene cycle: lights on → next scene, lights off → first scene (Hue behaviour assumed, not checked).",
