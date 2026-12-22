@@ -13,7 +13,6 @@ from .test_behaviors_golden import HOMES, _bare
 
 LABEL = re.compile(r" (index scene|index cycle|on by sensor|last short press|last long press|dim window|cycle window"
                    r"|dimming up|last press (on|off|plus|minus|right|b\d+))$")
-FRENCH = ("allumé", "capteur", "appui", "fenetre", "variation", "montante", "moins", "droite")
 
 
 def _proposals():
@@ -58,8 +57,7 @@ def test_a_renamed_helper_names_its_entity_id_of_0_9_3() -> None:
     assert seen["input_number.hue2zha_sejour_cuisine_cycle_window"] == "input_number.hue2zha_sejour_cuisine_fenetre_cycle"
     assert seen["input_datetime.hue2zha_dimmer_cuisine_last_press_on"] == "input_datetime.hue2zha_dimmer_cuisine_dernier_appui_on"
     for new, old in seen.items():
-        assert new != old and new.split(".")[0] == old.split(".")[0]
-        assert not any(w in new for w in FRENCH), new
+        assert new != old and new.split(".")[0] == old.split(".")[0]  # the label changed, not the domain
     # a helper whose name did not change (index scene, index cycle) has no old id
     for _, p in _proposals():
         for h in p["helpers"]:

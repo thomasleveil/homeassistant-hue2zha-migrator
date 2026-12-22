@@ -179,8 +179,12 @@ def audit_rules(proposals: list[dict], ha: dict) -> dict[str, dict]:
             refs |= set(HELPER_RE.findall(json.dumps(by_id[m["id"]])))
         gen_helpers = [h["entity_id"] for h in p.get("helpers") or []]
         mapped = map_helpers(gen_helpers, refs)
-        helpers = {"present": [h for h in gen_helpers if h in states], "mapped": mapped,
-                   "missing": [h for h in gen_helpers if h not in states and h not in mapped]}
+        # migrated by 0.9.3 or earlier: the helper under its old (partly French) name, when only that one exists
+        legacy = {h["entity_id"]: h["legacy_entity_id"] for h in p.get("helpers") or []
+                  if h.get("legacy_entity_id") and h["entity_id"] not in states and h["entity_id"] not in mapped
+                  and h["legacy_entity_id"] in states}
+        helpers = {"present": [h for h in gen_helpers if h in states], "mapped": mapped, "legacy": legacy,
+                   "missing": [h for h in gen_helpers if h not in states and h not in mapped and h not in legacy]}
         scene_rows = [scene_diff(sc, scenes.get(sc["id"])) for sc in p.get("scenes") or []]
         row: dict[str, Any] = {"id": p["id"], "automations": matches, "duplicate": len(live) >= 2,
                                "helpers": helpers, "scenes": scene_rows, "config_diff": []}
@@ -193,7 +197,8 @@ def audit_rules(proposals: list[dict], ha: dict) -> dict[str, dict]:
                     "actions": ["adopt", "replace"] if blocked else ["adopt", "update", "replace"]}
             row["config_diff"] = _diff(by_id[foreign[0]["id"]], adapt(p, row, ha, "replace" if blocked else "update")["config"])
         elif own is not None:
-            row["config_diff"] = _diff(own, p["config"]) if own != p["config"] else []
+            mine = _rename(p["config"], legacy) if legacy else p["config"]
+            row["config_diff"] = _diff(own, mine) if own != mine else []
             different = row["config_diff"] or helpers["missing"] or any(s["status"] != "identical" for s in scene_rows)
             row |= {"status": "different", "actions": ["update"]} if different else {"status": "identical", "actions": []}
         else:
@@ -208,9 +213,12 @@ def adapt(p: dict, row: dict, ha: dict, mode: str) -> dict:
     automations of the remote to disable, scenes as generated."""
     scenes = {s.get("id"): s for s in ha.get("scenes") or []}
     foreign = [m for m in row["automations"] if not m["same_id"] and m.get("enabled", True)]
+    legacy = row["helpers"].get("legacy") or {}  # the helpers of 0.9.3 already there are kept, in every mode
     if mode == "replace":
-        return p | {"config": copy.deepcopy(p["config"]), "disable": [m["entity_id"] or f"automation.{m['id']}" for m in foreign]}
-    mapped = row["helpers"]["mapped"]
+        return p | {"config": _rename(p["config"], legacy) if legacy else copy.deepcopy(p["config"]),
+                    "helpers": [h for h in p.get("helpers") or [] if h["entity_id"] not in legacy],
+                    "disable": [m["entity_id"] or f"automation.{m['id']}" for m in foreign]}
+    mapped = row["helpers"]["mapped"] | legacy
     config = _rename(p["config"], mapped)
     target = next((m for m in foreign if not m.get("blueprint")), None)  # a blueprint automation is never rewritten
     if target and not row.get("update_blocked"):

@@ -11,7 +11,9 @@ When a change of the generated rules is intended, regenerate the file and review
 
 Regenerated once since, on purpose (0.9.1): the four scene-cycle rules of a smart button in ZHA gained their
 double-press trigger and branch; without them each automation is the 0.8.0 one byte for byte, helpers and
-scenes included.
+scenes included. And once more (after 0.9.3): helper labels in English ("fenetre cycle" -> "cycle window"...), each
+renamed helper with its old `legacy_entity_id`; translated back and with the YAML text unwrapped, the file is
+the previous one.
 """
 
 from __future__ import annotations

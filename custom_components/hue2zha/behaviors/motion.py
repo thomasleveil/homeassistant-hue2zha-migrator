@@ -2,7 +2,7 @@
 
 On motion, when dark and none of its lights is on, the scene of the current slot; after the slot's delay without
 motion on every sensor, off. Lights the sensor did not switch on (switched on by hand, already on) are left
-alone, as Hue does: helper "allumé par le capteur". Pre-extinction (as Hue, t480u): PRE_OFF s before the off,
+alone, as Hue does: helper "on by sensor". Pre-extinction (as Hue, t480u): PRE_OFF s before the off,
 the lights the sensor switched on go to half brightness (floor PRE_OFF_FLOOR); a motion during it recalls the
 slot's scene. A smart scene recalled by the sensor moves to its own next slot while the sensor keeps the lights.
 """
@@ -47,7 +47,7 @@ def convert(home: Home, b: dict) -> dict | None:
     if "sunset" in starts:
         notes.add("sunset_needs_sun")
     slot_var = {"variables": {"slot": slot_template(starts) if len(starts) > 1 else "0"}}
-    owner = d.helper(f"hue2zha {(b.get('metadata') or {}).get('name') or b['id']}", "allumé par le capteur",
+    owner = d.helper(f"hue2zha {(b.get('metadata') or {}).get('name') or b['id']}", "on by sensor",
                      "input_boolean", {"icon": "mdi:motion-sensor"})
     # "no light of the rule is on": a lamp cut at the wall (unavailable, unknown) does not block the rule
     none_on = {"condition": "not", "conditions": [d.any_on(targets)]}
@@ -154,7 +154,7 @@ def _at(start: int | str, tid: str) -> dict:
 def no_motion_branch(slot_var: dict, ids: list[str], motion_ents: list[str], owner: str, ents: list[str],
                      delays: list[int | None], waits: list[int | None], offs: list[list[dict]]) -> dict:
     """Off once every sensor has been without motion for the delay of the slot current now (its own off
-    steps, once: the "allumé par le capteur" flag is reset); pre-extinction PRE_OFF s before. Checked
+    steps, once: the "on by sensor" flag is reset); pre-extinction PRE_OFF s before. Checked
     when any sensor's timer ends and when a slot starts. `quiet`: seconds since the last change of the
     sensor that changed last, -1 while one sees motion. `latest`: the timer is the one of the sensor
     that went quiet last (one pre-extinction, not one per sensor)."""

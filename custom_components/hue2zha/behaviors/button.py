@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..devices import REGISTRY as DEVICES
-from .draft import MIN_LEVEL, Draft
+from .draft import LEGACY_TAGS, MIN_LEVEL, Draft
 from .home import Home
 from .registry import Converter
 from .syntax import next_index, since, slot_chain, stamp
@@ -48,7 +48,7 @@ EVENTS = {
     # 300 ms give this event and no short press, so a rule that ignores it does nothing on a quick double press
     "double_press": ("remote_button_double_press", None),
 }
-BUTTON_LABEL = {"turn_on": "on", "turn_off": "off", "dim_up": "plus", "dim_down": "moins", "right": "droite"}
+BUTTON_LABEL = {"turn_on": "on", "turn_off": "off", "dim_up": "plus", "dim_down": "minus", "right": "right"}
 DIAL_MAX_RUNS = 3  # one run per dial step: a fast turn on a real RDM002 queued runs for seconds after it stopped
 CYCLE_WINDOW = 2  # s (validated 01/12/2026): short presses closer than this cycle through the time slots (Hue time_based_extended)
 DIM_WINDOW = 10  # s: without a long press for this long, dimming starts downwards again
@@ -200,6 +200,8 @@ def _handlers(d: Draft, remote: _Remote, button: _Button, notes: set[str]) -> li
     hold_action = (hold_ev or {}).get("action")
     alternate = hold_action == "dim_alternate"
     base = remote.base if remote.single else f"{remote.base} {button.tag}"
+    if not remote.single:
+        d.legacy_bases[base] = f"{remote.base} {LEGACY_TAGS.get(button.tag, button.tag)}"
     handlers: list[Handler] = []
     if short_ev:
         handlers += _short_press(d, remote, button, short_ev, base, alternate, notes)
@@ -218,7 +220,7 @@ def _short_press(d: Draft, remote: _Remote, button: _Button, short_ev: dict, bas
                  notes: set[str]) -> list[Handler]:
     """Short press, and the double press of a remote whose family reports one in ZHA (two quick presses: two
     scenes ahead)."""
-    last_short = (remote.base, "dernier appui court" if remote.single else f"dernier appui {button.tag}")
+    last_short = (remote.base, "last short press" if remote.single else f"last press {button.tag}")
     steps, double = _slot_press(d, short_ev, button.targets, button.allowed, notes, last_short,
                                 remote.double_press and remote.migrated)
     if alternate and steps:  # a short press resets the dimming direction (down first)
@@ -235,7 +237,7 @@ def _long_release(d: Draft, button: _Button, base: str, alternate: bool, notes: 
                if button.cfg.get("on_long_release") else [])
     if alternate:
         release = [{"action": "input_boolean.toggle", "target": {"entity_id": _direction(d, base)}},
-                   stamp(d.helper(base, "dernier appui long", "input_datetime", {"has_date": True, "has_time": True}))] + release
+                   stamp(d.helper(base, "last long press", "input_datetime", {"has_date": True, "has_time": True}))] + release
     return release
 
 
@@ -308,9 +310,9 @@ def _slot_press(d: Draft, ev: dict, targets: list[str], allowed: set[str], notes
 def _dim_alternate(d: Draft, targets: list[str], base: str) -> list[dict]:
     """Long press: up or down by the direction helper; down after DIM_WINDOW s without one, up when all off."""
     direction = _direction(d, base)
-    window = d.helper(base, "fenetre variation", "input_number",
+    window = d.helper(base, "dim window", "input_number",
                       {"min": 1, "max": 60, "step": 1, "mode": "box", "unit_of_measurement": "s", "icon": "mdi:timer-outline"}, DIM_WINDOW)
-    last = d.helper(base, "dernier appui long", "input_datetime", {"has_date": True, "has_time": True})
+    last = d.helper(base, "last long press", "input_datetime", {"has_date": True, "has_time": True})
     return [
         {"variables": {"lights": d.dimmable(d.home.entities(targets))}},  # a switch cannot dim
         {"if": [{"condition": "template", "value_template": f"{{{{ {since(last)} > (states('{window}') | float({DIM_WINDOW})) }}}}"}],
@@ -348,13 +350,13 @@ def _rotary(d: Draft, remote: _Remote, rotary: dict, lights: list[str], allowed:
 
 
 def _window_helper(d: Draft) -> str:
-    return d.helper(d.shared, "fenetre cycle", "input_number",
+    return d.helper(d.shared, "cycle window", "input_number",
                     {"min": 1, "max": 60, "step": 1, "mode": "box", "unit_of_measurement": "s", "icon": "mdi:timer-outline"},
                     CYCLE_WINDOW)
 
 
 def _direction(d: Draft, base: str) -> str:
-    return d.helper(base, "variation montante", "input_boolean", {"icon": "mdi:arrow-up-down"})
+    return d.helper(base, "dimming up", "input_boolean", {"icon": "mdi:arrow-up-down"})
 
 
 CONVERTER = Converter(BUTTON_SCRIPT, "button", convert, recognizes)

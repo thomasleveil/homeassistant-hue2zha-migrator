@@ -19,6 +19,21 @@ MIN_LEVEL = 3  # lowest ZHA level sent: level 1 is the ZCL MinLevel, invisible o
 DIM_STEP = 15
 INDEX_MAX = 19  # shared scene index: remotes of the same lights may have different slot counts
 
+# Helper labels of 0.9.3 and earlier, partly French. An install migrated then has helpers named (and entity
+# ids built) with them: each helper carries its old entity id, and the audit maps to it (`legacy_entity_id`).
+LEGACY_LABELS = {"on by sensor": "allumé par le capteur", "last short press": "dernier appui court",
+                 "last long press": "dernier appui long", "cycle window": "fenetre cycle",
+                 "dim window": "fenetre variation", "dimming up": "variation montante"}
+LEGACY_TAGS = {"minus": "moins", "right": "droite"}  # button tags in helper names ("plus" did not change)
+
+
+def legacy_label(label: str) -> str:
+    """The label of 0.9.3 for a label of today."""
+    if label.startswith("last press "):
+        tag = label.removeprefix("last press ")
+        return f"dernier appui {LEGACY_TAGS.get(tag, tag)}"
+    return LEGACY_LABELS.get(label, label)
+
 
 class Draft:
     """One automation being written for one Hue behavior. The converter sets the context its steps depend on
@@ -32,6 +47,7 @@ class Draft:
         self.shared = "hue2zha"  # base name of the helpers shared by the remotes of the same lights
         self.dev_base = "hue2zha"  # base name of the helpers of this remote only
         self.remote_slots: list[tuple[int, str]] = []  # (start, scene) of the time slots of this remote
+        self.legacy_bases: dict[str, str] = {}  # helper base -> its name in 0.9.3 (a button tag translated)
 
     # --- scenes -------------------------------------------------------------------------------------
     def floor(self, light_rid: str) -> int:
@@ -303,7 +319,11 @@ class Draft:
     def helper(self, base: str, label: str, domain: str, config: dict, value: Any = None) -> str:
         name = f"{base} {label}"
         eid = f"{domain}.{slug(name)}"
-        self.helpers[eid] = {"domain": domain, "name": name, "entity_id": eid, "config": config, "value": value}
+        helper = {"domain": domain, "name": name, "entity_id": eid, "config": config, "value": value}
+        old = f"{domain}.{slug(f'{self.legacy_bases.get(base, base)} {legacy_label(label)}')}"
+        if old != eid:
+            helper["legacy_entity_id"] = old
+        self.helpers[eid] = helper
         return eid
 
     def index_helper(self) -> str:
@@ -336,7 +356,8 @@ class Draft:
                     + "\n# automations.yaml\n" + text)
         if helpers:
             text = ("# helpers (created through Settings > Helpers, no initial value)\n"
-                    + yaml.safe_dump(helpers, allow_unicode=True, sort_keys=False, width=120) + "\n" + text)
+                    + yaml.safe_dump([{k: v for k, v in h.items() if k != "legacy_entity_id"} for h in helpers],
+                                     allow_unicode=True, sort_keys=False, width=120) + "\n" + text)
         return {"id": pid, "behavior": name, "behavior_id": b["id"], "source": source, "source_on_hue": not src_migrated,
                 "devices": [d for d in involved if d], "notes": sorted(notes), "config": config, "scenes": scenes,
                 "helpers": helpers, "disabled": disabled,

@@ -304,7 +304,7 @@ of the proposal), **impossible** (reported, nothing is written).
 | Button: short press `time_based_extended` | scene of the current slot; quick successive presses (shared input_number window, **2 s**) → next slot; `with_off`: a press on lit lamps outside the window switches off, without `with_off` On never switches off; `remote_button_short_press` trigger only | covered (validated on RDM005 + RWL021) |
 | Scene index | input_number shared by all the remotes of the same lamps (`hue2zha <rooms> index scene`, max 19, read with `i if 0 <= i < n`) | covered (validated) |
 | Button: double press on a scene cycle | ZHA `remote_button_double_press` → two scenes further (like two quick presses). zha-quirks reports two releases within 300 ms as this event alone, on every Philips remote (dimmer, smart button, wall switch module, tap dial buttons) | covered (validated on RWL021; read in the zha-quirks source for the others) |
-| Remote helpers | named after the remote (`hue2zha <remote> dernier appui court`…); two remotes whose names give the same entity id get the first characters of their Hue device id in the name, so they do not share them | covered |
+| Remote helpers | named after the remote (`hue2zha <remote> last short press`…), labels in English whatever the Home Assistant language; two remotes whose names give the same entity id get the first characters of their Hue device id in the name, so they do not share them | covered |
 | RWL02x Off `all_off` | everything off, like any `all_off`: pressing Off with everything off does nothing. It was a toggle (off → last scene of the shared index, else `light.turn_on` of the zone; note `rwl_off_toggle`), taken from an observation of the author's own remote that the backup does not show: on a real RWL021 with a zone it switched on every light of the zone | covered |
 | RWL02x +/− `on_repeat` `dim_up`/`dim_down` | short press = one 15 % step, hold = repeated steps (long_press repeated by ZHA); up `brightness_step_pct` on the lit lamps (or all); down lamp by lamp, floor 3 | covered (validated) |
 | Button: long press `dim_alternate` | dims down first, alternates at each release (input_boolean without `initial`), back to dimming down after a short press or 10 s; floor 3 | covered (validated) |
@@ -336,11 +336,16 @@ Before writing, each generated automation is compared with what exists in Home A
   nothing is written without a choice. A disabled automation (switched off, e.g. after "Replace")
   is listed but does not make a conflict, and is never adopted. "Adopt" keeps yours as it is
   (counted as done), "Update" rewrites it under **its** id with **your** helper entries (same role
-  recognized by the end of the name: `…_index_scene`, `…_fenetre_cycle`); never a blueprint
+  recognized by the end of the name: `…_index_scene`, `…_cycle_window`); never a blueprint
   automation (its `use_blueprint` would be lost) nor when two active automations already fire on the
   remote (`update_blocked`: `blueprint` / `several`, only Adopt / Replace remain). "Replace" writes
   the generated one and **disables** (without deleting) the others. Two or more active automations
   on the same remote are reported;
+- **helpers of 0.9.3 and earlier**: their labels were partly French (`allumé par le capteur`,
+  `dernier appui court`, `fenetre cycle`…), and so were their entity ids. Each generated helper whose name
+  changed carries its old entity id (`legacy_entity_id`); when only the old one exists, the audit maps to it
+  in every mode (`helpers.legacy`) and the panel does not create the new one, so an automation written by
+  0.9.3 stays identical. Covered by tests only (`tests/test_helper_names.py`), not run on an upgraded install;
 - **scenes**: the entities added by the user (e.g. corner lamp) are kept by Create / Update;
   "Replace" lists them in the confirmation before removing them. Attribute differences are shown
   (tolerance brightness ±1, kelvin ±10, xy ±0.002).
