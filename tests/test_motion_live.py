@@ -158,3 +158,80 @@ async def test_lights_switched_on_by_hand_are_left_alone(hass: HomeAssistant, fr
 @pytest.fixture(autouse=True)
 def _sun(hass: HomeAssistant) -> None:
     hass.states.async_set("sun.sun", "below_horizon", {"next_setting": "2026-12-01T16:00:00+00:00"})
+
+
+# --- a light of the room that does not exist (not migrated yet, renamed, removed) must not break the rule ------
+
+GHOST = "light.deckenlampe_kuche"  # in the generated rule, never in the state machine
+
+
+def _two_lights_rule() -> dict:
+    h = HueHome()
+    w, ghost = h.light("WC", "Toilette"), h.light("Deckenlampe Kuche", "Toilette")
+    sensor = h.motion("capteur WC", "Toilette")
+    day = h.scene("Lecture", "Toilette", [(w, {"brightness": 80.0, "mirek": 346}), (ghost, {"brightness": 80.0, "mirek": 346})])
+    h.raw_behavior("capteur WC", "bba79770-19f1-11ec-9621-0242ac130002", {
+        "source": {"rid": sensor["id"], "rtype": "device"},
+        "when": {"timeslots": [
+            {"on_motion": {"recall_single": [h.recall(day)]},
+             "on_no_motion": {"after": {"minutes": 4}, "recall_single": [{"action": "all_off"}]},
+             "start_time": {"time": {"hour": 8, "minute": 0}, "type": "time"}}]},
+        "where": h.where(h.room("Toilette"))})
+    sensors = {sensor["id"]: {"motion": MOTION, "illuminance": LUX}}
+    return generate(h.resources, _ctx(h, [w, ghost], [w, ghost, sensor], sensors=sensors))[0]
+
+
+def _state_conditions(node) -> list[dict]:
+    found: list[dict] = []
+    if isinstance(node, dict):
+        if node.get("condition") == "state":
+            found.append(node)
+        for v in node.values():
+            found += _state_conditions(v)
+    elif isinstance(node, list):
+        for v in node:
+            found += _state_conditions(v)
+    return found
+
+
+def _off_toggle_rule() -> dict:
+    """An RWL021 whose Off toggles (all off -> on again) with no scene slot to recall: a check on the lights."""
+    h = HueHome()
+    a, b = h.light("A", "Toilette"), h.light("B", "Toilette")
+    dim = h.dimmer("Dimmer", "Toilette")
+    h.accessory("Dimmer Toilette", dim, {4: {"on_short_release": {"action": "all_off"}}}, where=h.where(h.room("Toilette")))
+    return generate(h.resources, _ctx(h, [a, b], [a, b, dim], zha={dim["id"]: "zha-dim"}))[0]
+
+
+@pytest.mark.parametrize("rule", [_two_lights_rule, _off_toggle_rule])
+def test_no_state_condition_of_the_rule_lists_light_entities(rule) -> None:
+    """HA raises ConditionError (unknown entity) for a state condition over an entity that does not exist."""
+    conditions = _state_conditions(rule()["config"]["actions"])
+    for cond in conditions:
+        ids = cond["entity_id"]
+        assert isinstance(ids, str) and not ids.startswith("light."), cond
+
+
+async def test_a_missing_light_does_not_stop_the_sensor_from_switching_the_others_on(hass: HomeAssistant, freezer) -> None:
+    await hass.config.async_set_time_zone("Europe/Paris")
+    freezer.move_to(datetime.fromisoformat("2026-12-01T10:00:00").replace(tzinfo=dt_util.get_time_zone("Europe/Paris")))
+    p = _two_lights_rule()
+    owner = next(h["entity_id"] for h in p["helpers"] if h["domain"] == "input_boolean")
+    assert await async_setup_component(hass, "input_boolean", {"input_boolean": {owner.split(".")[1]: {}}})
+    hass.states.async_set(MOTION, "off")
+    hass.states.async_set(LUX, "5")
+    hass.states.async_set(LAMP, "off")  # GHOST has no state: the entity does not exist
+    scenes = {f"scene.{slug(sc['name'])}": sc["entities"] for sc in p["scenes"]}
+
+    async def scene_on(call: ServiceCall) -> None:
+        for sid in [call.data["entity_id"]] if isinstance(call.data["entity_id"], str) else call.data["entity_id"]:
+            for eid in scenes[sid]:
+                if hass.states.get(eid) is not None:  # a scene does not create the entities it lists
+                    hass.states.async_set(eid, "on", {"brightness": 200})
+
+    hass.services.async_register("scene", "turn_on", scene_on)
+    assert await async_setup_component(hass, "automation", {"automation": [p["config"]]})
+    await hass.async_block_till_done()
+    hass.states.async_set(MOTION, "on")
+    await hass.async_block_till_done()
+    assert hass.states.get(LAMP).state == "on"

@@ -17,5 +17,5 @@ PROFILE = Profile(
     pairing=Pairing("reset_button_battery"),
     icons=Icons(hue="dimmer-switch", mdi="mdi:remote", prefixes={"RWL": "dimmer-switch"}),
     remote=Remote(buttons={1: "turn_on", 2: "dim_up", 3: "dim_down", 4: "turn_off"}, double_press=True,
-                  off_toggle=True, to_check=frozenset({"RWL022"})),
+                  to_check=frozenset({"RWL022"})),
 )

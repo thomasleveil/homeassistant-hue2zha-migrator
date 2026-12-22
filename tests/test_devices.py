@@ -135,13 +135,11 @@ def test_zha_subtypes_are_those_of_the_rules() -> None:
 
 
 def test_double_press_and_trigger_check_follow_the_rules() -> None:
-    """Double press: every Philips remote (see DOUBLE_PRESS). Off toggle: the RWL only, as in the 0.8.0
-    rules (`rwl = model.startswith("RWL")`). Trigger to check: unknown subtypes, or a model not validated on
+    """Double press: every Philips remote (see DOUBLE_PRESS). Trigger to check: unknown subtypes, or a model not validated on
     a real device (RWL022, RDM002)."""
     for model in [*MODELS, *ZHA_SUBTYPES, "RWL", "RWL999", "ROM", "ZGPSWITCH", "FOH001"]:
         upper = (model or "").upper()
         assert REGISTRY.supports_double_press(model) == upper.startswith(DOUBLE_PRESS), model
-        assert REGISTRY.off_button_toggles(model) == upper.startswith("RWL"), model
         assert REGISTRY.zha_trigger_to_check(model) == (ZHA_SUBTYPES.get(upper) is None
                                                         or upper in ("RWL022", "RDM002")), model
 

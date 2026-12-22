@@ -88,7 +88,6 @@ def test_the_made_up_family_gives_pairing_icon_and_triggers() -> None:
     assert "foot-switch" in registry.all_hue_names()  # what scripts/check_hue_icon_names.py checks
     assert registry.zha_subtypes("FSW001") == {1: "turn_on", 2: "turn_off"}
     assert registry.supports_double_press("FSW001")
-    assert not registry.off_button_toggles("FSW001")
     assert not registry.zha_trigger_to_check("FSW001")
 
 
