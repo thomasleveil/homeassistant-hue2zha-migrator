@@ -3,10 +3,12 @@ import { esc } from "./util.js";
 
 export const AutomationsMixin = (Base) => class extends Base {
   // Helpers (input_number / input_datetime / input_boolean) used by the automations: created with the
-  // standard helper API (as in Settings > Helpers), only when missing, never with an initial value.
+  // standard helper API (as in Settings > Helpers), only when missing, never with an initial value. A helper
+  // of 0.9.3 or earlier under its old name (legacy_entity_id) is kept: the audit maps the automation to it.
   async _ensureHelpers(props) {
     const states = this._hass.states || {};
-    const todo = [...new Map(props.flatMap((p) => p.helpers || []).map((h) => [h.entity_id, h])).values()].filter((h) => !states[h.entity_id]);
+    const todo = [...new Map(props.flatMap((p) => p.helpers || []).map((h) => [h.entity_id, h])).values()]
+      .filter((h) => !states[h.entity_id] && !(h.legacy_entity_id && states[h.legacy_entity_id]));
     for (const h of todo) {
       await this._withTimeout(this._hass.connection.sendMessagePromise({ type: `${h.domain}/create`, name: h.name, ...h.config }), this.timeouts.default);
       if (h.value !== null && h.value !== undefined && this._hass.callService) await this._hass.callService(h.domain, "set_value", { entity_id: h.entity_id, value: h.value });

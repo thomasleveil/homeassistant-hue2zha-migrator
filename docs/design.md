@@ -284,6 +284,7 @@ of the proposal), **impossible** (reported, nothing is written).
 |---|---|---|
 | Device name, room | `name_by_user`, HA area (device registry) | covered |
 | entity_id of the Hue entities | renaming of the ZHA entities (light, battery, illuminance, temperature) | covered |
+| On/off plug or relay (a `light` resource on the bridge, `on` only, no dimming) | ZHA exposes it as `switch.<name>`, not `light.<name>`: the rules use the primary (not configuration) `switch` entity found on the ZHA device when it has no `light`. Switches are driven by `homeassistant.turn_on` / `turn_off` without data (a switch refuses brightness and transition), listed in scenes as `state` only, left out of dimming, fades and the pre-off; a wake-up switches a plug on at its time. Until the device has joined ZHA (or from a backup alone) the Hue entity id stays | covered (Hue id kept, hence wrong, when the device has not joined ZHA yet) |
 | Secondary ZHA entities (`*_rssi`, `*_lqi`...) | renamed after the device name | covered |
 | Entities specific to Hue (`event.*`, `*_zigbee_connectivity`) | none (listed as "Hue only") | impossible |
 | Powerup "safety" | values written as the backup describes them (`on`, brightness, mirek) in the start-up attributes | covered |
@@ -303,13 +304,16 @@ of the proposal), **impossible** (reported, nothing is written).
 | Button: short press `time_based_extended` | scene of the current slot; quick successive presses (shared input_number window, **2 s**) → next slot; `with_off`: a press on lit lamps outside the window switches off, without `with_off` On never switches off; `remote_button_short_press` trigger only | covered (validated on RDM005 + RWL021) |
 | Scene index | input_number shared by all the remotes of the same lamps (`hue2zha <rooms> index scene`, max 19, read with `i if 0 <= i < n`) | covered (validated) |
 | Button: double press on a scene cycle | ZHA `remote_button_double_press` → two scenes further (like two quick presses). zha-quirks reports two releases within 300 ms as this event alone, on every Philips remote (dimmer, smart button, wall switch module, tap dial buttons) | covered (validated on RWL021; read in the zha-quirks source for the others) |
-| Remote helpers | named after the remote (`hue2zha <remote> dernier appui court`…); two remotes whose names give the same entity id get the first characters of their Hue device id in the name, so they do not share them | covered |
-| RWL02x Off `all_off` | toggle: on → everything off; off → last scene (shared index), otherwise the one of the slot (`rwl_off_toggle`) | covered (observed on the real remote, the backup only says `all_off`) |
+| Remote helpers | named after the remote (`hue2zha <remote> last short press`…), labels in English whatever the Home Assistant language; two remotes whose names give the same entity id get the first characters of their Hue device id in the name, so they do not share them | covered |
+| RWL02x Off `all_off` | everything off, like any `all_off`: pressing Off with everything off does nothing. It was a toggle (off → last scene of the shared index, else `light.turn_on` of the zone; note `rwl_off_toggle`), taken from an observation of the author's own remote that the backup does not show: on a real RWL021 with a zone it switched on every light of the zone | covered |
 | RWL02x +/− `on_repeat` `dim_up`/`dim_down` | short press = one 15 % step, hold = repeated steps (long_press repeated by ZHA); up `brightness_step_pct` on the lit lamps (or all); down lamp by lamp, floor 3 | covered (validated) |
 | Button: long press `dim_alternate` | dims down first, alternates at each release (input_boolean without `initial`), back to dimming down after a short press or 10 s; floor 3 | covered (validated) |
 | Button: `all_off`, `home_off`, `do_nothing` | `light.turn_off` of the lamps of the rule / of every controllable lamp of the home; nothing | covered |
 | Button: `recall_single(_extended)` | scene, or `last_on` = `light.turn_on` without data (HA turns on again with the last state); `with_off` = toggle | covered |
 | Button: `scene_cycle_extended` | on → next scene of the list, off → starts again at the first (`scene_cycle_restart_approx`). Index of its own to the button (`hue2zha <button> index cycle`) when the list differs from the slots, so as not to shift the shared index of the other remotes | approximated (restart at the first: observed by Thomas on the living-room Tap, not documented by Hue) |
+| Tap dial rule ("Tap Switch" script, buttons as keys `button1`..`button4`) | same conversion as a "Hue Accessories" button rule, `buttonN` read as control_id N (ZHA subtype `button_N`) | covered for the buttons (short press of button 2 seen firing `remote_button_short_press` / `button_2` on a real RDM002, 2026-12-21; the rest not run on a device, see "Not validated on hardware") |
+| Tap dial: dial (`rotary` key), dial in ZHA | triggers `remote_button_short_press` `dim_up` / `dim_down` (one per dial step). Up: 15 % step on the lit lamps, or `on_dim_on` (`last_on` = `light.turn_on` without data) when all are off. Down: lamp by lamp to floor 3, then `on_dim_off` (`all_off`) when every lit lamp is at the floor. Without `on_dim_on`, up from all off = one step up; without `on_dim_off`, down stays at the floor. Down with nothing lit does nothing. At most 3 runs wait in the queue (one run per dial step), the others are dropped. Fixed 15 % step: the dial's speed (`step_size` of the ZHA event) is not used | approximated (real RDM002, 2026-12-21: the dial's ZHA event seen both ways, a rule on `dim_up` seen running; the rest tested in a test Home Assistant only, see "Not validated on hardware") |
+| Tap dial: dial left on the bridge | not converted (`rotary_left_on_bridge`): the Hue integration gives no trigger per dial step | not covered |
 | Button left on Hue (Green Power Tap...) | `hue_event` trigger (HA device found by Hue identifier in the registry); only the migrated lamps are driven, the bridge keeps the others | covered |
 | Hue Tap migrated to ZHA | `state` trigger on the event entity of the button (zha-quirks unique id suffix `button_1`..`button_4`, control_id N → button_N), `not_from`/`not_to: unavailable`; placeholder `<ZHA event entity: …>` until the Tap has joined (`entity_id_placeholder`); press only: a hold or release of the rule is not recreated (`tap_press_only`); `zha_trigger_to_check` | approximated (read in the quirk, not validated on a real Tap) |
 | Sensor rule: slots, off after N min | motion on any sensor (service_group: all its sensors) → scene of the slot; off when every sensor has had no motion for the delay of the current slot (time elapsed since the last change of the sensor that calmed down last), checked at the end of each timer (`no_motion_N`) and at the start of each slot (`slot_start`, when the delays differ): with slots 08:00 (4 min) and 23:00 (2 min), a motion that ended at 22:57 switches off at 23:00, with the off steps of the current slot, only once; mode `queued` | covered |
@@ -332,11 +336,16 @@ Before writing, each generated automation is compared with what exists in Home A
   nothing is written without a choice. A disabled automation (switched off, e.g. after "Replace")
   is listed but does not make a conflict, and is never adopted. "Adopt" keeps yours as it is
   (counted as done), "Update" rewrites it under **its** id with **your** helper entries (same role
-  recognized by the end of the name: `…_index_scene`, `…_fenetre_cycle`); never a blueprint
+  recognized by the end of the name: `…_index_scene`, `…_cycle_window`); never a blueprint
   automation (its `use_blueprint` would be lost) nor when two active automations already fire on the
   remote (`update_blocked`: `blueprint` / `several`, only Adopt / Replace remain). "Replace" writes
   the generated one and **disables** (without deleting) the others. Two or more active automations
   on the same remote are reported;
+- **helpers of 0.9.3 and earlier**: their labels were partly French (`allumé par le capteur`,
+  `dernier appui court`, `fenetre cycle`…), and so were their entity ids. Each generated helper whose name
+  changed carries its old entity id (`legacy_entity_id`); when only the old one exists, the audit maps to it
+  in every mode (`helpers.legacy`) and the panel does not create the new one, so an automation written by
+  0.9.3 stays identical. Covered by tests only (`tests/test_helper_names.py`), not run on an upgraded install;
 - **scenes**: the entities added by the user (e.g. corner lamp) are kept by Create / Update;
   "Replace" lists them in the confirmation before removing them. Attribute differences are shown
   (tolerance brightness ±1, kelvin ±10, xy ±0.002).
@@ -437,3 +446,11 @@ against mocks and fakes only. What has not run on a real device:
   Tap. To check: the bridge writes the source id most significant byte first (the ZHA address match), Hue
   control_id N is the quirk's button_N, the channel gesture joins ZHA, the Tap's event entities fire once per
   press, and whether the bridge still reacts to the Tap after the join.
+- **Tap dial "Tap Switch" rule** (`behaviors/button.py`): only a short press of button 2 was seen firing
+  `remote_button_short_press` / `button_2` on a real RDM002 (2026-12-21). Not run on a device: buttons 1, 3 and 4,
+  the long press, a tap dial left on the bridge (`hue_event`), and that the bridge's `buttonN` is control_id N
+  (inferred from the order of the buttons).
+- **Tap dial's dial** (`behaviors/button.py`, `rotary`): on a real RDM002 (2026-12-21) turning the dial fired
+  ZHA `step_with_on_off` both ways and a rule on the `dim_up` trigger ran. Not run on a device: the `dim_down`
+  trigger, the generated dial branches (floor then `on_dim_off`, `on_dim_on` with everything off), and how
+  many dial steps queue up while the dial is turned fast.

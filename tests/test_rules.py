@@ -98,12 +98,12 @@ def test_migrated_button_toggles_cycles_time_slots_and_dims_like_hue() -> None:
     assert "| float(-1) | int(-1)" in text and "| int(0) +" not in text  # '4.0' | int(0) gives 0 in HA
     helpers = {hp["entity_id"]: hp for hp in p["helpers"]}
     # index and cycle window shared by every remote of these lights; the rest per remote
-    assert set(helpers) == {"input_number.hue2zha_sejour_cuisine_index_scene", "input_number.hue2zha_sejour_cuisine_fenetre_cycle",
-                            "input_datetime.hue2zha_button_dernier_appui_court", "input_number.hue2zha_button_fenetre_variation",
-                            "input_datetime.hue2zha_button_dernier_appui_long", "input_boolean.hue2zha_button_variation_montante"}
-    assert helpers["input_number.hue2zha_sejour_cuisine_fenetre_cycle"]["value"] == 2  # validated: 2 s
-    assert helpers["input_number.hue2zha_button_fenetre_variation"]["value"] == 10
-    assert "initial" not in helpers["input_boolean.hue2zha_button_variation_montante"]["config"]
+    assert set(helpers) == {"input_number.hue2zha_sejour_cuisine_index_scene", "input_number.hue2zha_sejour_cuisine_cycle_window",
+                            "input_datetime.hue2zha_button_last_short_press", "input_number.hue2zha_button_dim_window",
+                            "input_datetime.hue2zha_button_last_long_press", "input_boolean.hue2zha_button_dimming_up"}
+    assert helpers["input_number.hue2zha_sejour_cuisine_cycle_window"]["value"] == 2  # validated: 2 s
+    assert helpers["input_number.hue2zha_button_dim_window"]["value"] == 10
+    assert "initial" not in helpers["input_boolean.hue2zha_button_dimming_up"]["config"]
     # toggle: lights on outside the window -> everything off (the kitchen too: the button left the bridge)
     offs = _calls(short, "light.turn_off")
     assert offs and offs[0]["target"]["entity_id"] == "{{ lights }}"

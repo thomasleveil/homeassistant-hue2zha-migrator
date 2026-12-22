@@ -1,8 +1,8 @@
 """Every kind of Hue behavior found in a real backup (2026-12-01) → its Home Assistant automation.
 
 Rules validated physically by Thomas on 01/12/2026: cycle window 2 s; RWL021 On = scene of the slot /
-quick presses cycle, never off (with_off false); Off = toggle (on -> all off, off -> last scene from the
-shared index); +/- = one 15 % step per press and continuous while held, floor 3; the scene index is
+quick presses cycle, never off (with_off false); Off = all off only (never switches on);
++/- = one 15 % step per press and continuous while held, floor 3; the scene index is
 shared by every remote driving the same lights."""
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ def _kitchen():
     return h, k1, k2, dim, b
 
 
-def test_rwl021_dimmer_on_cycles_off_toggles_plus_minus_step_and_hold() -> None:
+def test_rwl021_dimmer_on_cycles_off_switches_off_plus_minus_step_and_hold() -> None:
     h, k1, k2, dim, _ = _kitchen()
     p = generate(h.resources, _ctx(h, [k1, k2], [k1, k2, dim], zha={dim["id"]: "zha-dim"}))[0]
     cfg = p["config"]
@@ -61,13 +61,12 @@ def test_rwl021_dimmer_on_cycles_off_toggles_plus_minus_step_and_hold() -> None:
     on = _branch(cfg, "b1_short")
     assert "light.turn_off" not in str(on)  # with_off false: On never switches off
     helpers = {hp["entity_id"]: hp for hp in p["helpers"]}
-    assert helpers["input_number.hue2zha_cuisine_fenetre_cycle"]["value"] == 2
+    assert helpers["input_number.hue2zha_cuisine_cycle_window"]["value"] == 2
     assert "input_number.hue2zha_cuisine_index_scene" in helpers
-    assert "input_datetime.hue2zha_dimmer_cuisine_dernier_appui_on" in helpers
+    assert "input_datetime.hue2zha_dimmer_cuisine_last_press_on" in helpers
     assert "+ 2) %" in str(_branch(cfg, "b1_double"))  # a double press jumps two scenes (two quick presses)
     off = _branch(cfg, "b4_short")
-    assert "light.turn_off" in str(off) and "scenes[last | int]" in str(off)  # toggle: off, or the last scene
-    assert "input_number.hue2zha_cuisine_index_scene" in str(off)
+    assert [st.get("action") for st in off] == ["light.turn_off"]  # all_off only switches off: no toggle, no last scene
     for tid in ("b2_short", "b2_hold"):
         assert "'brightness_step_pct': 15" in str(_branch(cfg, tid))
     for tid in ("b3_short", "b3_hold"):
@@ -183,11 +182,12 @@ def test_motion_sensor_darkness_slots_smart_scene_delays_and_manual_lights() -> 
     # darkness: Hue light_level 13678 -> 10^((13678-1)/10000) = 23.3 lx
     assert "{'condition': 'numeric_state', 'entity_id': 'sensor.capteur_wc_illuminance', 'below': 23.3}" in text
     # lights already on (switched on by hand): the sensor neither changes nor switches them off
-    owner = "input_boolean.hue2zha_capteur_wc_allume_par_le_capteur"
+    owner = "input_boolean.hue2zha_capteur_wc_on_by_sensor"
     assert owner in {hp["entity_id"] for hp in p["helpers"]}
     motion = _branch(cfg, "motion")
     # used to require every light 'off' (review defect 3: an unavailable lamp blocked the rule): now "none on"
-    none_on = {"condition": "not", "conditions": [{"condition": "state", "entity_id": ["light.wc"], "state": "on", "match": "any"}]}
+    none_on = {"condition": "not", "conditions": [{"condition": "template", "value_template":
+        "{{ ['light.wc'] | select('is_state', 'on') | list | count > 0 }}"}]}  # a missing lamp counts as off
     assert motion[1]["if"][0] == none_on and f"'input_boolean.turn_on', 'target': {{'entity_id': '{owner}'}}" in str(motion)
     delays = {t["id"]: t["for"] for t in cfg["triggers"] if t.get("to") == "off" and "for" in t}
     assert delays == {"no_motion_4": {"minutes": 4}, "no_motion_2": {"minutes": 2},

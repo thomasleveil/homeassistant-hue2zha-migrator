@@ -115,8 +115,8 @@ A family is one module declaring a `PROFILE`: which devices it claims and what t
 4. Add it to the two tables of `tests/test_devices.py` that spell the families out: `test_needs_gesture`
    (every family) and, for a remote, `ZHA_SUBTYPES` (its models).
    `test_double_press_and_trigger_check_follow_the_rules` expects a double press for the Philips remotes
-   (RWL, ROM, RDM: zha-quirks computes it for all of them) and an Off toggle for the RWL only, so a remote
-   of another make with `double_press=True` needs that test updated too.
+   (RWL, ROM, RDM: zha-quirks computes it for all of them), so a remote of another make with
+   `double_press=True` needs that test updated too.
 5. Check the `hue:` icon names exist in hass-hue-icons: `uv run python scripts/check_hue_icon_names.py`
    (network, downloads in memory only).
 

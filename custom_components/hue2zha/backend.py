@@ -175,7 +175,10 @@ class HABackend:
                           if e.domain == "event" and e.unique_id and "-" in e.unique_id}
                 ctx["event_entities"][item["hue_device_id"]] = {
                     suffix: events[suffix] for suffix in switch.entities.values() if suffix in events}
+            # the entity ZHA really created for the Hue light: a `light`, or for an on/off plug or relay (a `light`
+            # resource on the bridge, with no dimming) a `switch` (its configuration switches are not it)
             lights = [e.entity_id for e in entries if e.domain == "light"]
+            lights = lights or [e.entity_id for e in entries if e.domain == "switch" and not e.entity_category]
             old = {uid: eid for uid, eid in ctx["light_entities"].items() if eid in (item.get("ha") or {}).get("entity_ids", [])}
             if len(lights) == 1:
                 for uid in old or {}:

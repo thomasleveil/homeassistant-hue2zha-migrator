@@ -136,10 +136,10 @@ def test_the_helpers_of_same_named_remotes_do_not_depend_on_the_migration_progre
 
 
 def test_remotes_with_their_own_name_keep_plain_helper_names() -> None:
-    """Control: nothing is added to the name of a remote that is alone to bear it (ids of 0.9.0 unchanged)."""
+    """Control: nothing is added to the name of a remote that is alone to bear it."""
     p1, p2 = _two_remotes(("Bouton lit", "Bouton canapé"))
-    assert "input_datetime.hue2zha_bouton_lit_dernier_appui_court" in _helper_ids(p1)
-    assert "input_datetime.hue2zha_bouton_canape_dernier_appui_court" in _helper_ids(p2)
+    assert "input_datetime.hue2zha_bouton_lit_last_short_press" in _helper_ids(p1)
+    assert "input_datetime.hue2zha_bouton_canape_last_short_press" in _helper_ids(p2)
 
 
 def test_smart_button_scene_cycle_listens_to_the_double_press() -> None:

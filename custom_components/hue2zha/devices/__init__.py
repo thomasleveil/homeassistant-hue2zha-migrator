@@ -18,7 +18,7 @@ Adding a family:
    spell some tables out, so they fail until the new family is in them: `test_needs_gesture` lists every
    family, and for a remote `ZHA_SUBTYPES` lists its models (it is compared with `rules.ZHA_SUBTYPES`).
    `test_double_press_and_trigger_check_follow_the_rules` expects a double press for the Philips remotes
-   (RWL, ROM, RDM) and an Off toggle for the RWL only: a remote of another make needs that test updated.
+   (RWL, ROM, RDM): a remote of another make needs that test updated.
 4. If the family changes what an existing device gets, tests/test_devices_golden.py fails: that is a
    behaviour change, regenerate the golden file (`uv run python -m tests.test_devices_golden`) only on
    purpose. Check the `hue:` icon names against hass-hue-icons with `uv run python
